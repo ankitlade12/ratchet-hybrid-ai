@@ -22,6 +22,7 @@ local-secrets.*
 .planning/
 docs/
 .git-internal-backup/
+.claude/
 
 # Local tool state
 .impeccable/
