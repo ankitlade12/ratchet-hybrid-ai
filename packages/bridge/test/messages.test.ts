@@ -187,11 +187,18 @@ describe('parse: shell facts the app receives from the panel page', () => {
     ['a shortcut over 32 characters', { shortcut: 'k'.repeat(33) }],
     ['a negative counter', { panelLoads: -1 }],
     ['a fractional counter', { onOpenedCount: 0.5 }],
+    ['opens that are not an array', { opens: open }],
   ])('returns null for shell facts with %s', (_case, patch) => {
     expect(fromShell(withFacts(patch))).toBeNull();
   });
 
+  it('returns null for a shell-facts message without a facts object', () => {
+    expect(fromShell({ v: 1, type: 'ratchet/shell-facts' })).toBeNull();
+  });
+
   it.each([
+    ['a non-boolean ok', { ok: 1 }],
+    ['a non-finite at', { at: Number.NaN }],
     ['a non-boolean hostPermission', { hostPermission: 'yes' }],
     ['an unknown via', { via: 'clipboard' }],
     ['a negative line count', { lines: -1 }],
@@ -214,6 +221,13 @@ describe('parse: messages the panel page receives from the app', () => {
 
   it('returns null for a ready message whose protocols are not all integers', () => {
     expect(fromApp({ v: 1, type: 'ratchet/ready', protocols: [1, 1.5] })).toBeNull();
+  });
+
+  it.each([
+    ['a ready message without protocols', { v: 1, type: 'ratchet/ready' }],
+    ['an ack without an id', { v: 1, type: 'ratchet/ack' }],
+  ])('returns null for %s', (_case, data) => {
+    expect(fromApp(data)).toBeNull();
   });
 
   it('returns null when the expected origin is not an allowed origin', () => {
