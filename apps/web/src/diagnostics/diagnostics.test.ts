@@ -397,7 +397,8 @@ describe('jwtIssuedAt', () => {
 
   it.each([
     { why: 'one segment', token: 'not-a-jwt' },
-    { why: 'two segments', token: 'header.claims' },
+    // Readable claims, but no signature: not a JWS, so not an App Check token.
+    { why: 'two segments', token: `${base64url({ alg: 'none' })}.${base64url({ iat: ISSUED })}` },
     { why: 'claims that are not base64url', token: 'e30.!!!.c2ln' },
     { why: 'claims that are not JSON', token: `e30.${btoa('not json')}.c2ln` },
     { why: 'no iat', token: jwt({ sub: 'app' }) },
@@ -476,7 +477,8 @@ describe('checkAppCheckToken', () => {
   it('reports the cached token by its hash, length, iat and latency, and hands the token back apart', async () => {
     const token = jwt({ iat: ISSUED, sub: 'app' });
     const getToken = fetching(token);
-    const outcome = await checkAppCheckToken(appCheck, timeOrigin, { getToken, now: clock(0, 12) });
+    const now = clock(4_000, 4_012);
+    const outcome = await checkAppCheckToken(appCheck, timeOrigin, { getToken, now });
     expect(getToken).toHaveBeenCalledWith(appCheck, false);
     expect(outcome).toEqual({
       ok: true,
@@ -500,6 +502,14 @@ describe('checkAppCheckToken', () => {
       now: clock(0, 12),
     });
     expect(outcome.detail).toMatchObject({ mintedBeforeLoad: false, fromCache: false });
+  });
+
+  it('is a fail when getToken hands back an empty token', async () => {
+    const outcome = await checkAppCheckToken(appCheck, timeOrigin, {
+      getToken: fetching(''),
+      now: clock(0, 12),
+    });
+    expect(outcome).toMatchObject({ ok: false, detail: { tokenLength: 0, iat: null } });
   });
 });
 
@@ -544,7 +554,7 @@ describe('checkPromptApi', () => {
   it('with availability available calls the on-device model once and passes on on_device', async () => {
     const languageModel = { availability: vi.fn(async () => 'available' as const) };
     const generate = answering('on_device');
-    const outcome = await checkPromptApi({ languageModel, generate, now: clock(0, 591) });
+    const outcome = await checkPromptApi({ languageModel, generate, now: clock(9_000, 9_591) });
     expect(generate).toHaveBeenCalledTimes(1);
     expect(outcome).toEqual({
       ok: true,
