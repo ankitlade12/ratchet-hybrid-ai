@@ -48,4 +48,18 @@ describe('the Node version guard', () => {
   it('refuses it too when the script is reached through a symlink', () => {
     expect(run(linked, fakeNode25)).toMatchObject({ status: 1, stdout: '', stderr: REFUSAL });
   });
+
+  // This file imports isSupportedNode, so importing the guard must never run it.
+  it('runs nothing when imported, even on an unsupported Node', () => {
+    const importer = join(temp, 'import-check-node.mjs');
+    writeFileSync(
+      importer,
+      `const guard = await import(${JSON.stringify(pathToFileURL(CHECK_NODE).href)});\nconsole.log(typeof guard.isSupportedNode);\n`,
+    );
+    expect(run(importer, fakeNode25)).toMatchObject({
+      status: 0,
+      stdout: 'function\n',
+      stderr: '',
+    });
+  });
 });
