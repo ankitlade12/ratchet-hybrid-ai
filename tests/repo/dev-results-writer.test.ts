@@ -108,13 +108,18 @@ describe('append and read', () => {
   });
 
   it('keeps every line whole when appends to one file arrive together', async () => {
-    const lines = Array.from({ length: 20 }, (_, i) =>
-      JSON.stringify({ n: i, pad: 'x'.repeat(5000) }),
+    // One handler, as the plugin mounts it. Node writes a large append in 512 KB pieces, so
+    // without the per-file queue concurrent posts would interleave their pieces.
+    const handle = createDevApiHandler({ root, repoRoot: REPO_ROOT });
+    const lines = Array.from({ length: 6 }, (_, i) =>
+      JSON.stringify({ n: i, pad: String(i).repeat(1024 * 1024) }),
     );
-    const results = await Promise.all(
-      lines.map((line) => call('POST', '/append?run=probe&file=many', line)),
-    );
-    expect(results.every((r) => r.statusCode === 200)).toBe(true);
+    const posts = lines.map((line) => ({
+      request: fakeRequest('POST', '/append?run=probe&file=many', line),
+      response: fakeResponse(),
+    }));
+    await Promise.all(posts.map((post) => handle(post.request, post.response, () => {})));
+    expect(posts.every((post) => post.response.statusCode === 200)).toBe(true);
     const written = readFileSync(join(root, 'probe', 'many.jsonl'), 'utf8').split('\n');
     expect(written.pop()).toBe('');
     expect(written.map((line) => JSON.parse(line).n).sort((a, b) => a - b)).toEqual(
@@ -225,7 +230,14 @@ describe('fixtures', () => {
   });
 
   it('returns 404 for an unknown fixture name', async () => {
-    for (const name of ['nope', '../../package.json', 'spike-tickets/..', '']) {
+    for (const name of [
+      'nope',
+      '../../package.json',
+      'spike-tickets/..',
+      '',
+      'constructor',
+      '__proto__',
+    ]) {
       expect((await call('GET', `/fixture?name=${encodeURIComponent(name)}`)).statusCode).toBe(404);
     }
   });
