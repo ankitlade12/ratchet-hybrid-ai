@@ -1,7 +1,12 @@
+import { EXTENSION_ORIGIN } from '@ratchet/bridge';
+import type { AppCheck } from 'firebase/app-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EmbedWindow, Surface } from '../platform/embed.ts';
+import { checkAppCheckToken, classifyTokenSource, jwtIssuedAt } from './checks/appcheck.ts';
+import { checkFramedBy, checkPromptApi, type OnDeviceAnswer } from './checks/environment.ts';
 import { checkAnonUid, type UserLike } from './checks/identity.ts';
 import { summarizeMarkers } from './checks/storage.ts';
-import { pageState, RUN_ORDER } from './page.ts';
+import { pageState, planPage, RUN_ORDER } from './page.ts';
 import { assertRedacted, hashPrefix } from './redact.ts';
 import {
   buildPayload,
@@ -336,4 +341,264 @@ describe('pageState', () => {
       total: RUN_ORDER.length,
     });
   });
+});
+
+describe('RUN_ORDER', () => {
+  it('runs fresh-load, then App Check first after Firebase starts, then the rest', () => {
+    expect(RUN_ORDER).toEqual([
+      'fresh-load',
+      'appcheck-token',
+      'idb-marker',
+      'anon-uid',
+      'prompt-api',
+      'framed-by',
+    ]);
+  });
+});
+
+describe('planPage', () => {
+  it.each(['?probe=frame', '?surface=panel&probe=frame'])(
+    'in probe mode (%s) runs no check and asks for exactly one child frame',
+    (search) => {
+      expect(planPage(search)).toEqual({ probe: true, checks: [], childFrames: 1 });
+    },
+  );
+
+  it.each(['', '?surface=panel', '?probe=other'])(
+    'for %j runs the load checks and frames nothing',
+    (search) => {
+      expect(planPage(search)).toEqual({ probe: false, checks: RUN_ORDER, childFrames: 0 });
+    },
+  );
+});
+
+const ISSUED = 1_763_290_000; // JWT iat, in seconds
+
+function base64url(value: unknown): string {
+  return btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// A JWT-shaped token as long as an App Check token: a header, the claims, a 342-character
+// signature (an RS256 signature in base64url).
+function jwt(claims: Record<string, unknown>): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const signature = Array.from({ length: 342 }, (_, i) => alphabet[(i * 37 + 11) % 64]).join('');
+  return `${base64url({ alg: 'RS256', typ: 'JWT' })}.${base64url(claims)}.${signature}`;
+}
+
+describe('jwtIssuedAt', () => {
+  it('reads iat from the base64url claims segment', () => {
+    const token = jwt({ iat: ISSUED, sub: 'a??>>' });
+    // The claims encode to both url-safe characters, so plain base64 decoding would fail.
+    expect(token.split('.')[1]).toMatch(/-/);
+    expect(token.split('.')[1]).toMatch(/_/);
+    expect(jwtIssuedAt(token)).toBe(ISSUED);
+  });
+
+  it.each([
+    { why: 'one segment', token: 'not-a-jwt' },
+    { why: 'two segments', token: 'header.claims' },
+    { why: 'claims that are not base64url', token: 'e30.!!!.c2ln' },
+    { why: 'claims that are not JSON', token: `e30.${btoa('not json')}.c2ln` },
+    { why: 'no iat', token: jwt({ sub: 'app' }) },
+    { why: 'an iat that is not a number', token: jwt({ iat: '1763290000' }) },
+  ])('gives null for a token with $why', ({ token }) => {
+    expect(jwtIssuedAt(token)).toBeNull();
+  });
+});
+
+describe('classifyTokenSource', () => {
+  // The page loaded 100 s after ISSUED.
+  const timeOrigin = (ISSUED + 100) * 1_000;
+
+  it.each([
+    {
+      when: 'minted 100 s before load, read in 12 ms',
+      iat: ISSUED,
+      ms: 12,
+      minted: true,
+      cache: true,
+    },
+    {
+      when: 'minted 100 s before load, read in 1 s',
+      iat: ISSUED,
+      ms: 1_000,
+      minted: true,
+      cache: false,
+    },
+    {
+      when: 'minted 100 s before load, read in 200 ms',
+      iat: ISSUED,
+      ms: 200,
+      minted: true,
+      cache: false,
+    },
+    {
+      when: 'minted 6 s before load, read in 12 ms',
+      iat: ISSUED + 94,
+      ms: 12,
+      minted: true,
+      cache: true,
+    },
+    {
+      when: 'minted 5 s before load, within the skew margin',
+      iat: ISSUED + 95,
+      ms: 12,
+      minted: false,
+      cache: false,
+    },
+    {
+      when: 'issued after the page loaded',
+      iat: ISSUED + 102,
+      ms: 12,
+      minted: false,
+      cache: false,
+    },
+    { when: 'with no iat', iat: null, ms: 12, minted: false, cache: false },
+  ])('a token $when: mintedBeforeLoad $minted, fromCache $cache', ({ iat, ms, minted, cache }) => {
+    expect(classifyTokenSource({ iat, getTokenMs: ms, timeOrigin })).toEqual({
+      mintedBeforeLoad: minted,
+      fromCache: cache,
+    });
+  });
+});
+
+describe('checkAppCheckToken', () => {
+  const appCheck: AppCheck = {
+    app: { name: '[DEFAULT]', options: {}, automaticDataCollectionEnabled: false },
+  };
+  const timeOrigin = (ISSUED + 100) * 1_000;
+
+  function fetching(token: string) {
+    return vi.fn(async (_appCheck: AppCheck, _forceRefresh?: boolean) => ({ token }));
+  }
+
+  it('reports the cached token by its hash, length, iat and latency, and hands the token back apart', async () => {
+    const token = jwt({ iat: ISSUED, sub: 'app' });
+    const getToken = fetching(token);
+    const outcome = await checkAppCheckToken(appCheck, timeOrigin, { getToken, now: clock(0, 12) });
+    expect(getToken).toHaveBeenCalledWith(appCheck, false);
+    expect(outcome).toEqual({
+      ok: true,
+      detail: {
+        tokenHash: await hashPrefix(token),
+        tokenLength: token.length,
+        iat: ISSUED,
+        getTokenMs: 12,
+        mintedBeforeLoad: true,
+        fromCache: true,
+      },
+      token,
+    });
+    expect(() => assertRedacted(outcome.detail, [token])).not.toThrow();
+  });
+
+  it('calls a token minted after this page loaded not cached, however fast it came', async () => {
+    const token = jwt({ iat: ISSUED + 101, sub: 'app' });
+    const outcome = await checkAppCheckToken(appCheck, timeOrigin, {
+      getToken: fetching(token),
+      now: clock(0, 12),
+    });
+    expect(outcome.detail).toMatchObject({ mintedBeforeLoad: false, fromCache: false });
+  });
+});
+
+describe('checkPromptApi', () => {
+  const ENGLISH = [{ type: 'text', languages: ['en'] }];
+  const NOT_CALLED = { called: false, ms: null, outputLength: null, inferenceSource: null };
+
+  function answering(inferenceSource: string | null) {
+    return vi.fn(async (): Promise<OnDeviceAnswer> => ({ text: 'ready', inferenceSource }));
+  }
+
+  it('with no LanguageModel global records lmType undefined and never calls the model', async () => {
+    const generate = answering('on_device');
+    const outcome = await checkPromptApi({ languageModel: undefined, generate });
+    // Without the global, firebase/ai would send even an ONLY_ON_DEVICE call to the cloud.
+    expect(generate).not.toHaveBeenCalled();
+    expect(outcome).toEqual({
+      ok: false,
+      detail: { lmType: 'undefined', availability: null, ...NOT_CALLED },
+    });
+  });
+
+  it.each(['downloadable', 'downloading', 'unavailable'] as const)(
+    'with availability %s records it and never calls the model',
+    async (state) => {
+      const languageModel = { availability: vi.fn(async () => state) };
+      const generate = answering('on_device');
+      const outcome = await checkPromptApi({ languageModel, generate });
+      // A call now would start the roughly 4 GB download without consent.
+      expect(generate).not.toHaveBeenCalled();
+      expect(languageModel.availability).toHaveBeenCalledWith({
+        expectedInputs: ENGLISH,
+        expectedOutputs: ENGLISH,
+      });
+      expect(outcome).toEqual({
+        ok: false,
+        detail: { lmType: typeof languageModel, availability: state, ...NOT_CALLED },
+      });
+    },
+  );
+
+  it('with availability available calls the on-device model once and passes on on_device', async () => {
+    const languageModel = { availability: vi.fn(async () => 'available' as const) };
+    const generate = answering('on_device');
+    const outcome = await checkPromptApi({ languageModel, generate, now: clock(0, 591) });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual({
+      ok: true,
+      detail: {
+        lmType: typeof languageModel,
+        availability: 'available',
+        called: true,
+        ms: 591,
+        outputLength: 5,
+        inferenceSource: 'on_device',
+      },
+    });
+  });
+
+  it.each([{ source: 'in_cloud' }, { source: null }])(
+    'fails when the answer reports inferenceSource $source, and records it',
+    async ({ source }) => {
+      const languageModel = { availability: vi.fn(async () => 'available' as const) };
+      const outcome = await checkPromptApi({ languageModel, generate: answering(source) });
+      expect(outcome.ok).toBe(false);
+      expect(outcome.detail).toMatchObject({ called: true, inferenceSource: source });
+    },
+  );
+});
+
+describe('checkFramedBy', () => {
+  function frame(isTop: boolean, ancestorOrigins: readonly string[]): EmbedWindow {
+    const self = {};
+    return {
+      self,
+      top: isTop ? self : {},
+      parent: { postMessage: () => undefined },
+      location: { ancestorOrigins },
+    };
+  }
+
+  it.each([
+    {
+      surface: 'panel',
+      win: frame(false, [EXTENSION_ORIGIN]),
+      framedBy: EXTENSION_ORIGIN,
+      ok: true,
+    },
+    { surface: 'tab', win: frame(true, []), framedBy: 'top', ok: true },
+    {
+      surface: 'other',
+      win: frame(false, ['http://localhost:8788']),
+      framedBy: 'http://localhost:8788',
+      ok: false,
+    },
+  ] satisfies { surface: Surface; win: EmbedWindow; framedBy: string; ok: boolean }[])(
+    'reports what framed a $surface page',
+    ({ surface, win, framedBy, ok }) => {
+      expect(checkFramedBy(surface, win)).toEqual({ ok, detail: { surface, framedBy } });
+    },
+  );
 });
