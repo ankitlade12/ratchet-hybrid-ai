@@ -57,18 +57,39 @@ export type ClampResult<K extends PolicyKey = PolicyKey> = {
   readonly source: ClampSource;
 };
 
-// RED stub: the contract's names, types and data, with the typed-getter behavior the plan rules
-// out (getNumber, asString and asBoolean on the fetched value). GREEN replaces clampParam.
-export function clampParam<K extends PolicyKey>(key: K, raw: string | undefined): ClampResult<K> {
-  const spec: ParamSpec = POLICY[key];
-  const text = raw ?? '';
-  if (spec.kind === 'number') {
-    const parsed = Number(text);
-    const n = Number.isNaN(parsed) ? 0 : parsed;
-    const value = Math.min(spec.max, Math.max(spec.min, n));
-    return { value, source: value === n ? 'remote' : 'clamped' } as ClampResult<K>;
+type Clamped = { readonly value: number | string | boolean; readonly source: ClampSource };
+
+const PLAIN_DECIMAL = /^-?(\d+(\.\d+)?|\.\d+)$/;
+
+// Reads the raw string Remote Config hands over (getValue(key).asString() in Phase 3), never
+// getNumber(): a missing value arrives from getNumber() as 0, and clamping 0 would give τ 0.80,
+// looser than the 0.90 default (Pitfall 9). Never throws: a value that is not valid for its
+// parameter gives the bundled default, and a number out of range gives the nearest bound.
+// The overload gives callers the value type of the key they pass; the spec stored under that key
+// is what decides it.
+export function clampParam<K extends PolicyKey>(key: K, raw: string | undefined): ClampResult<K>;
+export function clampParam(key: PolicyKey, raw: string | undefined): Clamped {
+  return clampSpec(POLICY[key], raw);
+}
+
+function clampSpec(spec: ParamSpec, raw: string | undefined): Clamped {
+  const fallback: Clamped = { value: spec.default, source: 'default' };
+  if (spec.kind === 'number') return clampNumber(spec, raw) ?? fallback;
+  if (spec.kind === 'enum') {
+    return raw !== undefined && spec.allowed.includes(raw)
+      ? { value: raw, source: 'remote' }
+      : fallback;
   }
-  if (spec.kind === 'enum') return { value: text, source: 'remote' } as ClampResult<K>;
-  const truthy = ['1', 'true', 't', 'yes', 'y', 'on'];
-  return { value: truthy.includes(text.toLowerCase()), source: 'remote' } as ClampResult<K>;
+  return raw === 'true' || raw === 'false' ? { value: raw === 'true', source: 'remote' } : fallback;
+}
+
+// null when the string is not a plain decimal, or not whole for an integer parameter.
+function clampNumber(spec: NumberSpec, raw: string | undefined): Clamped | null {
+  const text = raw?.trim() ?? '';
+  if (!PLAIN_DECIMAL.test(text)) return null;
+  const n = Number(text);
+  if (spec.integer && !Number.isInteger(n)) return null;
+  if (n < spec.min) return { value: spec.min, source: 'clamped' };
+  if (n > spec.max) return { value: spec.max, source: 'clamped' };
+  return { value: n, source: 'remote' };
 }
