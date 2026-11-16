@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client", "vite-plugin-pwa/preact", "dom-chromium-ai"]
+  },
+  "include": ["src"]
+}
