@@ -27,3 +27,7 @@ docs/
 
 # Local tool state
 .impeccable/
+# Dataset generator work files, and the overnight recordings before they are copied into the
+# tracked datasets folder
+.work/
+.recordings/
