@@ -1,0 +1,84 @@
+{
+  "ticket": {
+    "id": "T001",
+    "subject": "Care instructions inquiry regarding the Solace Yoga Mat",
+    "body": "Dear Northwind Outfitters Customer Support, I am writing to request clarification regarding the appropriate maintenance and cleaning procedures for the Solace Yoga Mat. I recently began using this item, but I noticed a persistent residue developing on the surface after my sessions. As I have daily training sessions scheduled throughout this week, the current condition is significantly impacting my routine. I would appreciate receiving the manufacturer's recommended cleaning guidance within the next day or two so that I may address this issue promptly and resume my practice without further interruption. Sincerely, Ravi Larsen",
+    "gold": {
+      "category": "product_question",
+      "urgency": "medium",
+      "sentiment": "neutral",
+      "order_id": "",
+      "product": "Solace Yoga Mat",
+      "customer_name": "Ravi Larsen",
+      "amount": ""
+    }
+  },
+  "device": [
+    {
+      "v": 1,
+      "key": "a5c60ea5945a80ca326cb2ce5415772d89e406ffcd5475fa2288c46acbbe49cd",
+      "run": "selftest",
+      "task": "triage",
+      "tier": "device",
+      "modelId": "chrome-prompt-api",
+      "schemaVersion": "triage-1",
+      "promptHash": "f607f44bce53b970c72b3ce112e70ad9bc69484bcd10dd52b4caccebd70d133f",
+      "text": "{\"category\":\"product_question\",\"urgency\":\"medium\",\"sentiment\":\"neutral\",\"order_id\":\"\",\"product\":\"Solace Yoga Mat\",\"customer_name\":\"Ravi Larsen\",\"amount\":\"\"}",
+      "chunks": [
+        {
+          "atMs": 3300,
+          "delta": "{\"category\":\"product_question\","
+        },
+        {
+          "atMs": 4200,
+          "delta": "\"urgency\":\"medium\",\"sentiment\":\"neutral\",\"order_id\":\"\","
+        },
+        {
+          "atMs": 4700,
+          "delta": "\"product\":\"Solace Yoga Mat\",\"customer_name\":\"Ravi Larsen\",\"amount\":\"\"}"
+        }
+      ],
+      "firstChunkMs": 3300,
+      "categoryMs": 3300,
+      "doneMs": 4700,
+      "inferenceSource": "on_device",
+      "finishReason": "STOP",
+      "usage": null,
+      "error": null,
+      "cleanedHash": "711b4aaedcc69b1b8f23246f18add77f14a2ffedd057df82160fe2a41b71d291",
+      "at": "2026-11-15T13:53:06.615Z"
+    }
+  ],
+  "cloud": [
+    {
+      "v": 1,
+      "key": "e844a65d0c3da2d4ecee3f81e131e9a982986d6ae85a8e2905781d98ecb0e327",
+      "run": "selftest",
+      "task": "triage",
+      "tier": "cloud",
+      "modelId": "gemini-3.8-flash",
+      "schemaVersion": "triage-1",
+      "promptHash": "f607f44bce53b970c72b3ce112e70ad9bc69484bcd10dd52b4caccebd70d133f",
+      "text": "{\"category\":\"product_question\",\"urgency\":\"medium\",\"sentiment\":\"neutral\",\"order_id\":\"\",\"product\":\"Solace Yoga Mat\",\"customer_name\":\"Ravi Larsen\",\"amount\":\"\"}",
+      "chunks": [
+        {
+          "atMs": 900,
+          "delta": "{\"category\":\"product_question\","
+        },
+        {
+          "atMs": 2000,
+          "delta": "\"urgency\":\"medium\",\"sentiment\":\"neutral\",\"order_id\":\"\",\"product\":\"Solace Yoga Mat\",\"customer_name\":\"Ravi Larsen\",\"amount\":\"\"}"
+        }
+      ],
+      "firstChunkMs": 900,
+      "categoryMs": 900,
+      "doneMs": 2000,
+      "inferenceSource": "in_cloud",
+      "finishReason": "STOP",
+      "usage": null,
+      "error": null,
+      "cleanedHash": "711b4aaedcc69b1b8f23246f18add77f14a2ffedd057df82160fe2a41b71d291",
+      "at": "2026-11-15T13:53:06.615Z"
+    }
+  ]
+}
