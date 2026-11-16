@@ -4,9 +4,9 @@
 //
 // Real asynchronous work does not advance virtual time. The code that starts it registers it with
 // hold (the recorded adapter's key digests, the lab's hasher, plan 02-15's recording tee around a
-// live call), and runUntil waits for every hold before it fires another timer. Work that cannot be
-// held must not overlap a pending timer, or the replay can reorder: the router's nonce digests call
-// Web Crypto directly, and today they all run before a ticket arms its first timer.
+// live call), and runUntil waits for every hold before it fires another timer. Work that is not
+// held must never overlap a pending timer, or the replay can reorder: so the router sends every
+// digest, its nonces included, through its injected hasher, which the lab holds.
 import type { Clock } from '../ports.ts';
 
 export type VirtualClock = Clock & {
@@ -17,7 +17,7 @@ export type VirtualClock = Clock & {
 };
 
 // How many consecutive macrotasks with no timer and no hold runUntil waits before it declares a
-// deadlock. Unheld real work, such as a nonce digest, settles within a few: measured with Node 24
+// deadlock. Real work nobody held, such as a digest, settles within a few: measured with Node 24
 // over 2,000 SHA-256 digests per run, 93 to 97% settled within 1 macrotask and none took more than
 // 8, even beside 12 busy hashing threads. So 100 never mistakes one for a deadlock, and a real
 // deadlock still fails in about a tenth of a second instead of hanging (T-02-18).

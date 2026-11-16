@@ -65,9 +65,14 @@ export function ticketBlock(ticket: PromptTicket): string {
 }
 
 // The first 16 hex of sha256 of the ticket's cleaned text: the same text always gets the same tag,
-// and a ticket cannot name its own tag without a preimage of its own hash.
-export async function nonceOf(text: string): Promise<string> {
-  return (await sha256Hex(text)).slice(0, 16);
+// and a ticket cannot name its own tag without a preimage of its own hash. The router passes its
+// injected hasher, which every composition root sets to sha256Hex, so the digest is the same and a
+// replay's virtual clock can hold it like every other piece of real work (plan 02-08).
+export async function nonceOf(
+  text: string,
+  hash: (text: string) => Promise<string> = sha256Hex,
+): Promise<string> {
+  return (await hash(text)).slice(0, 16);
 }
 
 export function buildTriagePrompt(

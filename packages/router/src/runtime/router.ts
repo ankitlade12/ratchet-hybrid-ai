@@ -130,7 +130,7 @@ export function createRouter(deps: RouterDeps): Router {
       availability === 'available'
         ? await deviceTriageRequest(
             input.ticketId,
-            await devicePrompt(cleaned, examples),
+            await devicePrompt(cleaned, examples, deps.hash),
             deps.hash,
           )
         : null;
@@ -270,13 +270,14 @@ export async function deviceTriageRequest(
 
 // The cloud triage request (D-18, D-19): the delimited, cleaned ticket alone, never bank examples.
 // It computes the target's nonce itself, so every caller gets the same prompt for the same text.
+// Every digest goes through `hash`, so a replay's virtual clock can hold them all (plan 02-08).
 export async function cloudTriageRequest(
   ticketId: string,
   cleaned: string,
   policy: EffectivePolicy,
   hash: Hasher,
 ): Promise<ModelRequest> {
-  const prompt = buildCloudTriagePrompt({ text: cleaned, nonce: await nonceOf(cleaned) });
+  const prompt = buildCloudTriagePrompt({ text: cleaned, nonce: await nonceOf(cleaned, hash) });
   return {
     ticketId,
     task: 'triage',
@@ -302,12 +303,17 @@ async function systemId(hash: Hasher): Promise<string> {
 }
 
 // The few-shot prompt over the cleaned ticket and the retrieved examples' stored labels (D-22).
-// Plan 02-09 caps the examples and fits the prompt to the device budget.
-async function devicePrompt(cleaned: string, examples: readonly Example[]): Promise<string> {
-  const target = { text: cleaned, nonce: await nonceOf(cleaned) };
+// Plan 02-09 caps the examples and fits the prompt to the device budget. The nonces are digested
+// through the injected hasher, so a replay's virtual clock can hold them (plan 02-08).
+async function devicePrompt(
+  cleaned: string,
+  examples: readonly Example[],
+  hash: Hasher,
+): Promise<string> {
+  const target = { text: cleaned, nonce: await nonceOf(cleaned, hash) };
   const shots = await Promise.all(
     examples.map(async (example) => ({
-      ticket: { text: example.inputText, nonce: await nonceOf(example.inputText) },
+      ticket: { text: example.inputText, nonce: await nonceOf(example.inputText, hash) },
       label: example.output,
     })),
   );

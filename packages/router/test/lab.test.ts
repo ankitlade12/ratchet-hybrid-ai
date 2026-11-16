@@ -879,33 +879,36 @@ const DEVICE_TIMES = [3300, 4200, 4700];
 const CLOUD_TIMES = [900, 2000];
 
 // The records the two-ticket run needs, from the router's public builders. Both tickets route to
-// the cloud (the bank holds fewer than 3 entries), with the device sample alongside; T2's device
-// prompt carries T1's bank entry as its one example, because T1 was finalized first.
-async function twoTicketRecords() {
-  const cleaned1 = cleanTicket(ticketText(T1.subject, T1.body));
-  const cleaned2 = cleanTicket(ticketText(T2.subject, T2.body));
+// the cloud (the bank holds fewer than 3 entries), with the device sample alongside; the second
+// ticket's device prompt carries the first's bank entry as its one example, because the first was
+// finalized first.
+async function twoTicketRecords(first: LabTicket = T1, second: LabTicket = T2) {
+  const cleaned1 = cleanTicket(ticketText(first.subject, first.body));
+  const cleaned2 = cleanTicket(ticketText(second.subject, second.body));
   const target = async (text: string) => ({ text, nonce: await nonceOf(text) });
   const device1 = await deviceTriageRequest(
-    'T1',
+    first.id,
     buildTriagePrompt(await target(cleaned1), []),
     sha256Hex,
   );
   const device2 = await deviceTriageRequest(
-    'T2',
-    buildTriagePrompt(await target(cleaned2), [{ ticket: await target(cleaned1), label: T1.gold }]),
+    second.id,
+    buildTriagePrompt(await target(cleaned2), [
+      { ticket: await target(cleaned1), label: first.gold },
+    ]),
     sha256Hex,
   );
-  const cloud1 = await cloudTriageRequest('T1', cleaned1, POLICY_DEFAULTS, sha256Hex);
-  const cloud2 = await cloudTriageRequest('T2', cleaned2, POLICY_DEFAULTS, sha256Hex);
+  const cloud1 = await cloudTriageRequest(first.id, cleaned1, POLICY_DEFAULTS, sha256Hex);
+  const cloud2 = await cloudTriageRequest(second.id, cleaned2, POLICY_DEFAULTS, sha256Hex);
   return {
     device: byKey([
-      await answerRecord(device1, T1.gold, DEVICE_TIMES),
-      await answerRecord(device2, T2.gold, DEVICE_TIMES),
+      await answerRecord(device1, first.gold, DEVICE_TIMES),
+      await answerRecord(device2, second.gold, DEVICE_TIMES),
     ]),
-    // T2's cloud answer is one urgency level low, so the attentive agent corrects it.
+    // The second ticket's cloud answer is one urgency level low, so the attentive agent corrects it.
     cloud: byKey([
-      await answerRecord(cloud1, T1.gold, CLOUD_TIMES),
-      await answerRecord(cloud2, { ...T2.gold, urgency: 'medium' }, CLOUD_TIMES),
+      await answerRecord(cloud1, first.gold, CLOUD_TIMES),
+      await answerRecord(cloud2, { ...second.gold, urgency: 'medium' }, CLOUD_TIMES),
     ]),
   };
 }
@@ -1060,6 +1063,39 @@ describe('createLabRun', () => {
       }),
     }).run();
     expect(seen).toEqual(['device', 'cloud']);
+    expect(events.filter((event) => event.type === 'error.bug')).toEqual([]);
+  });
+
+  it('holds virtual time while the router hashes, so a timer left pending never fires early', async () => {
+    // A timer from an earlier ticket is still pending, as a device watchdog that outlives its call
+    // would be. Both tickets carry 8 MB of filler, so every digest of T2's turn (its nonce, its
+    // example's nonce, both prompts) takes about 3 ms, several macrotasks: none may let the timer
+    // move time. (At 4 MB a digest takes about 1.5 ms and can finish inside one macrotask.)
+    const filler = `\n${'!'.repeat(8_000_000)}`;
+    const large1: LabTicket = { ...T1, body: `${T1.body}${filler}` };
+    const large2: LabTicket = { ...T2, body: `${T2.body}${filler}` };
+    let pending: Promise<void> | undefined;
+    const events = await createLabRun({
+      tickets: [large1, large2],
+      config: CONFIG,
+      agent: attentiveAgent,
+      records: await twoTicketRecords(large1, large2),
+      seed: 1,
+      versionKeys: VERSION_KEYS,
+      makeAdapter: (clock, recorded) => ({
+        kind: recorded.kind,
+        availability: () => recorded.availability(),
+        generate: (modelRequest, io) => {
+          pending ??= clock.sleep(1_000_000);
+          return recorded.generate(modelRequest, io);
+        },
+      }),
+    }).run();
+    expect(pending).toBeDefined();
+    const start = 4700 + AGENT_THINK_MS;
+    expect(only(events, 'T2', 'device.started').at).toBe(start);
+    expect(only(events, 'T2', 'cloud.send').at).toBe(start);
+    expect(only(events, 'T2', 'answer').at).toBe(start + 2000);
     expect(events.filter((event) => event.type === 'error.bug')).toEqual([]);
   });
 });
