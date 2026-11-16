@@ -1,0 +1,261 @@
+// The trust math (plan 02-07, D-09, TRUST-02): the Beta lower bound checked against an independent
+// oracle (@stdlib's beta quantile, test-only) and the spike numbers, the 500-outcome ring scored over
+// the last `window`, category demotion and recovery, and the per-group version keys (D-27).
+import quantile from '@stdlib/stats-base-dists-beta-quantile';
+import { describe, expect, it } from 'vitest';
+import {
+  applyOutcome,
+  type Category,
+  DEMOTION,
+  emptyTrustState,
+  lowerBound,
+  type Outcome,
+  RECOVERY_STREAK,
+  RING_CAP,
+  samplesNeeded,
+  type TrustState,
+  trustSnapshot,
+  versionKey,
+} from '../src/index.ts';
+
+function outcome(ticketId: string, agree: boolean, category: Category = 'shipping_delay'): Outcome {
+  return { ticketId, category, agree, at: 0 };
+}
+
+function applyAll(state: TrustState, list: readonly Outcome[]): TrustState {
+  return list.reduce((next, item) => applyOutcome(next, item), state);
+}
+
+// `count` outcomes T<from>… in one category, agreeing unless `agree` says otherwise.
+function run(
+  count: number,
+  options: { from?: number; agree?: boolean; category?: Category } = {},
+): Outcome[] {
+  const from = options.from ?? 0;
+  return Array.from({ length: count }, (_, index) =>
+    outcome(`T${from + index}`, options.agree ?? true, options.category),
+  );
+}
+
+describe('lowerBound: the 10th percentile of Beta(a + 1, d + 1)', () => {
+  it('matches the @stdlib quantile within 1e-9 for a in 0, 3 … 60 and 196, d in 0 to 10', () => {
+    const agreements = [...Array.from({ length: 21 }, (_, index) => index * 3), 196];
+    const mismatches: string[] = [];
+    for (const a of agreements) {
+      for (let d = 0; d <= 10; d += 1) {
+        const ours = lowerBound(a, d);
+        const oracle = quantile(0.1, a + 1, d + 1);
+        if (!(Math.abs(ours - oracle) <= 1e-9))
+          mismatches.push(`a=${a} d=${d}: ${ours} vs ${oracle}`);
+      }
+    }
+    expect(agreements).toHaveLength(22);
+    expect(mismatches).toEqual([]);
+  });
+
+  it('is 0.1 at a = d = 0, the reset bound', () => {
+    expect(Math.abs(lowerBound(0, 0) - 0.1)).toBeLessThan(1e-12);
+  });
+
+  it('reproduces the spike numbers: 0.9015 at 36 and 1, 0.9606 at 196 and 4', () => {
+    expect(lowerBound(36, 1).toFixed(4)).toBe('0.9015');
+    expect(lowerBound(196, 4).toFixed(4)).toBe('0.9606');
+  });
+
+  it('clears 0.90 after 21 straight agreements and not after 20', () => {
+    expect(lowerBound(21, 0)).toBeGreaterThanOrEqual(0.9);
+    expect(lowerBound(20, 0)).toBeLessThan(0.9);
+  });
+
+  it('takes another quantile when asked', () => {
+    expect(Math.abs(lowerBound(5, 2, 0.5) - quantile(0.5, 6, 3))).toBeLessThan(1e-9);
+  });
+});
+
+describe('samplesNeeded: the first n whose bound clears tau and stays clear for 20 counts', () => {
+  it('needs 37 samples at 98% agreement for tau 0.90', () => {
+    expect(samplesNeeded(0.98, 0.9)).toBe(37);
+  });
+
+  it('needs 21 samples at 100% agreement for tau 0.90', () => {
+    expect(samplesNeeded(1, 0.9)).toBe(21);
+  });
+
+  it('never counts fewer than nMin samples', () => {
+    expect(samplesNeeded(1, 0.5)).toBe(20);
+    expect(samplesNeeded(1, 0.5, 1)).toBe(3);
+  });
+
+  it('returns null when the bound never clears within the cap', () => {
+    expect(samplesNeeded(0.85, 0.9, 20, 300)).toBeNull();
+  });
+});
+
+describe('the outcome ring and the trust window', () => {
+  it('starts a reset at bound 0.1 with no outcomes and nothing demoted', () => {
+    const snapshot = trustSnapshot(emptyTrustState(), 200);
+    expect(snapshot).toEqual({ bound: expect.closeTo(0.1, 12), n: 0, agree: 0, demoted: [] });
+  });
+
+  it('scores only the last 200 of 250 outcomes', () => {
+    const state = applyAll(emptyTrustState(), [
+      ...run(50, { agree: false, category: 'refund_request' }),
+      ...run(200, { from: 50 }),
+    ]);
+    const snapshot = trustSnapshot(state, 200);
+    expect(snapshot.n).toBe(200);
+    expect(snapshot.agree).toBe(200);
+    expect(snapshot.bound).toBe(lowerBound(200, 0));
+  });
+
+  it('drops the oldest scored outcome when the 201st arrives', () => {
+    const first200 = applyAll(emptyTrustState(), [
+      outcome('T0', false, 'refund_request'),
+      ...run(199, { from: 1 }),
+    ]);
+    expect(trustSnapshot(first200, 200)).toMatchObject({ n: 200, agree: 199 });
+    const after = applyOutcome(first200, outcome('T200', true));
+    expect(trustSnapshot(after, 200)).toMatchObject({ n: 200, agree: 200 });
+    expect(after.ring).toHaveLength(201);
+  });
+
+  it('keeps the last 500 of 600 outcomes in the ring', () => {
+    const state = applyAll(emptyTrustState(), run(600));
+    expect(RING_CAP).toBe(500);
+    expect(state.ring).toHaveLength(500);
+    expect(state.ring[0]?.ticketId).toBe('T100');
+    expect(state.ring.at(-1)?.ticketId).toBe('T599');
+    expect(trustSnapshot(state, 500).n).toBe(500);
+  });
+
+  it('replaces an outcome when the same ticket comes again, keeping n and taking the new agree', () => {
+    const state = applyAll(emptyTrustState(), run(10));
+    const revised = applyOutcome(state, outcome('T3', false));
+    expect(trustSnapshot(revised, 200)).toMatchObject({ n: 10, agree: 9 });
+    expect(revised.ring.filter((item) => item.ticketId === 'T3')).toEqual([outcome('T3', false)]);
+  });
+
+  it('never changes the state it is given', () => {
+    const state = applyAll(emptyTrustState(), [outcome('T1', false), outcome('T2', true)]);
+    const before = structuredClone(state);
+    applyOutcome(state, outcome('T3', false));
+    applyOutcome(state, outcome('T1', true, 'refund_request'));
+    expect(state).toEqual(before);
+  });
+});
+
+describe('category demotion and recovery', () => {
+  it('uses the policy rule: 2 disagreements in the last 10, and 10 straight agreements to recover', () => {
+    expect(DEMOTION).toEqual({ disagreements: 2, lastN: 10 });
+    expect(RECOVERY_STREAK).toBe(10);
+  });
+
+  it('leaves a category with one disagreement in its last 10 undemoted, and demotes it at the second', () => {
+    const one = applyAll(emptyTrustState(), [
+      ...run(4),
+      outcome('D1', false),
+      ...run(4, { from: 4 }),
+    ]);
+    expect(one.demoted).toEqual([]);
+    const two = applyOutcome(one, outcome('D2', false));
+    expect(two.demoted).toEqual(['shipping_delay']);
+    expect(trustSnapshot(two, 200).demoted).toEqual(['shipping_delay']);
+  });
+
+  it('forgets a disagreement that slid out of the last 10', () => {
+    const state = applyAll(emptyTrustState(), [
+      outcome('D1', false),
+      ...run(9),
+      outcome('D2', false),
+    ]);
+    expect(state.demoted).toEqual([]);
+  });
+
+  it('keeps a category demoted through 9 straight agreements and recovers it at the 10th', () => {
+    const demoted = applyAll(emptyTrustState(), [outcome('D1', false), outcome('D2', false)]);
+    const nine = applyAll(demoted, run(9));
+    expect(nine.demoted).toEqual(['shipping_delay']);
+    const ten = applyOutcome(nine, outcome('T9', true));
+    expect(ten.demoted).toEqual([]);
+  });
+
+  it('restarts the recovery count at a disagreement', () => {
+    const demoted = applyAll(emptyTrustState(), [outcome('D1', false), outcome('D2', false)]);
+    const interrupted = applyAll(demoted, [
+      ...run(5),
+      outcome('D3', false),
+      ...run(9, { from: 5 }),
+    ]);
+    expect(interrupted.demoted).toEqual(['shipping_delay']);
+    expect(applyOutcome(interrupted, outcome('T14', true)).demoted).toEqual([]);
+  });
+
+  it('demotes and recovers each category on its own outcomes', () => {
+    const demoted = applyAll(emptyTrustState(), [outcome('D1', false), outcome('D2', false)]);
+    const mixed = applyAll(demoted, [
+      ...run(5),
+      outcome('R1', false, 'refund_request'),
+      ...run(5, { from: 5 }),
+    ]);
+    expect(mixed.demoted).toEqual([]);
+    expect(applyOutcome(mixed, outcome('R2', false, 'refund_request')).demoted).toEqual([
+      'refund_request',
+    ]);
+  });
+
+  it('never counts a revised agreement twice toward recovery', () => {
+    const nine = applyAll(emptyTrustState(), [
+      outcome('D1', false),
+      outcome('D2', false),
+      ...run(9),
+    ]);
+    const reconfirmed = applyOutcome(nine, outcome('T8', true));
+    expect(reconfirmed.demoted).toEqual(['shipping_delay']);
+  });
+
+  it('moves a revised outcome to its new category, so the old category stops counting it', () => {
+    const state = applyAll(emptyTrustState(), [
+      outcome('T1', false),
+      outcome('T1', false, 'refund_request'),
+      outcome('T2', false),
+    ]);
+    expect(state.demoted).toEqual([]);
+    expect(state.byCategory.shipping_delay?.map((item) => item.ticketId)).toEqual(['T2']);
+  });
+});
+
+describe('versionKey (D-27)', () => {
+  const parts = {
+    teacherModelId: 'gemini-3.8-flash',
+    groupHash: '3f2a9c0d1e4b5a67',
+    chromeMajor: '157',
+    browserBrand: 'Google Chrome',
+  };
+
+  it('joins the group, teacher, group hash, Chrome major, brand and an unreported model version', () => {
+    expect(versionKey('triage', parts)).toBe(
+      'triage|gemini-3.8-flash|3f2a9c0d1e4b5a67|157|Google Chrome|modelVersion-unreported',
+    );
+  });
+
+  it('is stable for equal parts and differs when the group or any part differs', () => {
+    expect(versionKey('triage', { ...parts })).toBe(versionKey('triage', parts));
+    const keys = [
+      versionKey('triage', parts),
+      versionKey('urgency', parts),
+      versionKey('draft', parts),
+      versionKey('triage', { ...parts, teacherModelId: 'gemini-3.5-flash-lite' }),
+      versionKey('triage', { ...parts, groupHash: '0000000000000000' }),
+      versionKey('triage', { ...parts, chromeMajor: '158' }),
+      versionKey('triage', { ...parts, browserBrand: 'Chromium' }),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('refuses a | inside a part, so two different part lists never join to one key', () => {
+    expect(() => versionKey('triage', { ...parts, browserBrand: 'Google|Chrome' })).toThrow(
+      TypeError,
+    );
+    expect(() => versionKey('triage', { ...parts, groupHash: 'a|b' })).toThrow(TypeError);
+  });
+});

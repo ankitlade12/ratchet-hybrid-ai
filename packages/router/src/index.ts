@@ -1,4 +1,6 @@
 export * from './core/privacy.ts';
+export * from './core/trust.ts';
+export * from './core/version-key.ts';
 export * from './events.ts';
 export * from './policy.ts';
 export * from './ports.ts';
