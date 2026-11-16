@@ -1,10 +1,23 @@
 import { signInAnonymously } from 'firebase/auth';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { checkAppCheckToken } from '../diagnostics/checks/appcheck.ts';
+import {
+  checkFramedBy,
+  checkFreshLoad,
+  checkPromptApi,
+  promptApiDeps,
+} from '../diagnostics/checks/environment.ts';
 import { checkAnonUid } from '../diagnostics/checks/identity.ts';
 import { checkIdbMarker } from '../diagnostics/checks/storage.ts';
-import { pageState } from '../diagnostics/page.ts';
+import { type LoadCheckId, type PagePlan, pageState, planPage } from '../diagnostics/page.ts';
 import type { Secret } from '../diagnostics/redact.ts';
-import { type CheckResult, type Detail, newRunId, runCheck } from '../diagnostics/run.ts';
+import {
+  type CheckOutcome,
+  type CheckResult,
+  type Detail,
+  newRunId,
+  runCheck,
+} from '../diagnostics/run.ts';
 import { announceReady, surfaceOf } from '../platform/embed.ts';
 import { getFirebase } from '../platform/firebase.ts';
 
@@ -20,34 +33,63 @@ function detailSummary(detail: Detail): string {
 }
 
 export function Diagnostics() {
+  const [plan] = useState(() => planPage(window.location.search));
+  return plan.probe ? <FrameProbe childFrames={plan.childFrames} /> : <CheckRun plan={plan} />;
+}
+
+// Probe mode (?probe=frame): one line and the child frames, and nothing else. No Firebase
+// service starts, no check runs and nothing is posted.
+function FrameProbe({ childFrames }: { childFrames: number }) {
+  return (
+    <main>
+      <p>Frame probe.</p>
+      {Array.from({ length: childFrames }, (_, i) => (
+        <iframe key={i} src="about:blank" title="Frame probe" />
+      ))}
+    </main>
+  );
+}
+
+function CheckRun({ plan }: { plan: PagePlan }) {
   const [surface] = useState(() => surfaceOf(window));
   const [runId] = useState(newRunId);
   const [checks, setChecks] = useState<readonly CheckResult[]>([]);
-  // Raw values kept only for the payload's redaction guard; never rendered or stored.
-  const secrets = useRef<{ uid: Secret }>({ uid: null });
+  // Raw values kept only for the payload's redaction guard; never rendered.
+  const secrets = useRef<{ uid: Secret; token: Secret }>({ uid: null, token: null });
 
   useEffect(() => {
     announceReady(window);
     let live = true;
-    const record = (check: CheckResult) => {
-      if (live) setChecks((all) => [...all, check]);
+    // Firebase starts inside the first check that needs it, App Check's, and a failure to start
+    // is recorded as each such check's code.
+    const runners: Record<LoadCheckId, () => CheckOutcome | Promise<CheckOutcome>> = {
+      'fresh-load': checkFreshLoad,
+      'appcheck-token': async () => {
+        const { token, ...outcome } = await checkAppCheckToken(getFirebase().appCheck);
+        secrets.current.token = token;
+        return outcome;
+      },
+      'idb-marker': () => checkIdbMarker(surface, runId),
+      'anon-uid': async () => {
+        const { uid, ...outcome } = await checkAnonUid(getFirebase().auth, signInAnonymously);
+        secrets.current.uid = uid;
+        return outcome;
+      },
+      'prompt-api': () => checkPromptApi(promptApiDeps(getFirebase().app)),
+      'framed-by': () => checkFramedBy(surface),
     };
     const run = async () => {
-      record(await runCheck('idb-marker', () => checkIdbMarker(surface, runId)));
-      record(
-        await runCheck('anon-uid', async () => {
-          const { auth } = getFirebase();
-          const { uid, ...outcome } = await checkAnonUid(auth, signInAnonymously);
-          secrets.current.uid = uid;
-          return outcome;
-        }),
-      );
+      for (const id of plan.checks) {
+        const check = await runCheck(id, runners[id]);
+        if (!live) return;
+        setChecks((all) => [...all, check]);
+      }
     };
     void run();
     return () => {
       live = false;
     };
-  }, [surface, runId]);
+  }, [plan, surface, runId]);
 
   const state = pageState({ checks });
   return (
