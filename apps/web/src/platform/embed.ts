@@ -2,6 +2,7 @@ import {
   EXTENSION_ORIGIN,
   type HandoffMessage,
   PROTOCOL_VERSION,
+  parse,
   post,
   type ShellFacts,
 } from '@ratchet/bridge';
@@ -54,13 +55,34 @@ export type ShellHandlers = {
   onShellFacts(facts: ShellFacts): void;
 };
 
-// RED stub with spike 002's listener: any origin and any window, on every surface; no dedupe and
-// no ack.
+const SHELL_TYPES = ['ratchet/handoff', 'ratchet/shell-facts'] as const;
+
+// Receives the shell's handoffs and Day-0 facts, in the side panel only. It accepts only what the
+// bridge parses from EXTENSION_ORIGIN and the parent window, of the two shell types (C-03). The
+// shell may send a handoff again until it sees the ack, so each id is delivered once and
+// acknowledged every time it arrives, only to EXTENSION_ORIGIN (C-02). Returns the unsubscribe.
 export function listenToShell(win: ListeningWindow, handlers: ShellHandlers): () => void {
+  if (surfaceOf(win) !== 'panel') return () => undefined;
+  const delivered = new Set<string>();
   const onMessage = (event: MessageEventLike) => {
-    const data = event.data as { type?: string; facts?: ShellFacts } | null;
-    if (data?.type === 'ratchet/handoff') handlers.onHandoff(data as HandoffMessage);
-    if (data?.type === 'ratchet/shell-facts' && data.facts) handlers.onShellFacts(data.facts);
+    const message = parse(event, {
+      origin: EXTENSION_ORIGIN,
+      source: win.parent,
+      types: SHELL_TYPES,
+    });
+    if (message?.type === 'ratchet/handoff') {
+      if (!delivered.has(message.id)) {
+        handlers.onHandoff(message);
+        delivered.add(message.id);
+      }
+      post(
+        win.parent,
+        { v: PROTOCOL_VERSION, type: 'ratchet/ack', id: message.id },
+        EXTENSION_ORIGIN,
+      );
+    } else if (message?.type === 'ratchet/shell-facts') {
+      handlers.onShellFacts(message.facts);
+    }
   };
   win.addEventListener('message', onMessage);
   return () => win.removeEventListener('message', onMessage);

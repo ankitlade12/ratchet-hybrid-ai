@@ -122,9 +122,10 @@ export function buildPayload(
   return payload;
 }
 
-// RED stub: indented JSON.
+// The one serialization of a payload, compact JSON, for the button and the on-page text alike, so
+// both start with {"ratchetDay0":1 and plan 01-07's clipboard capture accepts either.
 export function serializePayload(payload: Day0Payload): string {
-  return JSON.stringify(payload, null, 2);
+  return JSON.stringify(payload);
 }
 
 // 8 random hex characters, made once per page load.
