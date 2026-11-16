@@ -178,9 +178,18 @@ export function parseMode(argv: readonly string[]): Mode | null {
   return null;
 }
 
+// A Unix tool whose reader has gone away is stopped by SIGPIPE and exits with 128 + 13.
+const SIGPIPE_STATUS = 141;
+
 // Runs a script's main and turns a throw into one FAIL line and exit code 1. It sets exitCode
-// instead of calling exit(), so output piped to another command is flushed first.
+// instead of calling exit(), so output piped to another command is flushed first. When the reader
+// stops early (grep -q, head), the script stops quietly with the SIGPIPE status rather than
+// crashing on its next write; every script can be re-run, so stopping mid-run is safe.
 export function runMain(label: string, main: (argv: string[]) => Promise<number>): void {
+  process.stdout.on('error', (error) => {
+    if (field(error, 'code') !== 'EPIPE') throw error;
+    process.exit(SIGPIPE_STATUS);
+  });
   main(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;
