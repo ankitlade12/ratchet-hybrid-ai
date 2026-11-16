@@ -78,10 +78,10 @@ function cleanDetail(detail: Detail): Detail {
 }
 
 // The types guarantee DetailValue, but a value parsed from outside data arrives untyped.
+// (JSON already writes a non-finite number as null.)
 function cleanValue(value: unknown): DetailValue {
   if (typeof value === 'string') return value.slice(0, MAX_DETAIL_STRING);
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
   return null;
 }
 
