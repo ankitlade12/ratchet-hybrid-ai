@@ -1,0 +1,315 @@
+import {
+  type BridgeMessage,
+  EXTENSION_ID,
+  EXTENSION_ORIGIN,
+  HOSTED_ORIGIN,
+  type OpenOutcome,
+  parse,
+  type ShellFacts,
+} from '@ratchet/bridge';
+import { describe, expect, it } from 'vitest';
+import { COMMAND_ID } from './background.ts';
+import type { SessionChanges, SessionItems, SessionKey } from './chrome-like.ts';
+import { createCollectFacts, createPanelController } from './panel-controller.ts';
+
+const NOW = 1_700_000_000_000;
+const HANDOFF: SessionItems['handoff'] = { id: 'h-1', text: 'a\nb', at: NOW, via: 'executeScript' };
+const OPEN: OpenOutcome = {
+  trigger: 'menu',
+  ok: true,
+  error: null,
+  at: NOW,
+  hostPermission: true,
+  via: 'executeScript',
+  lines: 2,
+};
+const FACTS: ShellFacts = {
+  extensionId: EXTENSION_ID,
+  hostPermission: true,
+  panelLoadedAt: NOW,
+  shortcut: '⇧⌘Y',
+  opens: [OPEN],
+  onOpenedCount: 1,
+  panelLoads: 0,
+};
+const READY = { v: 1, type: 'ratchet/ready', protocols: [1] };
+const ack = (id: string) => ({ v: 1, type: 'ratchet/ack', id });
+const handoffMessage = (handoff: SessionItems['handoff']) => ({
+  v: 1,
+  type: 'ratchet/handoff',
+  ...handoff,
+});
+// The setup's collectFacts counts its calls in panelLoads, so each post shows it is fresh.
+const factsMessage = (call: number) => ({
+  v: 1,
+  type: 'ratchet/shell-facts',
+  facts: { ...FACTS, panelLoads: call },
+});
+
+// The iframe's window. A post straight to it would skip the bridge, so it refuses.
+function fakeFrame() {
+  return {
+    postMessage(): void {
+      throw new Error('panel posts go through the bridge');
+    },
+  };
+}
+
+// storage.session in memory. Like Chrome, get hands out copies of only the keys asked for.
+function fakeSession(initial: Partial<SessionItems> = {}) {
+  const items: Partial<SessionItems> = structuredClone(initial);
+  const removed: SessionKey[] = [];
+  const storage = {
+    async get(keys: SessionKey | SessionKey[]) {
+      const picked: Partial<SessionItems> = {};
+      for (const key of [keys].flat()) {
+        if (items[key] !== undefined) Object.assign(picked, { [key]: structuredClone(items[key]) });
+      }
+      return picked;
+    },
+    async remove(keys: SessionKey | SessionKey[]) {
+      for (const key of [keys].flat()) {
+        items[key] = undefined;
+        removed.push(key);
+      }
+    },
+  };
+  return { items, removed, storage };
+}
+
+function setup(stored: Partial<SessionItems> = {}) {
+  const frameWindow = fakeFrame();
+  const posts: { target: unknown; message: BridgeMessage; targetOrigin: string }[] = [];
+  const session = fakeSession(stored);
+  let factsCalls = 0;
+  let readies = 0;
+  const controller = createPanelController({
+    frameWindow,
+    post: (target, message, targetOrigin) => {
+      posts.push({ target, message, targetOrigin });
+    },
+    storage: session.storage,
+    collectFacts: async () => {
+      factsCalls += 1;
+      return { ...FACTS, panelLoads: factsCalls };
+    },
+    onReady: () => {
+      readies += 1;
+    },
+  });
+  // A message event as the panel page receives it, by default from its own iframe.
+  const fromApp = (data: unknown, from: { origin?: string; source?: unknown } = {}) =>
+    controller.onMessage({ origin: HOSTED_ORIGIN, source: frameWindow, data, ...from });
+  return { controller, posts, session, frameWindow, fromApp, readies: () => readies };
+}
+
+// The messages the panel posted, after checking that every post went through the bridge to the
+// iframe's own window and the hosted origin.
+function sent({ posts, frameWindow }: ReturnType<typeof setup>): unknown[] {
+  for (const { target, targetOrigin } of posts) {
+    expect(target).toBe(frameWindow);
+    expect(targetOrigin).toBe(HOSTED_ORIGIN);
+  }
+  return posts.map(({ message }) => message);
+}
+
+describe('createPanelController', () => {
+  it('after a valid ready, posts the stored handoff and then the shell facts to the hosted app', async () => {
+    const t = setup({ handoff: HANDOFF });
+    await t.fromApp(READY);
+    expect(sent(t)).toEqual([handoffMessage(HANDOFF), factsMessage(1)]);
+    expect(t.readies()).toBe(1);
+  });
+
+  it('with no stored handoff, ready posts only the shell facts', async () => {
+    const t = setup();
+    await t.fromApp(READY);
+    expect(sent(t)).toEqual([factsMessage(1)]);
+  });
+
+  it('an ack with the stored handoff id removes the selected text', async () => {
+    const t = setup({ handoff: HANDOFF });
+    await t.fromApp(READY);
+    await t.fromApp(ack(HANDOFF.id));
+    expect(t.session.removed).toEqual(['handoff']);
+    expect(t.session.items.handoff).toBeUndefined();
+  });
+
+  it('an ack with another id removes nothing', async () => {
+    const t = setup({ handoff: HANDOFF });
+    await t.fromApp(READY);
+    await t.fromApp(ack('h-0'));
+    expect(t.session.removed).toEqual([]);
+    expect(t.session.items.handoff).toEqual(HANDOFF);
+  });
+
+  it.each([
+    { from: 'another origin', event: { origin: 'https://ratchet-hybrid-ai.firebaseapp.com' } },
+    { from: 'another window on the hosted origin', event: { source: fakeFrame() } },
+  ])('a ready or an ack from $from posts nothing and changes no storage', async ({ event }) => {
+    const t = setup({ handoff: HANDOFF });
+    await t.fromApp(READY, event);
+    await t.fromApp(ack(HANDOFF.id), event);
+    expect(t.posts).toEqual([]);
+    expect(t.session.removed).toEqual([]);
+    expect(t.readies()).toBe(0);
+
+    // The panel is not ready either, so a new handoff still waits.
+    await t.controller.onStorageChanged({ handoff: { newValue: HANDOFF } });
+    expect(t.posts).toEqual([]);
+  });
+
+  it('a valid message of another type from the app changes nothing', async () => {
+    const t = setup({ handoff: HANDOFF });
+    await t.fromApp(handoffMessage(HANDOFF));
+    await t.fromApp({ v: 1, type: 'ratchet/shell-facts', facts: FACTS });
+    expect(t.posts).toEqual([]);
+    expect(t.session.removed).toEqual([]);
+    expect(t.readies()).toBe(0);
+  });
+
+  it('a handoff stored before ready waits for it; one stored after goes out at once, with fresh facts', async () => {
+    const t = setup();
+    t.session.items.handoff = HANDOFF;
+    await t.controller.onStorageChanged({ handoff: { newValue: HANDOFF } });
+    expect(t.posts).toEqual([]);
+
+    await t.fromApp(READY);
+    expect(sent(t)).toEqual([handoffMessage(HANDOFF), factsMessage(1)]);
+
+    const next = { ...HANDOFF, id: 'h-2', text: 'c' };
+    t.session.items.handoff = next;
+    await t.controller.onStorageChanged({ handoff: { newValue: next, oldValue: HANDOFF } });
+    expect(sent(t).slice(2)).toEqual([handoffMessage(next), factsMessage(2)]);
+  });
+
+  it.each<{ key: string; changes: SessionChanges }>([
+    { key: 'day0Opens', changes: { day0Opens: { newValue: [OPEN] } } },
+    { key: 'day0OnOpened', changes: { day0OnOpened: { newValue: 2, oldValue: 1 } } },
+    { key: 'day0PanelLoads', changes: { day0PanelLoads: { newValue: 2, oldValue: 1 } } },
+  ])(
+    'a change to $key alone posts fresh shell facts and no handoff after ready, and nothing before',
+    async ({ changes }) => {
+      const t = setup({ handoff: HANDOFF });
+      await t.controller.onStorageChanged(changes);
+      expect(t.posts).toEqual([]);
+
+      await t.fromApp(READY);
+      await t.controller.onStorageChanged(changes);
+      expect(sent(t).slice(2)).toEqual([factsMessage(2)]);
+    },
+  );
+
+  it('the removal of an acknowledged handoff posts nothing', async () => {
+    const t = setup({ handoff: HANDOFF });
+    await t.fromApp(READY);
+    await t.controller.onStorageChanged({ handoff: { oldValue: HANDOFF } });
+    expect(sent(t)).toEqual([handoffMessage(HANDOFF), factsMessage(1)]);
+  });
+});
+
+// The chrome APIs collectFacts reads, plus permissions.contains, so a test can change Site access
+// while the page stays open and see that collectFacts never asks again.
+function fakeFactsApi(
+  config: {
+    commands?: { name?: string; shortcut?: string }[];
+    stored?: Partial<SessionItems>;
+  } = {},
+) {
+  const session = fakeSession(config.stored);
+  let hostPermission = true;
+  let containsCalls = 0;
+  const api = {
+    runtime: { id: EXTENSION_ID },
+    commands: { getAll: async () => config.commands ?? [] },
+    storage: { session: session.storage },
+    permissions: {
+      async contains() {
+        containsCalls += 1;
+        return hostPermission;
+      },
+    },
+  };
+  return {
+    api,
+    revokeHostPermission: () => {
+      hostPermission = false;
+    },
+    containsCalls: () => containsCalls,
+  };
+}
+
+const opens = (count: number) => Array.from({ length: count }, (_, at) => ({ ...OPEN, at }));
+
+describe('createCollectFacts', () => {
+  it('returns the extension id, the load-time host permission and time, the shortcut, the last 20 opens and both counts', async () => {
+    const { api } = fakeFactsApi({
+      commands: [
+        { name: '_execute_action', shortcut: 'Alt+R' },
+        { name: COMMAND_ID, shortcut: '⇧⌘Y' },
+      ],
+      stored: { handoff: HANDOFF, day0Opens: opens(25), day0OnOpened: 3, day0PanelLoads: 2 },
+    });
+    const collect = createCollectFacts(api, {
+      panelLoadedAt: NOW,
+      hostPermission: Promise.resolve(true),
+    });
+    const facts = await collect();
+    // Exact: the facts carry no ticket text.
+    expect(facts).toStrictEqual({
+      extensionId: EXTENSION_ID,
+      hostPermission: true,
+      panelLoadedAt: NOW,
+      shortcut: '⇧⌘Y',
+      opens: opens(25).slice(5),
+      onOpenedCount: 3,
+      panelLoads: 2,
+    });
+
+    // And the app's side of the bridge accepts them as they are.
+    const parent = {};
+    const data = { v: 1, type: 'ratchet/shell-facts', facts };
+    const received = parse(
+      { origin: EXTENSION_ORIGIN, source: parent, data },
+      { origin: EXTENSION_ORIGIN, source: parent, types: ['ratchet/shell-facts'] },
+    );
+    expect(received).toEqual(data);
+  });
+
+  it('keeps reporting the host permission and load time measured when the page loaded', async () => {
+    const fake = fakeFactsApi();
+    const collect = createCollectFacts(fake.api, {
+      panelLoadedAt: NOW,
+      hostPermission: Promise.resolve(true),
+    });
+    // Site access switched to "On click" while the page stays open.
+    fake.revokeHostPermission();
+    await expect(collect()).resolves.toEqual(
+      expect.objectContaining({ hostPermission: true, panelLoadedAt: NOW }),
+    );
+    expect(fake.containsCalls()).toBe(0);
+  });
+
+  it.each([
+    { what: 'unassigned', commands: [{ name: COMMAND_ID, shortcut: '' }] },
+    { what: 'missing', commands: [{ name: '_execute_action', shortcut: 'Alt+R' }] },
+  ])(
+    'reports an empty shortcut when the command is $what, and no opens or counts before any',
+    async ({ commands }) => {
+      const { api } = fakeFactsApi({ commands });
+      const collect = createCollectFacts(api, {
+        panelLoadedAt: NOW,
+        hostPermission: Promise.resolve(false),
+      });
+      await expect(collect()).resolves.toStrictEqual({
+        extensionId: EXTENSION_ID,
+        hostPermission: false,
+        panelLoadedAt: NOW,
+        shortcut: '',
+        opens: [],
+        onOpenedCount: 0,
+        panelLoads: 0,
+      });
+    },
+  );
+});
