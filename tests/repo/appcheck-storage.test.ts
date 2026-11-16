@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// T-01-30 (D-15 check 3): app code never opens, lists or reads the App Check SDK's own IndexedDB
+// T-01-29 (D-15 check 3): app code never opens, lists or reads the App Check SDK's own IndexedDB
 // database. On a profile that lacks it, opening it creates an empty one and breaks the SDK's
 // upgrade, so token reuse is measured from getToken alone. The two names are written as one
 // alternation: this file holds neither of them and cannot match itself wherever it moves.
