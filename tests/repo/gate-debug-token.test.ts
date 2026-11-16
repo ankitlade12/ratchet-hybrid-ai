@@ -143,6 +143,11 @@ describe('the local token reader', () => {
       own,
       '/elsewhere/configstore/firebase-appcheck.json',
     ]);
+    // firebase-tools trims the variable before it checks it.
+    expect(configstorePaths({ XDG_CONFIG_HOME: ' /elsewhere\n' }, home)).toEqual([
+      own,
+      '/elsewhere/configstore/firebase-appcheck.json',
+    ]);
   });
 
   it('gives the dev server the first token for its app ID, preferring the home file', () => {
