@@ -12,6 +12,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'router',
+          include: ['packages/router/test/**/*.test.ts'],
+        },
+      },
+      {
+        test: {
           name: 'web',
           include: ['apps/web/src/**/*.test.ts'],
         },
