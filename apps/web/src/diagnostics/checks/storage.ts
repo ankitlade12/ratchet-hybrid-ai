@@ -65,7 +65,7 @@ function isMarker(value: unknown): value is Marker {
     'runId' in value &&
     typeof value.runId === 'string' &&
     'at' in value &&
-    typeof value.at === 'number' &&
+    // Number.isFinite never coerces: it is false for anything but a finite number.
     Number.isFinite(value.at)
   );
 }
