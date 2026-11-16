@@ -210,8 +210,72 @@ export type ReleaseParts = {
   card: string | undefined;
 };
 
-export function checkRelease(_parts: ReleaseParts): string[] {
-  return [];
+// The release folder's own checks, on top of the per-ticket and set checks: both dataset files are
+// relabeled and in stream order, the relabel log matches the data, and the card states the
+// provenance and the license.
+export function checkRelease({ files, log, card }: ReleaseParts): string[] {
+  const failures: string[] = [];
+  for (const { file, relabeled, tickets } of files) {
+    if (relabeled !== true) failures.push(`${file} is not relabeled`);
+    if (!inStreamOrder(tickets)) failures.push(`${file} is not in stream order`);
+  }
+  const all = files.flatMap((file) => file.tickets);
+  if (log === undefined) failures.push('relabel-log.json is missing');
+  else failures.push(...logFailures(all, log));
+  if (card === undefined) failures.push('DATASET.md is missing');
+  else {
+    for (const line of [PROVENANCE, CARD_LICENSE]) {
+      if (!card.includes(line)) failures.push(`DATASET.md lacks "${line}"`);
+    }
+  }
+  return failures;
+}
+
+// The replay walks a file in order, so its tickets must run in ascending spec index.
+const inStreamOrder = (tickets: readonly DatasetTicket[]): boolean =>
+  tickets.every((ticket, i) => i === 0 || ticket.spec.index > (tickets[i - 1]?.spec.index ?? 0));
+
+// Every ticket whose released urgency differs from its spec is logged with both values, nothing
+// else is, and the counts are the data's.
+function logFailures(tickets: readonly DatasetTicket[], log: RelabelLog): string[] {
+  const failures: string[] = [];
+  const logged = new Map(log.changed.map((entry) => [entry.id, entry]));
+  for (const ticket of tickets) {
+    const entry = logged.get(ticket.id);
+    const changed = ticket.gold.urgency !== ticket.spec.urgency;
+    if (changed && entry === undefined) {
+      failures.push(`relabel-log.json: ${ticket.id} differs from its spec but is not logged`);
+    } else if (!changed && entry !== undefined) {
+      failures.push(`relabel-log.json: ${ticket.id} is logged but matches its spec`);
+    } else if (
+      entry !== undefined &&
+      (entry.spec !== ticket.spec.urgency || entry.relabel !== ticket.gold.urgency)
+    ) {
+      failures.push(`relabel-log.json: ${ticket.id} does not match the data`);
+    }
+    logged.delete(ticket.id);
+  }
+  for (const id of logged.keys()) failures.push(`relabel-log.json: ${id} is not a ticket`);
+  const counts = (members: readonly DatasetTicket[]): ChangeCounts => {
+    const changed = members.filter((t) => t.gold.urgency !== t.spec.urgency).length;
+    return {
+      total: members.length,
+      changed,
+      rate: members.length === 0 ? 0 : changed / members.length,
+    };
+  };
+  const same = (a: ChangeCounts | undefined, b: ChangeCounts) =>
+    a !== undefined && a.total === b.total && a.changed === b.changed && a.rate === b.rate;
+  if (!same(log.counts, counts(tickets))) {
+    failures.push('relabel-log.json: counts do not match the data');
+  }
+  for (const set of ['stream', 'frozen'] as const) {
+    const members = tickets.filter((ticket) => ticket.spec.set === set);
+    if (!same(log.bySet?.[set], counts(members))) {
+      failures.push(`relabel-log.json: ${set} counts do not match the data`);
+    }
+  }
+  return failures;
 }
 
 // sha256 hex of a ticket's cleaned text: the dataset's cleanedHash, which the harness checks before
@@ -274,15 +338,19 @@ async function main(argv: readonly string[]): Promise<number> {
   report('cleaned-hash', hashFailures);
   report('set', checkSet(tickets).failures);
   if (release) {
-    const releaseFailures = [
-      ...data.flatMap((file, i) =>
-        file.relabeled === true ? [] : [`${files[i]?.[0]} is not relabeled`],
-      ),
-      ...['relabel-log.json', 'DATASET.md']
-        .filter((name) => !existsSync(join(dir, name)))
-        .map((name) => `${name} is missing`),
-    ];
-    report('release', releaseFailures);
+    const optional = (name: string) =>
+      existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : undefined;
+    const logText = optional('relabel-log.json');
+    const parts: ReleaseParts = {
+      files: data.map((file, i) => ({
+        file: files[i]?.[0] ?? '',
+        relabeled: file.relabeled,
+        tickets: file.tickets,
+      })),
+      log: logText === undefined ? undefined : JSON.parse(logText),
+      card: optional('DATASET.md'),
+    };
+    report('release', checkRelease(parts));
   }
   return finish(lines);
 }

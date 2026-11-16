@@ -868,7 +868,7 @@ function releaseViews(): { stream: FileView; frozen: FileView; log: ReleaseParts
 
 const partsOf = (
   { stream, frozen, log }: ReturnType<typeof releaseViews>,
-  card: string | undefined = CARD,
+  card: string = CARD,
 ): ReleaseParts => ({ files: [stream, frozen], log, card });
 
 describe('checkRelease', () => {
@@ -892,7 +892,8 @@ describe('checkRelease', () => {
   });
 
   it('fails when DATASET.md is missing', () => {
-    expect(checkRelease(partsOf(releaseViews(), undefined))).toEqual(['DATASET.md is missing']);
+    const parts = { ...partsOf(releaseViews()), card: undefined };
+    expect(checkRelease(parts)).toEqual(['DATASET.md is missing']);
   });
 
   it('fails a card without the provenance line', () => {
