@@ -42,7 +42,11 @@ export function schemaText(schema: ObjectSchema): string {
   return JSON.stringify(schema);
 }
 
-// D-18's cloud schema branch and output cap. Plan 02-03 Task 3 sets both from the D-21 live probe
-// against gemini-3.8-flash; until then they hold the research prior.
+// D-18's cloud schema branch and output cap, measured by the D-21 live probe on 2026-11-16 (Chrome
+// 157, firebase 13.3.0, gemini-3.8-flash, thinking LOW, the real cloud triage prompt). Branch
+// responseJsonSchema passed on all 5 tickets: HTTP 200, the text starts with {"category", the 7 keys
+// parse in TRIAGE_KEYS order and finishReason is STOP, with the category in the first chunk. The
+// largest thoughts plus candidates count was 115 tokens and no call ended with MAX_TOKENS, so the
+// cap is 4096 (8192 only past 1024 or on a MAX_TOKENS, research Pitfall 8).
 export const CLOUD_SCHEMA_BRANCH: CloudSchemaBranch = 'responseJsonSchema';
 export const CLOUD_MAX_OUTPUT_TOKENS: number = 4096;

@@ -1,0 +1,30 @@
+{
+  "capturedAt": "2026-11-16T18:48:25.360Z",
+  "chrome": "Google Chrome 157.0.8103.79",
+  "sdk": "firebase 13.3.0",
+  "errors": {
+    "offline": {
+      "tier": "cloud",
+      "name": "FirebaseError",
+      "code": "error",
+      "message": "AI: Error fetching from https://firebasevertexai.googleapis.com/v1beta/projects/ratchet-hybrid-ai/models/gemini-3.8-flash:streamGenerateContent?alt=sse: Failed to fetch (AI/error)"
+    },
+    "missingAppCheck": {
+      "tier": "cloud",
+      "name": "FirebaseError",
+      "code": "fetch-error",
+      "status": 401,
+      "message": "AI: Error fetching from https://firebasevertexai.googleapis.com/v1beta/projects/ratchet-hybrid-ai/models/gemini-3.8-flash:streamGenerateContent?alt=sse: [401 ] Firebase App Check token is invalid. (AI/fetch-error)"
+    },
+    "abortBeforeHeaders": {
+      "tier": "cloud",
+      "name": "AbortError",
+      "message": "signal is aborted without reason"
+    },
+    "abortMidStream": {
+      "tier": "cloud",
+      "name": "AbortError",
+      "message": "signal is aborted without reason"
+    }
+  }
+}
