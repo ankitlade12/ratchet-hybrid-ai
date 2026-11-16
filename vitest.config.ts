@@ -16,6 +16,12 @@ export default defineConfig({
           include: ['apps/web/src/**/*.test.ts'],
         },
       },
+      {
+        test: {
+          name: 'extension',
+          include: ['apps/extension/src/**/*.test.ts'],
+        },
+      },
     ],
   },
 });
