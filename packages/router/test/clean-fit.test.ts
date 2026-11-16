@@ -1,5 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cleanTicket, normalizeForMatch, ticketText } from '../src/prompts/clean.ts';
+import {
+  capExample,
+  DEVICE_TOKEN_CAP,
+  EXAMPLE_CHAR_CAP,
+  estimateTokens,
+  fitDevicePrompt,
+  OUTPUT_RESERVE,
+} from '../src/prompts/fit.ts';
+import { answerJson } from '../src/prompts/prompt.ts';
+import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
 
 // The attribution line the dataset assembler writes, and a latest message that is already clean, so
 // every history fixture must clean back to exactly LATEST.
@@ -189,5 +200,129 @@ describe('ticketText', () => {
     expect(ticketText('Lamp broken', 'It arrived cracked.')).toBe(
       'Lamp broken\nIt arrived cracked.',
     );
+  });
+});
+
+// Prompt fitting (plan 02-09; D-26, WORK-14). Boundaries come from the formula: a prompt fits when
+// ceil((system + schema + prompt characters) / 3) is at most 9,216 - 512 = 8,704 tokens, so at most
+// 3 x 8,704 = 26,112 characters.
+const BUDGET_CHARS = 3 * (9216 - 512);
+
+describe('the device budget constants (D-26)', () => {
+  it("holds Nano's 9,216-token cap, the 512-token output reserve and the 1,500-character example cap", () => {
+    expect(DEVICE_TOKEN_CAP).toBe(9216);
+    expect(OUTPUT_RESERVE).toBe(512);
+    expect(EXAMPLE_CHAR_CAP).toBe(1500);
+  });
+});
+
+describe('estimateTokens (D-26)', () => {
+  it('is ceil(characters / 3): 3 characters are 1 token and 4 are 2', () => {
+    expect(estimateTokens('abc')).toBe(1);
+    expect(estimateTokens('abcd')).toBe(2);
+    expect(estimateTokens('ab')).toBe(1);
+    expect(estimateTokens('')).toBe(0);
+  });
+
+  it('never rounds down', () => {
+    expect(estimateTokens('a'.repeat(3001))).toBe(1001);
+    expect(estimateTokens('a'.repeat(3002))).toBe(1001);
+  });
+
+  it('estimates its texts together, never rounding each one', () => {
+    expect(estimateTokens('a', 'b', 'c')).toBe(1);
+    expect(estimateTokens('abcd', 'ab')).toBe(2);
+  });
+});
+
+describe('capExample (D-26)', () => {
+  it('keeps a text of up to 1,500 characters as it is', () => {
+    expect(capExample('Short ticket\nIt is late.')).toBe('Short ticket\nIt is late.');
+    const exact = `${'word '.repeat(299)}word`;
+    expect(exact).toHaveLength(1499);
+    expect(capExample(exact)).toBe(exact);
+    expect(capExample(`${exact}s`)).toBe(`${exact}s`);
+  });
+
+  it('cuts a longer text at the last whitespace before 1,500 and appends " …"', () => {
+    expect(capExample(`${'a'.repeat(1490)} ${'b'.repeat(20)}`)).toBe(`${'a'.repeat(1490)} …`);
+    expect(capExample(`${'a'.repeat(1499)} ${'b'.repeat(10)}`)).toBe(`${'a'.repeat(1499)} …`);
+    // A space at index 1,500 is not before 1,500: the cut falls back to the space at 1,400.
+    const late = `${'a'.repeat(1400)} ${'c'.repeat(99)} ${'d'.repeat(10)}`;
+    expect(capExample(late)).toBe(`${'a'.repeat(1400)} …`);
+  });
+
+  it('cuts at a line break too, and leaves no whitespace before the mark', () => {
+    expect(capExample(`${'a'.repeat(1490)}\n\n${'b'.repeat(20)}`)).toBe(`${'a'.repeat(1490)} …`);
+  });
+
+  it('cuts at exactly 1,500 characters when no whitespace comes before them', () => {
+    expect(capExample('a'.repeat(1600))).toBe(`${'a'.repeat(1500)} …`);
+  });
+});
+
+describe('fitDevicePrompt (D-26)', () => {
+  const system = 'S'.repeat(1982);
+  const schema = 'J'.repeat(601);
+  const fitting = 'p'.repeat(BUDGET_CHARS - system.length - schema.length);
+  const over = `${fitting}p`;
+
+  it('fits a total of exactly 26,112 characters, the 8,704-token budget, and steps down at 26,113', () => {
+    expect(estimateTokens(system, schema, fitting)).toBe(8704);
+    expect(estimateTokens(system, schema, over)).toBe(8705);
+    expect(fitDevicePrompt(system, schema, [{ used: 1, prompt: fitting }])).toEqual({
+      ok: true,
+      used: 1,
+      prompt: fitting,
+    });
+    expect(
+      fitDevicePrompt(system, schema, [
+        { used: 2, prompt: over },
+        { used: 1, prompt: fitting },
+      ]),
+    ).toEqual({ ok: true, used: 1, prompt: fitting });
+  });
+
+  it('counts the system prompt and the schema text with the prompt', () => {
+    const alone = [{ used: 0, prompt: 'p'.repeat(BUDGET_CHARS) }];
+    expect(fitDevicePrompt('', '', alone)).toMatchObject({ ok: true, used: 0 });
+    expect(fitDevicePrompt('s', '', alone)).toEqual({ ok: false });
+    expect(fitDevicePrompt('', 'j', alone)).toEqual({ ok: false });
+  });
+
+  it('returns the first candidate that fits, in the order given', () => {
+    const candidates = [
+      { used: 3, prompt: 'three examples' },
+      { used: 2, prompt: 'two' },
+    ];
+    expect(fitDevicePrompt(system, schema, candidates)).toEqual({
+      ok: true,
+      used: 3,
+      prompt: 'three examples',
+    });
+  });
+
+  it('returns ok false when no candidate fits, and for no candidates', () => {
+    const candidates = [3, 2, 1].map((used) => ({ used, prompt: over }));
+    expect(fitDevicePrompt(system, schema, candidates)).toEqual({ ok: false });
+    expect(fitDevicePrompt(system, schema, [])).toEqual({ ok: false });
+  });
+});
+
+describe('OUTPUT_RESERVE, set from measurement (D-26)', () => {
+  type SpikeRecord = { id: string; nano3goldV2: { ok: boolean; answer?: TriageAnswer } };
+
+  it("is at least twice the largest estimate of spike 001's recorded Nano answers on the dev fixture", () => {
+    const fixture = JSON.parse(
+      readFileSync(new URL('./fixtures/spike-001/followup-latest.json', import.meta.url), 'utf8'),
+    ) as { records: SpikeRecord[] };
+    const answers = fixture.records.flatMap(({ nano3goldV2 }) =>
+      nano3goldV2.ok && nano3goldV2.answer !== undefined ? [nano3goldV2.answer] : [],
+    );
+    expect(answers).toHaveLength(114);
+    const largest = Math.max(...answers.map((answer) => estimateTokens(answerJson(answer))));
+    // Measured on 2026-11-16: T007's answer is 176 characters, 59 tokens.
+    expect(largest).toBe(59);
+    expect(OUTPUT_RESERVE).toBeGreaterThanOrEqual(2 * largest);
   });
 });
