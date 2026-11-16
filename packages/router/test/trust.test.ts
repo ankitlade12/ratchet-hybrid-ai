@@ -89,12 +89,53 @@ describe('samplesNeeded: the first n whose bound clears tau and stays clear for 
   it('returns null when the bound never clears within the cap', () => {
     expect(samplesNeeded(0.85, 0.9, 20, 300)).toBeNull();
   });
+
+  // The finite cells of the table docs/reviews/beta_trust.py prints (Python 3.14, Nov 16), except
+  // the three whose run contains an exact .5 product of p and k; the next test covers those.
+  it('matches the Python reference table on every finite cell without a rounding tie', () => {
+    const table: [tau: number, p: number, samples: number][] = [
+      [0.9, 0.99, 21],
+      [0.9, 0.95, 77],
+      [0.9, 0.93, 209],
+      [0.9, 0.92, 445],
+      [0.9, 0.91, 1629],
+      [0.85, 0.99, 20],
+      [0.85, 0.97, 24],
+      [0.85, 0.95, 33],
+      [0.85, 0.92, 59],
+      [0.85, 0.91, 76],
+      [0.85, 0.9, 107],
+      [0.8, 0.99, 20],
+      [0.8, 0.97, 20],
+      [0.8, 0.95, 20],
+      [0.8, 0.93, 24],
+      [0.8, 0.92, 24],
+      [0.8, 0.91, 31],
+      [0.8, 0.9, 37],
+    ];
+    const ours = table.map(([tau, p]) => [tau, p, samplesNeeded(p, tau)]);
+    expect(ours).toEqual(table);
+  });
+
+  // Math.round rounds a tie half up; Python's round, in the reference, rounds it to even. At
+  // 0.97 × 50 = 48.5 the port counts 49 agreements and 1 disagreement where Python counts 48 and 2,
+  // so the run that starts at 37 holds here and the reference waits until 51.
+  it('rounds the expected agreements half up, as the plan specifies (Math.round)', () => {
+    expect(samplesNeeded(0.97, 0.9)).toBe(37);
+    expect(samplesNeeded(0.93, 0.85)).toBe(42);
+    expect(samplesNeeded(0.85, 0.8)).toBe(125);
+  });
 });
 
 describe('the outcome ring and the trust window', () => {
   it('starts a reset at bound 0.1 with no outcomes and nothing demoted', () => {
     const snapshot = trustSnapshot(emptyTrustState(), 200);
     expect(snapshot).toEqual({ bound: expect.closeTo(0.1, 12), n: 0, agree: 0, demoted: [] });
+  });
+
+  it('scores nothing over a window of 0', () => {
+    const state = applyAll(emptyTrustState(), run(5));
+    expect(trustSnapshot(state, 0)).toMatchObject({ n: 0, agree: 0 });
   });
 
   it('scores only the last 200 of 250 outcomes', () => {
@@ -177,6 +218,16 @@ describe('category demotion and recovery', () => {
     expect(nine.demoted).toEqual(['shipping_delay']);
     const ten = applyOutcome(nine, outcome('T9', true));
     expect(ten.demoted).toEqual([]);
+  });
+
+  it('records the straight agreements so far while demoted, and clears them at recovery', () => {
+    const demoted = applyAll(emptyTrustState(), [outcome('D1', false), outcome('D2', false)]);
+    expect(demoted.streak).toEqual({ shipping_delay: 0 });
+    const partial = applyAll(demoted, [...run(5), outcome('D3', false), ...run(2, { from: 5 })]);
+    expect(partial.streak).toEqual({ shipping_delay: 2 });
+    const recovered = applyAll(partial, run(8, { from: 7 }));
+    expect(recovered.demoted).toEqual([]);
+    expect(recovered.streak).toEqual({});
   });
 
   it('restarts the recovery count at a disagreement', () => {
