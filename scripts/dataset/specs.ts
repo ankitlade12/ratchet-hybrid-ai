@@ -144,3 +144,95 @@ export function smokeSpec(): Spec {
     note: null,
   };
 }
+
+export const SEED = 20261116;
+
+// D-30's skew for the 300: largest 54 (18%), smallest 9 (3%). warranty_claim's 21 hold the 12
+// Volt convention tickets.
+export const STREAM_COUNTS = {
+  shipping_delay: 54,
+  refund_request: 42,
+  damaged_item: 30,
+  wrong_item: 27,
+  return_label: 24,
+  billing_charge: 24,
+  warranty_claim: 21,
+  login_issue: 21,
+  product_question: 21,
+  cancel_order: 15,
+  address_change: 12,
+  subscription: 9,
+} as const satisfies Record<Category, number>;
+
+// D-32: 2–3 per category.
+export const FROZEN_COUNTS = {
+  shipping_delay: 3,
+  refund_request: 3,
+  damaged_item: 3,
+  wrong_item: 3,
+  return_label: 3,
+  billing_charge: 3,
+  warranty_claim: 2,
+  login_issue: 2,
+  product_question: 2,
+  cancel_order: 2,
+  address_change: 2,
+  subscription: 2,
+} as const satisfies Record<Category, number>;
+
+// The new product line of the ticket-200 shift (D-31).
+export const VOLT_PRODUCTS = [
+  'Volt Rechargeable Headlamp',
+  'Volt 20K Power Bank',
+  'Volt Heated Gloves',
+  'Volt Camp Fan',
+  'Volt Solar Charger',
+] as const;
+
+// The frozen 30's own entities (D-32): no value is shared with the stream pools.
+export const FROZEN_FIRST = [
+  'Amara',
+  'Bastian',
+  'Celeste',
+  'Dmitri',
+  'Esme',
+  'Felix',
+  'Ingrid',
+  'Jasper',
+  'Leilani',
+  'Tobias',
+] as const;
+export const FROZEN_LAST = [
+  'Abara',
+  'Bergstrom',
+  'Castellano',
+  'Dubois',
+  'Eriksen',
+  'Fontaine',
+  'Gallagher',
+  'Hoshino',
+  'Kowalski',
+  'Lindqvist',
+] as const;
+export const FROZEN_PRODUCTS = [
+  'Fjord Down Parka',
+  'Cobalt Trekking Poles',
+  'Linden Linen Duvet',
+  'Granite Pour-Over Kettle',
+  'Sierra Packable Hammock',
+  'Tidewater Dry Bag',
+  'Saffron Soy Candle Trio',
+  'Pinecrest Enamel Plates',
+] as const;
+export const FROZEN_STYLES = [
+  'brief and to the point, one short paragraph',
+  'chatty and friendly, with an exclamation or two',
+  'worried and apologetic',
+  'blunt, in short sentences',
+  'polite but firm, like a long-time customer',
+] as const;
+
+// RED stub (plan 02-01 Task 2): the seeded 330 replace it in the GREEN commit.
+export function makeSpecs(_seed: number = SEED): Spec[] {
+  return [];
+}
