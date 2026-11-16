@@ -617,8 +617,9 @@ function noteOf(plan: Plan, product: string): string | null {
   const hardNote = plan.hard ? HARD_NOTES[plan.hard] : null;
   if (hardNote) notes.push(hardNote);
   // D-31's documented convention: a Volt battery fault is a warranty_claim, on arrival or after use.
+  // Twelve customers would not share one sentence, so the model is asked for its own words.
   const fault =
-    'Describe only the problem and ask for a fix or a replacement; do not use the word "warranty".';
+    'Describe the problem in the customer\'s own words, without copying this description, and ask for a fix or a replacement; do not use the word "warranty".';
   if (plan.convention === 'on_arrival') {
     notes.push(
       `The ${product}'s battery will not hold a charge and dies within minutes; it has been like this since it arrived. ${fault}`,
