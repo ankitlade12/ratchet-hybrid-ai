@@ -1,0 +1,74 @@
+{
+  "parameters": {
+    "trust_tau": {
+      "defaultValue": {
+        "value": "0.9"
+      },
+      "valueType": "NUMBER",
+      "description": "Trust bound τ. Default 0.9. Bounds 0.8–0.97; the app clamps out-of-range values to the bundled bounds and uses the default for any value that is not a plain decimal."
+    },
+    "trust_window": {
+      "defaultValue": {
+        "value": "200"
+      },
+      "valueType": "NUMBER",
+      "description": "Trust window, in gated outcomes. Default 200. Bounds 50–500; the app clamps out-of-range values to the bundled bounds and uses the default for any value that is not a plain whole number."
+    },
+    "shadow_rate": {
+      "defaultValue": {
+        "value": "0.2"
+      },
+      "valueType": "NUMBER",
+      "description": "Shadow-check rate p. Default 0.2. Bounds 0.05–0.5; the app clamps out-of-range values to the bundled bounds and uses the default for any value that is not a plain decimal."
+    },
+    "bank_min_size": {
+      "defaultValue": {
+        "value": "3"
+      },
+      "valueType": "NUMBER",
+      "description": "Minimum bank size, in examples. Default 3. Bounds 3–10; the app clamps out-of-range values to the bundled bounds and uses the default for any value that is not a plain whole number."
+    },
+    "cloud_deadline_ms": {
+      "defaultValue": {
+        "value": "8000"
+      },
+      "valueType": "NUMBER",
+      "description": "Cloud deadline, in milliseconds. Default 8000. Bounds 3000–20000; the app clamps out-of-range values to the bundled bounds and uses the default for any value that is not a plain whole number."
+    },
+    "draft_heavy_edit_ratio": {
+      "defaultValue": {
+        "value": "0.3"
+      },
+      "valueType": "NUMBER",
+      "description": "Draft heavy-edit ratio. Default 0.3. Bounds 0.1–0.5; the app clamps out-of-range values to the bundled bounds and uses the default for any value that is not a plain decimal."
+    },
+    "cloud_model_id": {
+      "defaultValue": {
+        "value": "gemini-3.8-flash"
+      },
+      "valueType": "STRING",
+      "description": "Cloud model ID. Default gemini-3.8-flash. Allowed: gemini-3.8-flash, gemini-3.5-flash-lite; the app uses the default for any other value."
+    },
+    "cloud_thinking_level": {
+      "defaultValue": {
+        "value": "LOW"
+      },
+      "valueType": "STRING",
+      "description": "Cloud thinking level. Default LOW. Allowed: LOW; the app uses the default for any other value."
+    },
+    "prompt_version": {
+      "defaultValue": {
+        "value": "day0"
+      },
+      "valueType": "STRING",
+      "description": "Prompt set version. Default day0. Allowed: day0; the app uses the default for any other value."
+    },
+    "local_routing_kill_switch": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Local-routing kill switch; true turns off on-device routing. Default false. Only true or false; the app uses the default for any other value."
+    }
+  }
+}
