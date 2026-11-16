@@ -52,6 +52,30 @@ class SetupError extends Error {}
 const run = { verbose: false, stopping: false, authFailures: 0, modelVersions: new Set<string>() };
 let appCheck = { token: '', expires: 0 };
 
+// --- the spend guard, the stop rules and the relabel batches (RED stubs, plan 02-01 Task 3) ---
+
+export function usageUsd(_usage: Usage): number {
+  return -1;
+}
+
+export function projectedUsd(_spentUsd: number, _done: number, _total: number): number {
+  return -1;
+}
+
+export function spendStopLine(_spentUsd: number, _done: number, _total: number): string | null {
+  return null;
+}
+
+export function authFailuresAfter(_count: number, _status: number): number {
+  return 0;
+}
+
+export function relabelBatches<T extends { id: string; text: string }>(
+  _entries: readonly T[],
+): [T[], T[]] {
+  return [[], []];
+}
+
 // --- the prompt ---
 
 export function generationPrompt(spec: Spec, strict: boolean, extra: string | null): string {
