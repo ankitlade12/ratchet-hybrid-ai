@@ -22,6 +22,12 @@ export default defineConfig({
           include: ['apps/extension/src/**/*.test.ts'],
         },
       },
+      {
+        test: {
+          name: 'repo',
+          include: ['tests/repo/**/*.test.ts'],
+        },
+      },
     ],
   },
 });
