@@ -145,6 +145,8 @@ describe('createPanelController', () => {
 
   it.each([
     { from: 'another origin', event: { origin: 'https://ratchet-hybrid-ai.firebaseapp.com' } },
+    // The bridge allows this origin too, so only the panel's own check can refuse it.
+    { from: "the extension's own origin", event: { origin: EXTENSION_ORIGIN } },
     { from: 'another window on the hosted origin', event: { source: fakeFrame() } },
   ])('a ready or an ack from $from posts nothing and changes no storage', async ({ event }) => {
     const t = setup({ handoff: HANDOFF });
