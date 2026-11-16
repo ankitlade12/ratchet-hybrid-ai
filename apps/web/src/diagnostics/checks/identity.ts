@@ -1,4 +1,5 @@
-import type { CheckOutcome } from '../run.ts';
+import { hashPrefix } from '../redact.ts';
+import { type CheckOutcome, withTimeout } from '../run.ts';
 
 // The parts of a Firebase user and Auth instance the identity checks read.
 export type UserLike = {
@@ -7,13 +8,26 @@ export type UserLike = {
 };
 export type AuthLike = { authStateReady(): Promise<void>; readonly currentUser: UserLike | null };
 
-// RED stub with spike 002's behavior: the detail shows the start of the uid (C-15).
+// D-15 check 2. Auth restores a persisted user only once authStateReady settles, so the session
+// counts as reused only after that. The detail shows the uid as its hash prefix; the raw uid is
+// handed back apart, for the page's redaction guard only, and is never rendered (C-15).
 export async function checkAnonUid<A extends AuthLike>(
   auth: A,
   signIn: (auth: A) => Promise<{ user: UserLike }>,
 ): Promise<CheckOutcome & { uid: string }> {
-  await auth.authStateReady();
+  await withTimeout(auth.authStateReady(), 8_000, 'authStateReady');
   const reusedSession = auth.currentUser !== null;
-  const user = auth.currentUser ?? (await signIn(auth)).user;
-  return { ok: true, detail: { uid: `${user.uid.slice(0, 6)}…`, reusedSession }, uid: user.uid };
+  const user =
+    auth.currentUser ?? (await withTimeout(signIn(auth), 15_000, 'signInAnonymously')).user;
+  return {
+    ok: true,
+    detail: { uidHash: await hashPrefix(user.uid), reusedSession, providers: providerIds(user) },
+    uid: user.uid,
+  };
+}
+
+// The provider IDs joined, or anonymous for a user with none.
+export function providerIds(user: UserLike): string {
+  const ids = user.providerData.map((provider) => provider.providerId);
+  return ids.length > 0 ? ids.join(',') : 'anonymous';
 }
