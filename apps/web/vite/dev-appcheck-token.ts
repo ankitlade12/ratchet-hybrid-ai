@@ -41,10 +41,14 @@ export function devAppCheckDebugToken({ appId, readToken = devTokenFor }: DevTok
     name: 'ratchet:dev-appcheck-debug-token',
     apply: 'serve',
     configureServer(server: DevServer) {
-      server.middlewares.use(LOCAL_SECRETS, (_request, response) => {
+      server.middlewares.use(LOCAL_SECRETS, (request, response) => {
+        // CORS does not stop a <script src> from another site, so any page the developer visits
+        // could include this URL and read the global. Browsers mark the dev page's own request
+        // same-origin; any other gets the no-token body, and the token is not even read.
+        const fromTheDevPage = request.headers['sec-fetch-site'] === 'same-origin';
         response.setHeader('content-type', 'text/javascript; charset=utf-8');
         response.setHeader('cache-control', 'no-store');
-        response.end(localSecretsBody(readToken(appId)));
+        response.end(localSecretsBody(fromTheDevPage ? readToken(appId) : ''));
       });
     },
     transformIndexHtml: () => [
