@@ -3,15 +3,18 @@ import {
   type DevServer,
   devAppCheckDebugToken,
   localSecretsBody,
+  type SecretsRequest,
   type SecretsResponse,
 } from '../../apps/web/vite/dev-appcheck-token.ts';
 import { GATE_RULES } from '../../scripts/gate-debug-token.ts';
 
 // The dev plugin is driven with plain objects: a fake token reader, a dev server that records the
-// middleware it is given, and responses that record their headers and body. The real configstore
-// is never read.
+// middleware it is given, requests that carry only headers, and responses that record their
+// headers and body. The real configstore is never read.
 
 const APP_ID = '1:2:web:3';
+// What a browser sends with the dev page's own request for its head script.
+const FROM_THE_DEV_PAGE: SecretsRequest = { headers: { 'sec-fetch-site': 'same-origin' } };
 
 type Handle = Parameters<DevServer['middlewares']['use']>[1];
 
@@ -21,7 +24,7 @@ function routesOf(plugin: ReturnType<typeof devAppCheckDebugToken>): Map<string,
   return routes;
 }
 
-function request(handle: Handle | undefined) {
+function request(handle: Handle | undefined, from: SecretsRequest = FROM_THE_DEV_PAGE) {
   const response = {
     headers: new Map<string, string>(),
     body: '',
@@ -32,7 +35,7 @@ function request(handle: Handle | undefined) {
       this.body = body;
     },
   } satisfies SecretsResponse & { headers: Map<string, string>; body: string };
-  handle?.({}, response);
+  handle?.(from, response);
   return response;
 }
 
@@ -91,5 +94,28 @@ describe('the dev App Check debug token', () => {
       expect(response.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
       expect(response.headers.get('cache-control')).toBe('no-store');
     }
+  });
+
+  // CORS does not stop a <script src> from another site, so any page the developer visits could
+  // include this URL and read the token from its own global. Browsers mark that request
+  // cross-site, and send no Sec-Fetch-Site at all from a plain-http origin such as a DNS-rebound
+  // one, so only the dev page's own same-origin request may read the token.
+  it.each([
+    ['cross-site', { 'sec-fetch-site': 'cross-site' }],
+    ['same-site', { 'sec-fetch-site': 'same-site' }],
+    ['none (typed into the address bar)', { 'sec-fetch-site': 'none' }],
+    ['without Sec-Fetch-Site', {}],
+  ])('serves no token, and reads none, for a request %s', (_label, headers) => {
+    const reads: string[] = [];
+    const plugin = devAppCheckDebugToken({
+      appId: APP_ID,
+      readToken: (appId) => {
+        reads.push(appId);
+        return 'tok';
+      },
+    });
+    const response = request(routesOf(plugin).get('/local-secrets.js'), { headers });
+    expect(response.body).toBe(localSecretsBody(''));
+    expect(reads).toEqual([]);
   });
 });

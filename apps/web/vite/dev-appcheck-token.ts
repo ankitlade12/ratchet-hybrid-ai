@@ -11,13 +11,19 @@ import { devTokenFor } from '../../../scripts/lib/appcheck-tokens.ts';
 const LOCAL_SECRETS = '/local-secrets.js';
 
 // The parts of Vite's dev server this plugin touches, so tests can drive it with plain objects.
+export type SecretsRequest = {
+  headers: { readonly [name: string]: string | string[] | undefined };
+};
 export type SecretsResponse = {
   setHeader(name: string, value: string): unknown;
   end(body: string): unknown;
 };
 export type DevServer = {
   middlewares: {
-    use(path: string, handle: (request: unknown, response: SecretsResponse) => void): unknown;
+    use(
+      path: string,
+      handle: (request: SecretsRequest, response: SecretsResponse) => void,
+    ): unknown;
   };
 };
 export type DevTokenOptions = { appId: string; readToken?: (appId: string) => string };
