@@ -1,9 +1,29 @@
-// RED stub (plan 02-08): the contract only.
+// The lab's composition root (ARCHITECTURE §9, Pattern 2; D-45, LAB-02): the one place that wires
+// the router for a replay. The real createRouter runs against the recorded adapter, the in-memory
+// stores, Phase 1's fixed policy defaults, a virtual clock and a seeded Rng. There is no Firestore
+// or metrics binding anywhere in this graph, so a replay can never write team metrics.
 import type { EventSink, TicketEvent } from '../events.ts';
-import type { FieldGroup, ModelAdapter, RecordingRecord, Rng, RouterConfig } from '../ports.ts';
+import { POLICY } from '../policy.ts';
+import type {
+  EffectivePolicy,
+  FieldGroup,
+  Hasher,
+  ModelAdapter,
+  RecordingRecord,
+  Rng,
+  RouterConfig,
+  TriageInput,
+} from '../ports.ts';
+import { ticketText } from '../prompts/clean.ts';
+import { sha256Hex } from '../recording.ts';
+import { createRouter } from '../runtime/router.ts';
 import type { Agent, LabTicket } from './agents.ts';
-import type { VirtualClock } from './virtual-clock.ts';
+import { createMemoryExampleStore, createMemoryTicketStore } from './memory-stores.ts';
+import { createRecordedAdapter } from './recorded-adapter.ts';
+import { createVirtualClock, type VirtualClock } from './virtual-clock.ts';
 
+// The simulated agent's time between a ticket's triage settling and its decision. It is above the
+// 5,000 ms Copy dwell (D-11), so a Copy always counts.
 export const AGENT_THINK_MS = 6000;
 
 export type LabRecords = {
@@ -18,15 +38,93 @@ export type LabRunOptions = {
   records: LabRecords;
   seed: number;
   versionKeys: Record<FieldGroup, string>;
+  // Replaces the recorded adapter, and may wrap it: make-selftest passes an answer oracle, and
+  // plan 02-15's recording tee wraps it with a live fill.
   makeAdapter?: (clock: VirtualClock, recorded: ModelAdapter) => ModelAdapter;
 };
 
 export type LabRun = { run(sink?: EventSink): Promise<TicketEvent[]> };
 
-export function createLabRun(_options: LabRunOptions): LabRun {
-  return { run: async () => [] };
+// Phase 1's POLICY defaults: the harness and the replay never read Remote Config.
+const LAB_POLICY: EffectivePolicy = Object.freeze({
+  tau: POLICY.trust_tau.default,
+  window: POLICY.trust_window.default,
+  shadowRate: POLICY.shadow_rate.default,
+  bankMinSize: POLICY.bank_min_size.default,
+  cloudDeadlineMs: POLICY.cloud_deadline_ms.default,
+  draftHeavyEditRatio: POLICY.draft_heavy_edit_ratio.default,
+  cloudModelId: POLICY.cloud_model_id.default,
+  thinkingLevel: POLICY.cloud_thinking_level.default,
+  promptVersion: POLICY.prompt_version.default,
+  killSwitch: POLICY.local_routing_kill_switch.default,
+});
+
+export function createLabRun(options: LabRunOptions): LabRun {
+  const clock = createVirtualClock();
+  const recorded = createRecordedAdapter({ ...options.records, clock });
+  const examples = createMemoryExampleStore();
+  // Every digest the router asks for is held, so virtual time never moves while one is pending.
+  const hash: Hasher = (text) => {
+    const digest = sha256Hex(text);
+    clock.hold(digest);
+    return digest;
+  };
+  const router = createRouter({
+    adapter: options.makeAdapter?.(clock, recorded) ?? recorded,
+    retriever: examples.retriever(),
+    examples,
+    tickets: createMemoryTicketStore(),
+    policy: { snapshot: () => LAB_POLICY },
+    config: options.config,
+    clock,
+    rng: mulberry32(options.seed),
+    hash,
+    versionKeys: options.versionKeys,
+  });
+
+  // Tickets arrive one at a time, in order. Each is triaged, then the agent thinks for
+  // AGENT_THINK_MS of virtual time, decides, and finalizes when it returns a decision.
+  async function run(sink?: EventSink): Promise<TicketEvent[]> {
+    const all: TicketEvent[] = [];
+    for (const ticket of options.tickets) {
+      const events: TicketEvent[] = [];
+      const collect: EventSink = (event) => {
+        events.push(event);
+        all.push(event);
+        sink?.(event);
+      };
+      const shown = await clock.runUntil(router.triage(triageInput(ticket), collect));
+      await clock.runUntil(clock.sleep(AGENT_THINK_MS));
+      const decision = options.agent.decide(ticket, shown, [...events], clock.now());
+      if (decision !== null) await clock.runUntil(router.finalize(ticket.id, decision, collect));
+    }
+    return all;
+  }
+
+  return { run };
 }
 
-export function mulberry32(_seed: number): Rng {
-  return { next: () => 0 };
+// The canonical mulberry32 generator: 32 bits of state, draws in [0, 1). The state wraps at 32
+// bits, which leaves every draw as the canonical one gives and keeps the state exact however long
+// a run is. Chrome and Node run the same code, so a seed gives the same draws in both (Pattern D).
+export function mulberry32(seed: number): Rng {
+  let state = seed >>> 0;
+  return {
+    next() {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    },
+  };
+}
+
+function triageInput(ticket: LabTicket): TriageInput {
+  return {
+    ticketId: ticket.id,
+    text: ticketText(ticket.subject, ticket.body),
+    localOnly: false,
+    online: true,
+  };
 }

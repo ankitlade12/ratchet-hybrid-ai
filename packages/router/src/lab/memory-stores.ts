@@ -1,22 +1,103 @@
-// RED stub (plan 02-08): the contract only.
-import type { ExampleStore, Retriever, TicketStore } from '../ports.ts';
+// In-memory example and ticket stores for the lab (ARCHITECTURE §9: in memory for the Node replay).
+// They implement the ports plan 02-12's IndexedDB adapters implement and, like those, hand out
+// copies, so a caller that changes an entry it was given never changes the store.
+//
+// The example store keeps a MiniSearch index of every entry that is not excluded, through
+// retrieval/bm25.ts (D-38): an update removes exactly the text indexed before and then adds the
+// new text, so document frequencies and lengths always match the bank as it is now.
+import type {
+  BankEntry,
+  Example,
+  ExampleStore,
+  Retriever,
+  SendLogEntry,
+  TicketStore,
+} from '../ports.ts';
+import { createIndex, removeDoc, top3, upsertDoc } from '../retrieval/bm25.ts';
 
 export type MemoryExampleStore = ExampleStore & { retriever(): Retriever };
 
 export function createMemoryExampleStore(): MemoryExampleStore {
+  const entries = new Map<string, BankEntry>();
+  // The text each indexed entry was added with: MiniSearch removes a document by tokenizing
+  // exactly the text it indexed.
+  const indexed = new Map<string, string>();
+  const index = createIndex();
+
+  function reindex(entry: BankEntry): void {
+    const text = indexed.get(entry.ticketId);
+    const previous = text === undefined ? undefined : { id: entry.ticketId, text };
+    if (entry.excluded) {
+      if (previous !== undefined) removeDoc(index, previous);
+      indexed.delete(entry.ticketId);
+      return;
+    }
+    upsertDoc(index, previous, { id: entry.ticketId, text: entry.inputText });
+    indexed.set(entry.ticketId, entry.inputText);
+  }
+
+  const retriever: Retriever = {
+    // top3 gives at most 3 positive-score hits, best first, never the excluded ticket ID; an
+    // excluded entry is not in the index, so it is never among them.
+    topK(cleanedText, excludeTicketId) {
+      return top3(index, cleanedText, excludeTicketId).flatMap((hit): Example[] => {
+        const entry = entries.get(hit.id);
+        if (entry === undefined) return [];
+        return [
+          {
+            ticketId: entry.ticketId,
+            inputText: entry.inputText,
+            output: { ...entry.output },
+            score: hit.score,
+          },
+        ];
+      });
+    },
+  };
+
   return {
-    all: async () => [],
-    size: async () => 0,
-    byTicketId: async () => undefined,
-    upsert: async () => undefined,
-    recordUse: async () => [],
-    retriever: () => ({ topK: () => [] }),
+    async all() {
+      return [...entries.values()].map(copyEntry);
+    },
+    async size() {
+      return entries.size;
+    },
+    async byTicketId(ticketId) {
+      const entry = entries.get(ticketId);
+      return entry === undefined ? undefined : copyEntry(entry);
+    },
+    // Keyed by ticketId: a revision replaces the entry (D-37). The replaced entry is the store's
+    // own copy, which it no longer holds, so it is handed back as it is.
+    async upsert(entry) {
+      const previous = entries.get(entry.ticketId);
+      entries.set(entry.ticketId, copyEntry(entry));
+      reindex(entry);
+      return previous;
+    },
+    // Plan 02-10 adds the use counts and auto-exclusion; until then the entries come back unchanged.
+    async recordUse(ticketIds) {
+      return ticketIds.flatMap((ticketId) => {
+        const entry = entries.get(ticketId);
+        return entry === undefined ? [] : [copyEntry(entry)];
+      });
+    },
+    retriever: () => retriever,
   };
 }
 
+// The write-ahead send log (Pattern 3) in memory, in append order.
 export function createMemoryTicketStore(): TicketStore {
+  const log: SendLogEntry[] = [];
   return {
-    appendSend: async () => {},
-    sends: async () => [],
+    async appendSend(entry) {
+      log.push({ ...entry });
+    },
+    async sends(ticketId) {
+      return log.filter((entry) => entry.ticketId === ticketId).map((entry) => ({ ...entry }));
+    },
   };
+}
+
+function copyEntry(entry: BankEntry): BankEntry {
+  return { ...entry, output: { ...entry.output } };
 }

@@ -29,7 +29,7 @@ import {
   type TriageResult,
   ticketText,
 } from '../src/index.ts';
-import { attentiveAgent, type LabTicket } from '../src/lab/agents.ts';
+import { type Agent, attentiveAgent, type LabTicket } from '../src/lab/agents.ts';
 import { AGENT_THINK_MS, createLabRun, mulberry32 } from '../src/lab/lab-root.ts';
 import { createMemoryExampleStore, createMemoryTicketStore } from '../src/lab/memory-stores.ts';
 import { createRecordedAdapter, RecordingMiss } from '../src/lab/recorded-adapter.ts';
@@ -265,6 +265,38 @@ describe('createVirtualClock', () => {
     await expect(clock.runUntil(new Promise(() => {}))).rejects.toThrow('virtual clock deadlock');
   });
 
+  it('waits out unheld real work that takes a few macrotasks instead of calling it a deadlock', async () => {
+    const clock = createVirtualClock();
+    // Real work nobody held, such as the router's nonce digests: it settles after 20 macrotasks.
+    const unheld = new Promise<string>((resolve) => {
+      let turns = 0;
+      const tick = () => {
+        turns += 1;
+        if (turns < 20) setTimeout(tick, 0);
+        else resolve('settled');
+      };
+      setTimeout(tick, 0);
+    });
+    await expect(clock.runUntil(unheld)).resolves.toBe('settled');
+    expect(clock.now()).toBe(0);
+  });
+
+  it('never moves time backward: a negative or NaN delay fires at the current time', async () => {
+    const clock = createVirtualClock();
+    await clock.runUntil(clock.sleep(100));
+    const fired: number[] = [];
+    await clock.runUntil(
+      Promise.all(
+        [-50, Number.NaN, 0].map((ms) =>
+          clock.sleep(ms).then(() => {
+            fired.push(clock.now());
+          }),
+        ),
+      ),
+    );
+    expect(fired).toEqual([100, 100, 100]);
+  });
+
   it('resolves with the awaited value and rejects with its error', async () => {
     const clock = createVirtualClock();
     await expect(clock.runUntil(clock.sleep(10).then(() => 'done'))).resolves.toBe('done');
@@ -285,6 +317,15 @@ describe('createVirtualClock', () => {
     await expect(clock.runUntil(clock.sleep(5))).rejects.toThrow('already running');
     await first;
     expect(clock.now()).toBe(10);
+  });
+
+  it('returns as soon as the awaited promise settles, even while a hold is still pending', async () => {
+    const clock = createVirtualClock();
+    clock.hold(new Promise(() => {}));
+    // Settles by real time while runUntil waits on the hold that never settles.
+    const answered = new Promise<string>((resolve) => setTimeout(() => resolve('answered'), 20));
+    await expect(clock.runUntil(answered)).resolves.toBe('answered');
+    expect(clock.now()).toBe(0);
   });
 });
 
@@ -340,12 +381,69 @@ describe('createRecordedAdapter', () => {
 
   it("answers a device request from the device recordings with the record's source", async () => {
     const clock = createVirtualClock();
+    // A device-tier call the SDK answered in the cloud, as the firebase-default policy's
+    // PREFER_ON_DEVICE recording can hold: the replay reports where it really ran.
     const device = request({ tier: 'device', modelId: 'chrome-prompt-api' });
-    const record = await recordOf(device, { text: '{}', doneMs: 4700 });
+    const record = await recordOf(device, {
+      text: '{}',
+      doneMs: 4700,
+      inferenceSource: 'in_cloud',
+    });
     const adapter = createRecordedAdapter({ device: byKey([record]), cloud: new Map(), clock });
     const result = await clock.runUntil(adapter.generate(device, {}));
-    expect(result.source).toBe('on_device');
+    expect(result.source).toBe('in_cloud');
     expect(clock.now()).toBe(4700);
+  });
+
+  it('reports the tier as the source of a successful record that holds none', async () => {
+    const clock = createVirtualClock();
+    const device = request({ tier: 'device', modelId: 'chrome-prompt-api' });
+    const cloud = request();
+    const records = [
+      await recordOf(device, { text: '{}', inferenceSource: null }),
+      await recordOf(cloud, { text: '{}', inferenceSource: null }),
+    ];
+    const adapter = createRecordedAdapter({
+      device: byKey(records.slice(0, 1)),
+      cloud: byKey(records.slice(1)),
+      clock,
+    });
+    const results = await clock.runUntil(
+      Promise.all([
+        adapter.generate(device, {}),
+        adapter.generate(cloud, { permit: permitFor('T1') }),
+      ]),
+    );
+    expect(results.map((result) => result.source)).toEqual(['on_device', 'in_cloud']);
+  });
+
+  it("holds virtual time while it hashes a request's key, so a chunk at 0 ms replays at the call's start", async () => {
+    const clock = createVirtualClock();
+    // A 4 MB prompt takes several macrotasks to hash; meanwhile another timer is due at 1 ms.
+    const device = request({
+      tier: 'device',
+      modelId: 'chrome-prompt-api',
+      prompt: 'y'.repeat(4_000_000),
+    });
+    const record = await recordOf(device, {
+      text: 'z',
+      chunks: [{ atMs: 0, delta: 'z' }],
+      doneMs: 0,
+    });
+    const adapter = createRecordedAdapter({ device: byKey([record]), cloud: new Map(), clock });
+    const seen: number[] = [];
+    const other = clock.sleep(1);
+    await clock.runUntil(
+      Promise.all([
+        other,
+        adapter.generate(device, {
+          onText: () => {
+            seen.push(clock.now());
+          },
+        }),
+      ]),
+    );
+    expect(seen).toEqual([0]);
   });
 
   it('rejects at the record doneMs with a ModelCallError carrying the recorded error', async () => {
@@ -558,6 +656,9 @@ describe('createMemoryExampleStore', () => {
     await store.upsert(entry('B1', 'Refund for my trail boots', { excluded: true }));
     await store.upsert(entry('B2', 'Trail boots refund', { excluded: true }));
     expect(store.retriever().topK('trail boots refund', 'Q1')).toEqual([]);
+    // Excluded again, it stays out.
+    await store.upsert(entry('B1', 'Refund for my trail boots', { excluded: true }));
+    expect(store.retriever().topK('trail boots refund', 'Q1')).toEqual([]);
     // Included again, it is indexed again.
     await store.upsert(entry('B2', 'Trail boots refund'));
     expect(
@@ -604,8 +705,11 @@ describe('createMemoryExampleStore', () => {
     if (read === undefined) throw new Error('B1 is missing');
     expect(read.uses).toBe(0);
     read.output.category = 'wrong_item';
+    const [retrieved] = store.retriever().topK('trail boots refund', 'Q1');
+    if (retrieved === undefined) throw new Error('B1 was not retrieved');
+    retrieved.output.urgency = 'high';
     const [listed] = await store.all();
-    expect(listed?.output.category).toBe('refund_request');
+    expect(listed?.output).toMatchObject({ category: 'refund_request', urgency: 'low' });
     const replaced = await store.upsert(entry('B1', 'Refund for my boots', { uses: 1 }));
     expect(replaced).toMatchObject({ inputText: 'Refund for my trail boots', uses: 0 });
     await expect(store.byTicketId('B1')).resolves.toMatchObject({ uses: 1 });
@@ -860,20 +964,36 @@ describe('createLabRun', () => {
     }
     expect(only(events, 'T1', 'retrieved').exampleIds).toEqual([]);
     expect(only(events, 'T2', 'retrieved').exampleIds).toEqual(['T1']);
+    // Phase 1's defaults: a bank under 3 entries fails Gate 1, with nothing else failing.
+    for (const id of ['T1', 'T2']) {
+      expect(only(events, id, 'gate')).toMatchObject({ pass: false, reasons: ['bank_too_small'] });
+    }
     expect(only(events, 'T1', 'finalized')).toMatchObject({ reason: 'confirmed', label: T1.gold });
     expect(only(events, 'T2', 'finalized')).toMatchObject({ reason: 'corrected', label: T2.gold });
     expect(forwarded).toEqual(events);
   });
 
   it('replays in virtual time, and the agent decides AGENT_THINK_MS after the triage settles, past the 5 s dwell', async () => {
+    const asked: { ticketId: string; types: string[]; at: number }[] = [];
+    const watching: Agent = {
+      decide(ticket, shownResult, seen, at) {
+        asked.push({ ticketId: ticket.id, types: seen.map((event) => event.type), at });
+        return attentiveAgent.decide(ticket, shownResult, seen, at);
+      },
+    };
     const events = await createLabRun({
       tickets: [T1, T2],
       config: CONFIG,
-      agent: attentiveAgent,
+      agent: watching,
       records: await twoTicketRecords(),
       seed: 1,
       versionKeys: VERSION_KEYS,
     }).run();
+    // The agent sees its own ticket's triage events and decides at the clock's time of finalizing.
+    expect(asked).toEqual([
+      { ticketId: 'T1', types: TICKET_TYPES.slice(0, 9), at: 4700 + AGENT_THINK_MS },
+      { ticketId: 'T2', types: TICKET_TYPES.slice(0, 9), at: 2 * (4700 + AGENT_THINK_MS) },
+    ]);
     expect(AGENT_THINK_MS).toBeGreaterThan(5000);
     expect(only(events, 'T1', 'received').at).toBe(0);
     expect(only(events, 'T1', 'cloud.done').at).toBe(2000);
