@@ -10,7 +10,8 @@ import {
   URGENCY_V2,
 } from '../../packages/router/src/prompts/taxonomy.ts';
 import { devTokenFor } from '../lib/appcheck-tokens.ts';
-import { type Messiness, type Spec, smokeSpec } from './specs.ts';
+import { assembleRaw } from './assemble.ts';
+import { type Messiness, SEED, type Spec, smokeSpec } from './specs.ts';
 
 // The controlled-gold ticket generator (D-29), ported from spike 001's gen-tickets.mjs. Each spec
 // fixes the gold label; gemini-3.8-flash (thinking LOW) only writes a subject and body that embed
@@ -25,8 +26,6 @@ export const MODEL = 'gemini-3.8-flash';
 const REFERER = 'http://localhost/';
 const EXCHANGE_URL = `https://firebaseappcheck.googleapis.com/v1/projects/${PROJECT_ID}/apps/${APP_ID}:exchangeDebugToken?key=${API_KEY}`;
 const GENERATE_URL = `https://firebasevertexai.googleapis.com/v1beta/projects/${PROJECT_ID}/models/${MODEL}:generateContent`;
-const ATTRIBUTION =
-  'On Mon, Nov 9, 2026 at 10:14 AM Northwind Outfitters Support <support@northwind.example> wrote:';
 // The first attempt plus 3 strict retries.
 const ATTEMPTS = 4;
 const SEND_TRIES = 5;
@@ -69,7 +68,10 @@ export function generationPrompt(spec: Spec, strict: boolean, extra: string | nu
   const earlier = spec.messiness.some((kind) => WITH_EARLIER.has(kind));
   return [
     `Write one realistic customer support email sent to ${STORE}, an online outdoor and home goods store.`,
-    `Ticket type: ${spec.category} (${CATEGORIES[spec.category]}).`,
+    // A Volt convention ticket describes its fault without the category, so old examples can mislead.
+    spec.shift.convention === 'none'
+      ? `Ticket type: ${spec.category} (${CATEGORIES[spec.category]}).`
+      : 'Ticket type: a problem with the product, described below.',
     `Urgency: ${spec.urgency} (${URGENCY_V2[spec.urgency]}). Make the urgency clear from the situation, without using the word "urgency".`,
     `Customer tone: ${spec.sentiment}.`,
     `Writing style: ${spec.style}.`,
@@ -246,12 +248,19 @@ function parseDraft(data: Record<string, unknown>, withEarlier: boolean): Genera
 
 // --- the smoke ticket ---
 
-function smokeRaw(draft: Draft): string {
-  const quoted = draft.earlier
-    .split('\n')
-    .map((line) => `> ${line}`)
-    .join('\n');
-  return `${draft.body}\n\n${ATTRIBUTION}\n${quoted}`;
+// The raw body for a spec: the model's latest message, wrapped in the spec's messy shape.
+function rawBody(spec: Spec, draft: Draft): string {
+  const kind = spec.messiness[0] ?? null;
+  return assembleRaw({
+    body: draft.body,
+    earlier: draft.earlier,
+    kind,
+    customerName: spec.customer_name,
+    long:
+      spec.targetChars === null
+        ? undefined
+        : { subject: draft.subject, targetChars: spec.targetChars, seed: SEED + spec.index },
+  });
 }
 
 // Every non-empty gold value verbatim in the cleaned text, and no other order ID there.
@@ -288,7 +297,7 @@ async function smoke(work: string): Promise<number> {
       reasons = [result.error];
       continue;
     }
-    const raw = smokeRaw(result.draft);
+    const raw = rawBody(spec, result.draft);
     reasons = smokeReasons(spec, result.draft.subject, raw);
     if (reasons.length === 0) {
       const ticket = {
