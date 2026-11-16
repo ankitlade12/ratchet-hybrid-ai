@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
+    "postbuild": "node ../../scripts/gate-debug-token.ts dist",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
