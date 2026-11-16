@@ -30,7 +30,6 @@ import {
   buildPayload,
   type CheckId,
   type CheckResult,
-  type CopiedBy,
   type Detail,
   newRunId,
   type PayloadInput,
@@ -938,11 +937,13 @@ describe('checkGoogleLink', () => {
   });
 });
 
-// The payload as the page builds it, at a fixed time.
-function built(copiedBy: CopiedBy) {
-  const checks = [result('anon-uid', true, { uidHash: UID_HASH })];
-  return buildPayload({ ...input(checks), copiedBy }, [UID, TOKEN], () => new Date(0));
-}
+// What the page has to report: everything in a payload but the copy path.
+const CONTENT = {
+  runId: 'a1b2c3d4',
+  surface: 'tab',
+  checks: [result('anon-uid', true, { uidHash: UID_HASH })],
+  shell: null,
+} satisfies Omit<PayloadInput, 'copiedBy'>;
 
 describe('copyPayload', () => {
   function clipboard() {
@@ -955,17 +956,18 @@ describe('copyPayload', () => {
 
   it('writes the compact payload built for the button, as its first call', async () => {
     const board = clipboard();
-    const pending = copyPayload(board, built, 1);
+    const pending = copyPayload(board, CONTENT, [UID, TOKEN], 1);
     // Before any await, inside the click's user activation.
     expect(board.writeText).toHaveBeenCalledTimes(1);
     const outcome = await pending;
-    expect(board.writes).toEqual([serializePayload(built('button'))]);
-    expect(board.writes[0]?.startsWith('{"ratchetDay0":1,')).toBe(true);
-    expect(JSON.parse(board.writes[0] ?? '')).toMatchObject({ copiedBy: 'button' });
-    expect(outcome).toEqual({
-      ok: true,
-      detail: { length: board.writes[0]?.length ?? -1, copyEvents: 1 },
-    });
+    const written = board.writes[0] ?? '';
+    expect(board.writes).toHaveLength(1);
+    expect(written.startsWith('{"ratchetDay0":1,')).toBe(true);
+    const parsed = JSON.parse(written);
+    expect(parsed).toMatchObject({ ...CONTENT, ratchetDay0: 1, copiedBy: 'button' });
+    // The one serialization: what serializePayload makes of the same payload, compact.
+    expect(written).toBe(serializePayload(parsed));
+    expect(outcome).toEqual({ ok: true, detail: { length: written.length, copyEvents: 1 } });
   });
 
   it('records the error name when the clipboard refuses, for the next payload', async () => {
@@ -974,17 +976,16 @@ describe('copyPayload', () => {
         throw new DOMException('Write permission denied.', 'NotAllowedError');
       },
     };
-    expect(await runCheck('copy', () => copyPayload(refusing, built))).toMatchObject({
+    expect(await runCheck('copy', () => copyPayload(refusing, CONTENT, []))).toMatchObject({
       ok: false,
       detail: { code: 'NotAllowedError' },
     });
   });
 
-  it('writes nothing when the payload is refused', async () => {
+  it('runs the redaction guard on every copy, and writes nothing when it refuses', async () => {
     const board = clipboard();
-    const leaking = (copiedBy: CopiedBy) =>
-      buildPayload({ ...input([result('anon-uid', true, { uid: UID })]), copiedBy }, [UID]);
-    expect(await runCheck('copy', () => copyPayload(board, leaking))).toMatchObject({
+    const leaking = { ...CONTENT, checks: [result('anon-uid', true, { uid: UID })] };
+    expect(await runCheck('copy', () => copyPayload(board, leaking, [UID]))).toMatchObject({
       ok: false,
       detail: { code: 'Error' },
     });
@@ -994,7 +995,7 @@ describe('copyPayload', () => {
 
 describe('the manual payload text', () => {
   it('is compact JSON, the same serialization the button writes, starting with {"ratchetDay0":1', () => {
-    const text = serializePayload(built('manual'));
+    const text = serializePayload(buildPayload({ ...CONTENT, copiedBy: 'manual' }, [UID, TOKEN]));
     expect(text).toBe(JSON.stringify(JSON.parse(text)));
     expect(text).not.toContain('\n');
     expect(text.startsWith('{"ratchetDay0":1,')).toBe(true);

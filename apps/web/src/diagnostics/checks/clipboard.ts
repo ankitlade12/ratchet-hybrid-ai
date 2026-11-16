@@ -1,4 +1,5 @@
-import { type CheckOutcome, type CopiedBy, type Day0Payload, serializePayload } from '../run.ts';
+import type { Secret } from '../redact.ts';
+import { buildPayload, type CheckOutcome, type PayloadInput, serializePayload } from '../run.ts';
 
 export type ClipboardWriter = { writeText(text: string): Promise<void> };
 
@@ -9,15 +10,18 @@ export const browserClipboard: ClipboardWriter = {
   writeText: (text) => navigator.clipboard.writeText(text),
 };
 
-// D-15 check 5, and the whole results channel (D-16, revised): the payload built for the button,
-// as compact JSON. The write is the first awaited call, inside the click's user activation (S12).
-// A refused write throws, and runCheck records its name for the next payload.
+// D-15 check 5, and the whole results channel (D-16, revised). The copied text is always
+// buildPayload(...) with copiedBy button, so the redaction guard and the size cap run on every
+// copy, whatever the caller passes; it is compact JSON. The write is the first awaited call,
+// inside the click's user activation (S12). A refused write or payload throws, nothing is
+// written, and runCheck records the error's name for the next payload.
 export async function copyPayload(
   clipboard: ClipboardWriter,
-  build: (copiedBy: CopiedBy) => Day0Payload,
+  content: Omit<PayloadInput, 'copiedBy'>,
+  secrets: readonly Secret[],
   copyEvents = 0,
 ): Promise<CheckOutcome> {
-  const text = serializePayload(build('button'));
+  const text = serializePayload(buildPayload({ ...content, copiedBy: 'button' }, secrets));
   await clipboard.writeText(text);
   return { ok: true, detail: { length: text.length, copyEvents } };
 }

@@ -28,10 +28,9 @@ import {
   buildPayload,
   type CheckOutcome,
   type CheckResult,
-  type CopiedBy,
-  type Day0Payload,
   type Detail,
   newRunId,
+  type PayloadInput,
   runCheck,
   serializePayload,
 } from '../diagnostics/run.ts';
@@ -47,11 +46,14 @@ function detailSummary(detail: Detail): string {
     .join(', ');
 }
 
-// The on-page payload for a manual Cmd+C copy, or why it was refused. The refusals are this
-// app's own fixed messages, never a value.
-function manualPayloadText(build: (copiedBy: CopiedBy) => Day0Payload): string {
+// The on-page payload for a manual Cmd+C copy, built and checked exactly as the button's is, or
+// why it was refused. The refusals are this app's own fixed messages, never a value.
+function manualPayloadText(
+  content: Omit<PayloadInput, 'copiedBy'>,
+  secrets: readonly Secret[],
+): string {
   try {
-    return serializePayload(build('manual'));
+    return serializePayload(buildPayload({ ...content, copiedBy: 'manual' }, secrets));
   } catch (error) {
     return error instanceof Error ? error.message : 'diagnostics: payload refused';
   }
@@ -171,13 +173,14 @@ function CheckRun({ plan }: { plan: PagePlan }) {
     };
   }, [plan, surface, runId]);
 
-  // Every payload is checked against the raw uid and App Check token before it leaves the page.
-  const build = (copiedBy: CopiedBy): Day0Payload =>
-    buildPayload({ runId, surface, copiedBy, checks, shell }, [
-      secrets.current.uid,
-      secrets.current.token,
-      firebase.current?.auth.currentUser?.uid,
-    ]);
+  // What a payload reports, and the raw uid and App Check token every payload is checked against
+  // before it leaves the page.
+  const content = { runId, surface, checks, shell };
+  const payloadSecrets = (): Secret[] => [
+    secrets.current.uid,
+    secrets.current.token,
+    firebase.current?.auth.currentUser?.uid,
+  ];
 
   // The link is reached before any await, inside the click's user activation (S12).
   const signIn = async () => {
@@ -193,7 +196,7 @@ function CheckRun({ plan }: { plan: PagePlan }) {
   // The clipboard write is reached before any await, inside the click's user activation (S12).
   const copy = async () => {
     const check = await runCheck('copy', () =>
-      copyPayload(browserClipboard, build, copyEvents.current?.count() ?? 0),
+      copyPayload(browserClipboard, content, payloadSecrets(), copyEvents.current?.count() ?? 0),
     );
     setChecks((all) => upsertCheck(all, check));
   };
@@ -231,7 +234,7 @@ function CheckRun({ plan }: { plan: PagePlan }) {
         </button>
       </p>
       <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all' }}>
-        {manualPayloadText(build)}
+        {manualPayloadText(content, payloadSecrets())}
       </pre>
     </main>
   );
