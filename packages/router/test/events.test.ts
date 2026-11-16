@@ -477,6 +477,18 @@ describe('the spine: routing one ticket', () => {
     expect(result).toMatchObject({ route: 'local', source: 'on_device', verified: false });
   });
 
+  it('keeps a local-only ticket that fails Gate 1 local too: the override wins over the gate', async () => {
+    const r = rig({ killSwitch: true });
+    await r.router.triage(input({ localOnly: true }), r.sink);
+    expect(single(r.events, 'gate')).toMatchObject({
+      pass: false,
+      reasons: ['bank_too_small', 'kill_switch'],
+    });
+    expect(single(r.events, 'routed')).toMatchObject({ route: 'local', reasons: ['local_only'] });
+    expect(r.calls.map((call) => call.request.tier)).toEqual(['device']);
+    expect(r.sendLog).toEqual([]);
+  });
+
   it('answers on the device, verified, when Gate 1 passes and no override applies', async () => {
     const r = rig({ bank: BANK });
     const result = await r.router.triage(input(), r.sink);
@@ -576,8 +588,12 @@ describe('the spine: routing one ticket', () => {
     ['text that is not JSON', 'Sure! The category is shipping_delay.'],
     ['a category outside the taxonomy', JSON.stringify({ ...DEVICE_ANSWER, category: 'teleport' })],
     ['an urgency outside the taxonomy', JSON.stringify({ ...DEVICE_ANSWER, urgency: 'urgent' })],
-    ['a missing field', JSON.stringify({ ...DEVICE_ANSWER, amount: undefined })],
-    ['a field that is not a string', JSON.stringify({ ...DEVICE_ANSWER, amount: 89 })],
+    ['a sentiment outside the taxonomy', JSON.stringify({ ...DEVICE_ANSWER, sentiment: 'angry' })],
+    ['no order_id', JSON.stringify({ ...DEVICE_ANSWER, order_id: undefined })],
+    ['a product that is not a string', JSON.stringify({ ...DEVICE_ANSWER, product: ['jacket'] })],
+    ['a customer_name that is null', JSON.stringify({ ...DEVICE_ANSWER, customer_name: null })],
+    ['an amount that is a number', JSON.stringify({ ...DEVICE_ANSWER, amount: 89 })],
+    ['a JSON array', JSON.stringify([DEVICE_ANSWER])],
   ])('never shows a device answer with %s', async (_case, text) => {
     const r = rig({ bank: BANK, device: { text } });
     const result = await r.router.triage(input(), r.sink);

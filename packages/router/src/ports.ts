@@ -18,8 +18,9 @@ export type FieldGroup = 'triage' | 'urgency' | 'draft';
 export type Route = 'local' | 'cloud' | 'deferred';
 export type FinalizeReason = 'confirmed' | 'corrected' | 'copied';
 
-// RED stub: the contract's name only.
-export const DEVICE_MODEL_ID: string = '';
+// The device tier's model ID in requests and recording keys: Chrome's built-in Prompt API model,
+// which reports no version of its own.
+export const DEVICE_MODEL_ID = 'chrome-prompt-api';
 
 export type ModelRequest = {
   ticketId: string;
@@ -55,12 +56,14 @@ export interface ModelAdapter {
   ): Promise<ModelResult>;
 }
 
-// RED stub: the contract's name only.
+// What an adapter throws for a failed model call: the failure reduced to plain data (D-20), which
+// the router reads instead of the SDK's own error types.
 export class ModelCallError extends Error {
   readonly captured: CapturedError;
 
   constructor(captured: CapturedError) {
-    super('');
+    super(captured.message);
+    this.name = 'ModelCallError';
     this.captured = captured;
   }
 }
