@@ -866,11 +866,12 @@ describe('checkGoogleLink', () => {
   type FakeUser = { uid: string; providerData: { providerId: string }[] };
 
   // An anonymous user, and a popup link that either adds Google or fails with the given code.
+  // A successful link hands Auth an updated user, so only a read after the link sees Google.
   function linking(code: string) {
     const auth: { currentUser: FakeUser | null } = { currentUser: { uid: UID, providerData: [] } };
     const link = vi.fn(async (user: FakeUser) => {
       if (code !== 'success') throw Object.assign(new Error('popup'), { code });
-      user.providerData.push({ providerId: 'google.com' });
+      auth.currentUser = { ...user, providerData: [{ providerId: 'google.com' }] };
     });
     return { auth, link };
   }
