@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!package-lock.json"]
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!package-lock.json",
+      "!!packages/router/test/fixtures",
+      "!!apps/web/public/datasets",
+      "!!packages/router/reports"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

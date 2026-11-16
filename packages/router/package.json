@@ -9,5 +9,11 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "gen:remoteconfig": "node scripts/gen-remoteconfig.ts && biome format --write ../../remoteconfig.template.json"
+  },
+  "dependencies": {
+    "minisearch": "7.2.0"
+  },
+  "devDependencies": {
+    "@stdlib/stats-base-dists-beta-quantile": "0.2.3"
   }
 }

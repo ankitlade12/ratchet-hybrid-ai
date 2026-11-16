@@ -20,6 +20,7 @@ export default defineConfig({
         test: {
           name: 'web',
           include: ['apps/web/src/**/*.test.ts'],
+          setupFiles: ['apps/web/src/test-setup.ts'],
         },
       },
       {
