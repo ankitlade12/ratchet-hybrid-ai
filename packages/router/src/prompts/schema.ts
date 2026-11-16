@@ -1,4 +1,7 @@
-// RED stub (plan 02-03 Task 1): the contract only. GREEN replaces every body.
+// The triage and urgency JSON Schemas (D-16, D-18), built from the taxonomy. They use only type,
+// properties, enum and required: Chrome rejects a responseConstraint it does not support, and one
+// minimal schema serves the device and, on branch responseJsonSchema, the cloud.
+import { CATEGORY_KEYS, SENTIMENTS, TRIAGE_KEYS, URGENCY_KEYS } from './taxonomy.ts';
 
 export type StringSchema = { type: 'string'; enum?: readonly string[] };
 export type ObjectSchema = {
@@ -8,13 +11,38 @@ export type ObjectSchema = {
 };
 export type CloudSchemaBranch = 'responseJsonSchema' | 'responseSchema';
 
-export const TRIAGE_SCHEMA: ObjectSchema = { type: 'object', properties: {}, required: [] };
-export const URGENCY_SCHEMA: ObjectSchema = { type: 'object', properties: {}, required: [] };
-export const SCHEMA_VERSIONS = { triage: '', urgency: '' } as const;
+const TRIAGE_PROPERTIES: Record<(typeof TRIAGE_KEYS)[number], StringSchema> = {
+  category: { type: 'string', enum: [...CATEGORY_KEYS] },
+  urgency: { type: 'string', enum: [...URGENCY_KEYS] },
+  sentiment: { type: 'string', enum: [...SENTIMENTS] },
+  order_id: { type: 'string' },
+  product: { type: 'string' },
+  customer_name: { type: 'string' },
+  amount: { type: 'string' },
+};
 
-export function schemaText(_schema: ObjectSchema): string {
-  return '';
+// Properties in TRIAGE_KEYS order, category first, so a model that follows schema order streams
+// the category before anything else.
+export const TRIAGE_SCHEMA: ObjectSchema = {
+  type: 'object',
+  properties: Object.fromEntries(TRIAGE_KEYS.map((key) => [key, TRIAGE_PROPERTIES[key]])),
+  required: [...TRIAGE_KEYS],
+};
+
+export const URGENCY_SCHEMA: ObjectSchema = {
+  type: 'object',
+  properties: { urgency: { type: 'string', enum: [...URGENCY_KEYS] } },
+  required: ['urgency'],
+};
+
+export const SCHEMA_VERSIONS = { triage: 'triage-1', urgency: 'urgency-1' } as const;
+
+// The exact text the prompt-fitting token estimate counts for a schema (D-26).
+export function schemaText(schema: ObjectSchema): string {
+  return JSON.stringify(schema);
 }
 
+// D-18's cloud schema branch and output cap. Plan 02-03 Task 3 sets both from the D-21 live probe
+// against gemini-3.8-flash; until then they hold the research prior.
 export const CLOUD_SCHEMA_BRANCH: CloudSchemaBranch = 'responseJsonSchema';
-export const CLOUD_MAX_OUTPUT_TOKENS: number = 0;
+export const CLOUD_MAX_OUTPUT_TOKENS: number = 4096;
