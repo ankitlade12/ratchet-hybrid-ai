@@ -9,6 +9,7 @@ import {
   CATEGORY_KEYS,
   FIELDS,
   type TriageAnswer,
+  type Urgency,
 } from '../../packages/router/src/prompts/taxonomy.ts';
 import { findNearDuplicates } from './dedup.ts';
 import { FROZEN_COUNTS, type HardKind, type Spec, STREAM_COUNTS, VOLT_PRODUCTS } from './specs.ts';
@@ -187,6 +188,30 @@ export function runVerdict({
     .map(({ id, reasons }) => ({ id, reasons: [...reasons] }));
   const set = checkSet(tickets);
   return { status: failed.length === 0 && set.pass ? 'complete' : 'failed', failed, checkSet: set };
+}
+
+// --- the release (D-33, D-34) ---
+
+// The provenance line the dataset card must carry, and the license it must name.
+export const PROVENANCE = 'urgency relabeled blind by Claude, an AI model';
+export const CARD_LICENSE = 'Apache 2.0';
+
+export type ChangeCounts = { total: number; changed: number; rate: number };
+export type RelabelLog = {
+  labeler: string;
+  rubric: 'V2';
+  changed: { id: string; spec: Urgency; relabel: Urgency; reason: string }[];
+  counts: ChangeCounts;
+  bySet: { stream: ChangeCounts; frozen: ChangeCounts };
+};
+export type ReleaseParts = {
+  files: readonly { file: string; relabeled?: unknown; tickets: readonly DatasetTicket[] }[];
+  log: RelabelLog | undefined;
+  card: string | undefined;
+};
+
+export function checkRelease(_parts: ReleaseParts): string[] {
+  return [];
 }
 
 // sha256 hex of a ticket's cleaned text: the dataset's cleanedHash, which the harness checks before
