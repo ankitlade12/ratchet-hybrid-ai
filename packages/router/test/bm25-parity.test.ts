@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ticketText } from '../src/prompts/clean.ts';
+import { cleanTicket, ticketText } from '../src/prompts/clean.ts';
 import {
   createIndex,
   type IndexedDoc,
@@ -12,9 +12,9 @@ import {
 } from '../src/retrieval/bm25.ts';
 import { ORACLE_STOP_WORDS, OracleBm25, oracleTokenize } from './bm25-oracle.ts';
 
-// D-38 parity on the spike 001 dev fixture (D-35): MiniSearch behind the parity recipe returns
-// exactly spike 001's BM25 neighbors. This file covers items 1, 4 and 5 of the research parity
-// spec; plan 02-06 adds items 2 and 3 on ratchet-tickets-300.
+// D-38 parity: MiniSearch behind the parity recipe returns exactly spike 001's BM25 neighbors.
+// Items 1, 4 and 5 of the research parity spec run on the spike 001 dev fixture (D-35); items 2
+// and 3 run on the cleaned text of the released ratchet-tickets-300.
 
 type Ticket = { id: string; subject: string; body: string };
 type NeighborRecord = { id: string; neighbors: { id: string; score: number }[] };
@@ -218,4 +218,72 @@ describe('index updates', () => {
     );
     expect(leaked).toEqual([]);
   });
+});
+
+// Parity items 2 and 3 on the released evaluation stream, indexed by its cleaned text: the text the
+// router indexes and queries (D-25).
+const released: Ticket[] = JSON.parse(
+  readFileSync(
+    new URL('../../../apps/web/public/datasets/ratchet-tickets-300.json', import.meta.url),
+    'utf8',
+  ),
+).tickets;
+const streamDocs: IndexedDoc[] = released.map((t) => ({
+  id: t.id,
+  text: cleanTicket(ticketText(t.subject, t.body)),
+}));
+
+describe('parity on the released ratchet-tickets-300', () => {
+  it('reads 300 cleaned tickets, R001 to R300 in stream order', () => {
+    expect(streamDocs.map((doc) => doc.id)).toEqual(
+      Array.from({ length: 300 }, (_, i) => `R${String(i + 1).padStart(3, '0')}`),
+    );
+  });
+
+  // Each case below makes 300 searches over tickets of up to 27,060 cleaned characters, a few
+  // seconds in Node, so they get room beyond Vitest's 5 s default.
+  const HEAVY = 60_000;
+
+  it(
+    'leave-one-out: every ticket top-3 equals the oracle positive-score top-3, scores within 1e-9 relative',
+    () => {
+      const index = indexOf(streamDocs);
+      const oracle = new OracleBm25(streamDocs);
+      const mismatches: { id: string; got: string[]; want: string[] }[] = [];
+      let worst = 0;
+      for (const doc of streamDocs) {
+        const got = top3(index, doc.text, doc.id);
+        const want = oracle.search(doc.text, doc.id);
+        if (!sameIds(ids(got), ids(want))) {
+          mismatches.push({ id: doc.id, got: ids(got), want: ids(want) });
+        }
+        for (const hit of want) {
+          const score = got.find((g) => g.id === hit.id)?.score ?? Number.POSITIVE_INFINITY;
+          worst = Math.max(worst, Math.abs(score - hit.score) / hit.score);
+        }
+      }
+      expect(mismatches).toEqual([]);
+      expect(worst).toBeLessThan(1e-9);
+    },
+    HEAVY,
+  );
+
+  it(
+    'stream growth: ticket i against tickets 0 to i-1, added by upsertDoc, equals the oracle on those tickets',
+    () => {
+      const index = createIndex();
+      upsertDoc(index, undefined, at(streamDocs, 0));
+      const mismatches: { id: string; got: string[]; want: string[] }[] = [];
+      for (let i = 1; i < streamDocs.length; i++) {
+        const doc = at(streamDocs, i);
+        const got = ids(top3(index, doc.text));
+        const want = ids(new OracleBm25(streamDocs.slice(0, i)).search(doc.text));
+        if (!sameIds(got, want)) mismatches.push({ id: doc.id, got, want });
+        upsertDoc(index, undefined, doc);
+      }
+      expect(index.documentCount).toBe(300);
+      expect(mismatches).toEqual([]);
+    },
+    HEAVY,
+  );
 });
