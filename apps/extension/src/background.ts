@@ -1,17 +1,18 @@
-// RED stub (plan 01-09): the contract's names and types with the spike's behavior in the bodies,
-// so the failing tests fail on their assertions. The GREEN commit replaces it.
+// The extension's service worker.
 
+// The two chrome APIs the shell uses, narrowed so tests can pass a stand-in.
 export type ShellApi = {
   runtime: { onInstalled: { addListener(listener: () => void): void } };
   sidePanel: { setPanelBehavior(behavior: { openPanelOnActionClick: boolean }): Promise<void> };
 };
 
-// Spike behavior: it talks to the global chrome and ignores the injected api.
-export function registerShell(_api: ShellApi): void {
-  globalThis.chrome?.runtime.onInstalled.addListener(() => {
-    globalThis.chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+export function registerShell(api: ShellApi): void {
+  api.runtime.onInstalled.addListener(() => {
+    // The toolbar button opens the side panel.
+    api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
   });
 }
 
-// Spike behavior: it registers wherever a chrome object exists, not only in an extension.
-if ('chrome' in globalThis) registerShell(globalThis.chrome);
+// Register only inside the extension. Node (the tests) has no chrome global, and an ordinary
+// page's chrome object has no runtime.id.
+if (globalThis.chrome?.runtime?.id) registerShell(chrome);
