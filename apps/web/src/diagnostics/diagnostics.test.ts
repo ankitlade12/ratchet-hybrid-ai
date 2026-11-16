@@ -1,0 +1,325 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { checkAnonUid, type UserLike } from './checks/identity.ts';
+import { summarizeMarkers } from './checks/storage.ts';
+import { pageState, RUN_ORDER } from './page.ts';
+import { assertRedacted, hashPrefix } from './redact.ts';
+import {
+  buildPayload,
+  type CheckId,
+  type CheckResult,
+  type Detail,
+  newRunId,
+  type PayloadInput,
+  runCheck,
+  withTimeout,
+} from './run.ts';
+
+// Planted secrets: a uid as long as a Firebase uid, and a token as long as an App Check JWT.
+const UID = 'Xq7Lm2Pz9Rt4Vb8Nc1Kd5Fg3Hj6W';
+const TOKEN = `tok${'A1b2C3d4'.repeat(37)}Z`;
+// Their SHA-256 prefixes, computed with node:crypto rather than with the code under test.
+const UID_HASH = 'b0832d94';
+const TOKEN_HASH = '1b4e36f1';
+const SECRET_FOUND = 'diagnostics: payload holds a secret';
+
+function result(id: CheckId, ok = true, detail: Detail = {}): CheckResult {
+  return { id, ok, ms: 1, detail };
+}
+
+function input(checks: CheckResult[]): PayloadInput {
+  return { runId: 'a1b2c3d4', surface: 'tab', copiedBy: 'button', checks, shell: null };
+}
+
+// A clock that answers the given times in order.
+function clock(...times: number[]): () => number {
+  return () => times.shift() ?? Number.NaN;
+}
+
+describe('hashPrefix', () => {
+  it('gives the FIPS 180-2 SHA-256 test vector for abc', async () => {
+    expect(await hashPrefix('abc')).toBe('ba7816bf');
+  });
+
+  it('gives as many hex characters as asked for', async () => {
+    expect(await hashPrefix('abc', 16)).toBe('ba7816bf8f01cfea');
+  });
+
+  it('hashes the uid instead of showing any part of it', async () => {
+    expect(await hashPrefix(UID)).toBe(UID_HASH);
+  });
+});
+
+describe('assertRedacted', () => {
+  it('refuses a payload that holds the planted uid', () => {
+    const payload = { checks: [{ detail: { uidHash: UID_HASH, uid: UID } }] };
+    expect(() => assertRedacted(payload, [UID, TOKEN])).toThrow(SECRET_FOUND);
+  });
+
+  it('refuses a payload that holds the planted token', () => {
+    const payload = { checks: [{ detail: { tokenHash: TOKEN_HASH, token: TOKEN } }] };
+    expect(() => assertRedacted(payload, [UID, TOKEN])).toThrow(SECRET_FOUND);
+  });
+
+  it('refuses the first 64 characters of the token, all that a detail string keeps', () => {
+    const payload = { checks: [{ detail: { token: TOKEN.slice(0, 64) } }] };
+    expect(() => assertRedacted(payload, [UID, TOKEN])).toThrow(SECRET_FOUND);
+  });
+
+  it('passes a payload that holds only the hash prefixes', () => {
+    const payload = { checks: [{ detail: { uidHash: UID_HASH, tokenHash: TOKEN_HASH } }] };
+    expect(() => assertRedacted(payload, [UID, TOKEN])).not.toThrow();
+  });
+
+  it('skips a secret that is empty or not known yet', () => {
+    const payload = { checks: [{ detail: { code: 'auth/network-request-failed' } }] };
+    expect(() => assertRedacted(payload, ['', null, undefined])).not.toThrow();
+  });
+});
+
+describe('buildPayload', () => {
+  const at = () => new Date('2026-11-16T12:00:00.000Z');
+
+  it('starts with "ratchetDay0":1 and carries the run, time, surface, copy path, checks and shell', () => {
+    const checks = [result('idb-marker')];
+    const payload = buildPayload(input(checks), [UID, TOKEN], at);
+    expect(Object.keys(payload)).toEqual([
+      'ratchetDay0',
+      'runId',
+      'at',
+      'surface',
+      'copiedBy',
+      'checks',
+      'shell',
+    ]);
+    expect(payload).toEqual({
+      ratchetDay0: 1,
+      runId: 'a1b2c3d4',
+      at: '2026-11-16T12:00:00.000Z',
+      surface: 'tab',
+      copiedBy: 'button',
+      checks,
+      shell: null,
+    });
+    expect(JSON.stringify(payload).startsWith('{"ratchetDay0":1,')).toBe(true);
+  });
+
+  it('refuses a payload whose checks hold the planted uid', () => {
+    const checks = [result('anon-uid', true, { uidHash: UID_HASH, uid: UID })];
+    expect(() => buildPayload(input(checks), [UID, TOKEN], at)).toThrow(SECRET_FOUND);
+  });
+
+  it('refuses a payload whose checks hold the planted token', () => {
+    const checks = [result('appcheck-token', true, { tokenHash: TOKEN_HASH, token: TOKEN })];
+    expect(() => buildPayload(input(checks), [UID, TOKEN], at)).toThrow(SECRET_FOUND);
+  });
+
+  it('builds a payload that carries only their hash prefixes', () => {
+    const checks = [
+      result('anon-uid', true, { uidHash: UID_HASH }),
+      result('appcheck-token', true, { tokenHash: TOKEN_HASH, tokenLength: TOKEN.length }),
+    ];
+    const text = JSON.stringify(buildPayload(input(checks), [UID, TOKEN], at));
+    expect(text).toContain(UID_HASH);
+    expect(text).not.toContain(UID);
+    expect(text).not.toContain(TOKEN);
+  });
+
+  it('refuses a payload over 16 KB', () => {
+    const checks = Array.from({ length: 300 }, () =>
+      result('copy', true, { note: 'x'.repeat(64) }),
+    );
+    expect(() => buildPayload(input(checks), [], at)).toThrow('diagnostics: payload over 16 KB');
+  });
+});
+
+describe('newRunId', () => {
+  it('is 8 hex characters', () => {
+    expect(newRunId()).toMatch(/^[0-9a-f]{8}$/);
+  });
+});
+
+describe('runCheck', () => {
+  it('records ms as the difference of the injected clock', async () => {
+    const check = await runCheck('idb-marker', () => ({ ok: true, detail: {} }), clock(100, 350));
+    expect(check).toEqual({ id: 'idb-marker', ok: true, ms: 250, detail: {} });
+  });
+
+  it('records only the code of an error that carries one, never its message', async () => {
+    const failing = () => {
+      const error = new Error(`could not reach the server for ${UID}`);
+      throw Object.assign(error, { code: 'auth/network-request-failed' });
+    };
+    const check = await runCheck('anon-uid', failing, clock(0, 5));
+    expect(check).toEqual({
+      id: 'anon-uid',
+      ok: false,
+      ms: 5,
+      detail: { code: 'auth/network-request-failed' },
+    });
+  });
+
+  it('records the name of a plain Error', async () => {
+    const check = await runCheck('idb-marker', () => {
+      throw new Error('quota exceeded');
+    });
+    expect(check.detail).toEqual({ code: 'Error' });
+  });
+
+  it('records the name of a DOMException, whose numeric code says nothing', async () => {
+    const check = await runCheck('copy', async () => {
+      throw new DOMException('Document is not focused.', 'NotAllowedError');
+    });
+    expect(check.detail).toEqual({ code: 'NotAllowedError' });
+  });
+
+  it('records unknown for a thrown value that is not an error, never the value', async () => {
+    const check = await runCheck('copy', () => {
+      throw { reason: UID };
+    });
+    expect(check.detail).toEqual({ code: 'unknown' });
+  });
+
+  it('cuts detail strings to 64 characters', async () => {
+    const check = await runCheck('framed-by', () => ({
+      ok: true,
+      detail: { framedBy: 'x'.repeat(100) },
+    }));
+    expect(check.detail.framedBy).toBe('x'.repeat(64));
+  });
+
+  it('keeps only ok and detail from what the check returns', async () => {
+    const returned = { ok: true, detail: { uidHash: UID_HASH }, uid: UID };
+    const check = await runCheck('anon-uid', () => returned);
+    expect(Object.keys(check)).toEqual(['id', 'ok', 'ms', 'detail']);
+    expect(JSON.stringify(check)).not.toContain(UID);
+  });
+
+  it('turns a detail value that is not a string, number, boolean or null into null', async () => {
+    const parsed = JSON.parse(`{"user":{"uid":"${UID}"},"count":3}`);
+    const check = await runCheck('anon-uid', () => ({ ok: true, detail: parsed }));
+    expect(check.detail).toEqual({ user: null, count: 3 });
+  });
+});
+
+describe('withTimeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rejects with code timeout/<label> when the time runs out', async () => {
+    vi.useFakeTimers();
+    // Caught as a value at once, so the rejection is never unhandled while the timers advance.
+    const caught = withTimeout(new Promise<never>(() => {}), 15_000, 'getToken').catch(
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await caught).toMatchObject({ name: 'TimeoutError', code: 'timeout/getToken' });
+  });
+
+  it('settles with the promise when it wins, and leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    await expect(withTimeout(Promise.resolve('ready'), 15_000, 'getToken')).resolves.toBe('ready');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('summarizeMarkers', () => {
+  const none = {
+    sawTab: false,
+    tabRunId: null,
+    tabAgeMs: null,
+    sawPanel: false,
+    panelRunId: null,
+    panelAgeMs: null,
+  };
+
+  it('reports the tab marker a panel page finds, with its run and age, and adds the panel entry', () => {
+    const existing = { tab: { runId: 'aaaa1111', at: 1_000 } };
+    expect(summarizeMarkers(existing, 'panel', 5_000, 'bbbb2222')).toEqual({
+      seen: { ...none, sawTab: true, tabRunId: 'aaaa1111', tabAgeMs: 4_000 },
+      markers: { tab: { runId: 'aaaa1111', at: 1_000 }, panel: { runId: 'bbbb2222', at: 5_000 } },
+    });
+  });
+
+  it('reports no tab marker when only an earlier panel page wrote one', () => {
+    const existing = { panel: { runId: 'cccc3333', at: 2_000 } };
+    expect(summarizeMarkers(existing, 'panel', 5_000, 'bbbb2222')).toEqual({
+      seen: { ...none, sawPanel: true, panelRunId: 'cccc3333', panelAgeMs: 3_000 },
+      markers: { panel: { runId: 'bbbb2222', at: 5_000 } },
+    });
+  });
+
+  it.each([
+    { stored: 'nothing', existing: undefined },
+    { stored: 'a string', existing: 'markers' },
+    { stored: 'a marker of the wrong shape', existing: { tab: { runId: 7, at: 'yesterday' } } },
+  ])('treats $stored as no markers', ({ existing }) => {
+    expect(summarizeMarkers(existing, 'tab', 5_000, 'dddd4444')).toEqual({
+      seen: none,
+      markers: { tab: { runId: 'dddd4444', at: 5_000 } },
+    });
+  });
+});
+
+describe('checkAnonUid', () => {
+  type FakeAuth = { currentUser: UserLike | null; authStateReady(): Promise<void> };
+
+  // Auth restores a persisted user only when authStateReady settles, as the SDK does.
+  function fakeAuth(persisted: UserLike | null) {
+    const auth: FakeAuth = {
+      currentUser: null,
+      async authStateReady() {
+        auth.currentUser = persisted;
+      },
+    };
+    const signIn = vi.fn(async (a: FakeAuth) => {
+      const user = { uid: UID, providerData: [] };
+      a.currentUser = user;
+      return { user };
+    });
+    return { auth, signIn };
+  }
+
+  it('reuses the persisted session, shows the uid only as its hash and hands the uid back apart', async () => {
+    const { auth, signIn } = fakeAuth({ uid: UID, providerData: [] });
+    const outcome = await checkAnonUid(auth, signIn);
+    expect(outcome).toEqual({
+      ok: true,
+      detail: { uidHash: UID_HASH, reusedSession: true, providers: 'anonymous' },
+      uid: UID,
+    });
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('signs in anonymously once when no session was persisted', async () => {
+    const { auth, signIn } = fakeAuth(null);
+    const outcome = await checkAnonUid(auth, signIn);
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(outcome.detail).toEqual({
+      uidHash: UID_HASH,
+      reusedSession: false,
+      providers: 'anonymous',
+    });
+  });
+
+  it('names the providers of a linked user', async () => {
+    const { auth, signIn } = fakeAuth({ uid: UID, providerData: [{ providerId: 'google.com' }] });
+    expect((await checkAnonUid(auth, signIn)).detail.providers).toBe('google.com');
+  });
+});
+
+describe('pageState', () => {
+  it('reports checks done only once every check of the run is recorded', () => {
+    const all = RUN_ORDER.map((id) => result(id));
+    expect(pageState({ checks: all.slice(0, -1) }).checksDone).toBe(false);
+    expect(pageState({ checks: all }).checksDone).toBe(true);
+  });
+
+  it('counts the checks that passed', () => {
+    const checks = RUN_ORDER.map((id, i) => result(id, i !== 0));
+    expect(pageState({ checks })).toMatchObject({
+      passed: RUN_ORDER.length - 1,
+      total: RUN_ORDER.length,
+    });
+  });
+});
