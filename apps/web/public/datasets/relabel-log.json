@@ -1,0 +1,251 @@
+{
+ "labeler": "Claude (blind: ticket ID and cleaned text only, V2 rubric)",
+ "rubric": "V2",
+ "changed": [
+  {
+   "id": "R019",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "charged twice for $74.35, money already taken incorrectly despite the calm tone"
+  },
+  {
+   "id": "R022",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "recurring $141.54 renewal charged after the customer cancelled the membership"
+  },
+  {
+   "id": "R023",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "unauthorized $179.00 charge on the card that the customer never approved"
+  },
+  {
+   "id": "R036",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "extra $279.25 charge posted twice on the statement, money taken incorrectly"
+  },
+  {
+   "id": "R050",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "duplicate $138.48 charge settled on the account despite earlier assurance, money taken incorrectly"
+  },
+  {
+   "id": "R057",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "portal blocks the downgrade and the renewal window opens in forty-eight hours, a hard deadline"
+  },
+  {
+   "id": "R066",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "second request to pause the plan, $70.25 renewal still pending and set to process tomorrow"
+  },
+  {
+   "id": "R079",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "two identical $245.28 charges pending for one order, money taken incorrectly"
+  },
+  {
+   "id": "R080",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "extra $44.59 charge beyond the completed order, money taken incorrectly"
+  },
+  {
+   "id": "R087",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "charged $237.49 for renewal instead of the promised discounted rate, money taken incorrectly"
+  },
+  {
+   "id": "R092",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "billed twice, duplicate $252.73 hold tying up household funds, money taken incorrectly"
+  },
+  {
+   "id": "R101",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "duplicate $165.75 charge on the card tying up funds, money taken incorrectly"
+  },
+  {
+   "id": "R103",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "charged $267.68 twice for one jacket, wants the duplicate reversed by tomorrow"
+  },
+  {
+   "id": "R128",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "same $165.24 charge billed a second time after the purchase settled; money taken incorrectly despite no rush"
+  },
+  {
+   "id": "R135",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "charged twice, extra $212.90 pending and already reported once, money taken incorrectly"
+  },
+  {
+   "id": "R143",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "posted $258.69 charge does not match records and may be a duplicate; money taken incorrectly despite no rush"
+  },
+  {
+   "id": "R149",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "how-to question on the pack frame, needed for a trip in two days with packing due tomorrow evening"
+  },
+  {
+   "id": "R206",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Solar charger will not hold charge; needed for a weekend camping trip in a couple of days, wants fix by tomorrow."
+  },
+  {
+   "id": "R220",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "Charge of $164.78 appears processed twice, money already taken in error, though the customer says no rush."
+  },
+  {
+   "id": "R221",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "Extra $58.73 charge, headlamp apparently billed twice; money already taken in error despite no rush."
+  },
+  {
+   "id": "R232",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Follow-up: power bank still not shipped after four days; needed for an upcoming weekend trip, wants update by tomorrow."
+  },
+  {
+   "id": "R236",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Renewal processes in two days and the portal fails to save a tier change; hard deadline before an incorrect charge."
+  },
+  {
+   "id": "R238",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Charged $160.79, not the agreed price and apparently a duplicate; money already taken in error, wants refund."
+  },
+  {
+   "id": "R245",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Duplicate $225.84 charge on card for power bank; money already taken in error, wants refund in a day or two."
+  },
+  {
+   "id": "R252",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "Billed $153.26 instead of the promo discount price; money already taken in error, though they say no rush."
+  },
+  {
+   "id": "R253",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Needs the power bank IP rating confirmed before a field assignment departure in two days; hard deadline within 48 hours."
+  },
+  {
+   "id": "R257",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Solar charger arrived cracked and cannot be used on a trip this weekend; wants refund processed before departure."
+  },
+  {
+   "id": "R258",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Address must be changed before the order ships tomorrow, a hard deadline within 48 hours to avoid the wrong destination."
+  },
+  {
+   "id": "R259",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Backpack zipper split and seam torn; needs a replacement for a hiking trip scheduled this weekend."
+  },
+  {
+   "id": "R269",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Charged $130.98 for an annual renewal they did not authorize; money already taken, wants cancellation and refund."
+  },
+  {
+   "id": "R278",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Camp fan dies ten minutes off the charger; needed for an upcoming weekend trip, wants fix within a day or two."
+  },
+  {
+   "id": "R296",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "Charged $213.42 twice on the statement; money already taken in error unless a hold, though no big rush."
+  },
+  {
+   "id": "R298",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Solar charger loses power since delivery; needed for travel later this week, wants resolution within a business day or two."
+  },
+  {
+   "id": "R299",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Billed twice for the solar charger, extra $143.35 already taken; wants the duplicate refunded in a day or two."
+  },
+  {
+   "id": "F10",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Wrong product sent; candles were for guests coming this weekend and the right package must arrive in time."
+  },
+  {
+   "id": "F14",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "Duplicate $293.99 charge went through twice; money already taken in error, though they say no rush."
+  },
+  {
+   "id": "F19",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Unexpected $166.38 charge they believe was billed incorrectly; money already taken, wants refund within a day or two."
+  },
+  {
+   "id": "F26",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Downgraded plan last month yet charged $85.95; money already taken incorrectly, wants the difference refunded in a day or two."
+  }
+ ],
+ "counts": {
+  "total": 330,
+  "changed": 38,
+  "rate": 0.11515151515151516
+ },
+ "bySet": {
+  "stream": {
+   "total": 300,
+   "changed": 34,
+   "rate": 0.11333333333333333
+  },
+  "frozen": {
+   "total": 30,
+   "changed": 4,
+   "rate": 0.13333333333333333
+  }
+ }
+}
