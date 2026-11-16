@@ -144,6 +144,14 @@ describe('runCheck', () => {
     expect(check).toEqual({ id: 'idb-marker', ok: true, ms: 250, detail: {} });
   });
 
+  it('records a check that reports ok false as failed, with its detail', async () => {
+    const check = await runCheck('prompt-api', () => ({
+      ok: false,
+      detail: { lmType: 'undefined', called: false },
+    }));
+    expect(check).toMatchObject({ ok: false, detail: { lmType: 'undefined', called: false } });
+  });
+
   it('records only the code of an error that carries one, never its message', async () => {
     const failing = () => {
       const error = new Error(`could not reach the server for ${UID}`);
@@ -252,7 +260,13 @@ describe('summarizeMarkers', () => {
   it.each([
     { stored: 'nothing', existing: undefined },
     { stored: 'a string', existing: 'markers' },
-    { stored: 'a marker of the wrong shape', existing: { tab: { runId: 7, at: 'yesterday' } } },
+    { stored: 'a marker whose runId is not a string', existing: { tab: { runId: 7, at: 1_000 } } },
+    { stored: 'a marker whose at is not a number', existing: { tab: { runId: 'a1', at: 'noon' } } },
+    {
+      stored: 'a marker whose at is not finite',
+      existing: { tab: { runId: 'a1', at: Number.NaN } },
+    },
+    { stored: 'a marker for no known surface', existing: { popup: { runId: 'a1', at: 1_000 } } },
   ])('treats $stored as no markers', ({ existing }) => {
     expect(summarizeMarkers(existing, 'tab', 5_000, 'dddd4444')).toEqual({
       seen: none,
