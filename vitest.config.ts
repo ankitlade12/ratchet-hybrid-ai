@@ -10,6 +10,12 @@ export default defineConfig({
           include: ['packages/bridge/test/**/*.test.ts'],
         },
       },
+      {
+        test: {
+          name: 'web',
+          include: ['apps/web/src/**/*.test.ts'],
+        },
+      },
     ],
   },
 });
