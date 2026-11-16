@@ -1,6 +1,19 @@
-import { EXTENSION_ORIGIN, HOSTED_ORIGIN } from '@ratchet/bridge';
+import {
+  EXTENSION_ID,
+  EXTENSION_ORIGIN,
+  type HandoffMessage,
+  HOSTED_ORIGIN,
+  type ShellFacts,
+} from '@ratchet/bridge';
 import { describe, expect, it } from 'vitest';
-import { announceReady, detectSurface, type EmbedWindow } from './embed.ts';
+import {
+  announceReady,
+  detectSurface,
+  type EmbedWindow,
+  type ListeningWindow,
+  listenToShell,
+  type MessageEventLike,
+} from './embed.ts';
 import { firebaseConfig, PROJECT_NUMBER } from './firebase-config.ts';
 
 // A stand-in for window: top-level or framed, with the ancestor origins Chrome reports and the
@@ -62,6 +75,123 @@ describe('announceReady', () => {
     const { win, posts } = fakeWindow(isTop, ancestors);
     announceReady(win);
     expect(posts).toEqual([]);
+  });
+});
+
+// The fake window, plus the message listeners attached to it and a way to deliver an event.
+function listeningWindow(isTop: boolean, ancestorOrigins: readonly string[]) {
+  const { win, posts } = fakeWindow(isTop, ancestorOrigins);
+  const listeners = new Set<(event: MessageEventLike) => void>();
+  const listening: ListeningWindow = {
+    ...win,
+    addEventListener: (_type, listener) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type, listener) => {
+      listeners.delete(listener);
+    },
+  };
+  const deliver = (event: MessageEventLike) => {
+    for (const listener of listeners) listener(event);
+  };
+  return { win: listening, posts, listeners, deliver };
+}
+
+const HANDOFF: HandoffMessage = {
+  v: 1,
+  type: 'ratchet/handoff',
+  id: 'h1',
+  text: 'first line\nsecond line',
+  at: 1,
+  via: 'executeScript',
+};
+
+const FACTS: ShellFacts = {
+  extensionId: EXTENSION_ID,
+  hostPermission: true,
+  panelLoadedAt: 1_000,
+  shortcut: 'Ctrl+Shift+Y',
+  opens: [],
+  onOpenedCount: 1,
+  panelLoads: 1,
+};
+
+describe('listenToShell', () => {
+  // A side-panel page listening to the shell, with what it received.
+  function panel() {
+    const frame = listeningWindow(false, [EXTENSION_ORIGIN]);
+    const handoffs: HandoffMessage[] = [];
+    const shellFacts: ShellFacts[] = [];
+    const stop = listenToShell(frame.win, {
+      onHandoff: (handoff) => handoffs.push(handoff),
+      onShellFacts: (facts) => shellFacts.push(facts),
+    });
+    const fromShell = (data: unknown) =>
+      frame.deliver({ origin: EXTENSION_ORIGIN, source: frame.win.parent, data });
+    return { ...frame, handoffs, shellFacts, stop, fromShell };
+  }
+
+  it('delivers a handoff from the extension and its parent window and acks it to EXTENSION_ORIGIN', () => {
+    const page = panel();
+    page.fromShell(HANDOFF);
+    expect(page.handoffs).toEqual([HANDOFF]);
+    expect(page.posts).toEqual([
+      { message: { v: 1, type: 'ratchet/ack', id: 'h1' }, targetOrigin: EXTENSION_ORIGIN },
+    ]);
+  });
+
+  it('acks a repeated handoff id again without delivering it twice', () => {
+    const page = panel();
+    page.fromShell(HANDOFF);
+    page.fromShell(HANDOFF);
+    expect(page.handoffs).toEqual([HANDOFF]);
+    expect(page.posts).toHaveLength(2);
+  });
+
+  it('passes valid shell facts on', () => {
+    const page = panel();
+    page.fromShell({ v: 1, type: 'ratchet/shell-facts', facts: FACTS });
+    expect(page.shellFacts).toEqual([FACTS]);
+  });
+
+  it.each([
+    { where: 'another window on the extension origin', origin: EXTENSION_ORIGIN, parent: false },
+    { where: 'the hosted origin', origin: HOSTED_ORIGIN, parent: true },
+    { where: 'a look-alike origin', origin: `${HOSTED_ORIGIN}.evil.example`, parent: true },
+  ])('ignores a handoff and shell facts from $where', ({ origin, parent }) => {
+    const page = panel();
+    const source = parent ? page.win.parent : {};
+    page.deliver({ origin, source, data: HANDOFF });
+    page.deliver({ origin, source, data: { v: 1, type: 'ratchet/shell-facts', facts: FACTS } });
+    expect(page.handoffs).toEqual([]);
+    expect(page.shellFacts).toEqual([]);
+    expect(page.posts).toEqual([]);
+  });
+
+  it('ignores the other message types, even from the shell', () => {
+    const page = panel();
+    page.fromShell({ v: 1, type: 'ratchet/ack', id: 'h1' });
+    page.fromShell({ v: 1, type: 'ratchet/ready', protocols: [1] });
+    expect(page.handoffs).toEqual([]);
+    expect(page.shellFacts).toEqual([]);
+    expect(page.posts).toEqual([]);
+  });
+
+  it.each([
+    { where: 'a top-level tab', isTop: true, ancestors: [] },
+    { where: 'a frame on another origin', isTop: false, ancestors: ['http://localhost:8788'] },
+  ])('attaches nothing in $where, despite ?surface=panel', ({ isTop, ancestors }) => {
+    const frame = listeningWindow(isTop, ancestors);
+    listenToShell(frame.win, { onHandoff: () => undefined, onShellFacts: () => undefined });
+    expect(frame.listeners.size).toBe(0);
+  });
+
+  it('stops listening when unsubscribed', () => {
+    const page = panel();
+    page.stop();
+    page.fromShell(HANDOFF);
+    expect(page.handoffs).toEqual([]);
+    expect(page.listeners.size).toBe(0);
   });
 });
 

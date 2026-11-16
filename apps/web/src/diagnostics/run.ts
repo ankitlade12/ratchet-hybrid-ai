@@ -122,6 +122,11 @@ export function buildPayload(
   return payload;
 }
 
+// RED stub: indented JSON.
+export function serializePayload(payload: Day0Payload): string {
+  return JSON.stringify(payload, null, 2);
+}
+
 // 8 random hex characters, made once per page load.
 export function newRunId(): string {
   return toHex(crypto.getRandomValues(new Uint8Array(4)));

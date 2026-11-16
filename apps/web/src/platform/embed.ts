@@ -1,4 +1,10 @@
-import { EXTENSION_ORIGIN, PROTOCOL_VERSION, post } from '@ratchet/bridge';
+import {
+  EXTENSION_ORIGIN,
+  type HandoffMessage,
+  PROTOCOL_VERSION,
+  post,
+  type ShellFacts,
+} from '@ratchet/bridge';
 
 // Where the app is running: a normal tab, the pinned extension's side panel, or some other frame.
 export type Surface = 'tab' | 'panel' | 'other';
@@ -33,4 +39,29 @@ export function announceReady(win: EmbedWindow): void {
     { v: PROTOCOL_VERSION, type: 'ratchet/ready', protocols: [PROTOCOL_VERSION] },
     EXTENSION_ORIGIN,
   );
+}
+
+export type MessageEventLike = { origin: string; source: unknown; data: unknown };
+
+// A window the shell listener attaches to; a test passes a stand-in.
+export type ListeningWindow = EmbedWindow & {
+  addEventListener(type: 'message', listener: (event: MessageEventLike) => void): void;
+  removeEventListener(type: 'message', listener: (event: MessageEventLike) => void): void;
+};
+
+export type ShellHandlers = {
+  onHandoff(handoff: HandoffMessage): void;
+  onShellFacts(facts: ShellFacts): void;
+};
+
+// RED stub with spike 002's listener: any origin and any window, on every surface; no dedupe and
+// no ack.
+export function listenToShell(win: ListeningWindow, handlers: ShellHandlers): () => void {
+  const onMessage = (event: MessageEventLike) => {
+    const data = event.data as { type?: string; facts?: ShellFacts } | null;
+    if (data?.type === 'ratchet/handoff') handlers.onHandoff(data as HandoffMessage);
+    if (data?.type === 'ratchet/shell-facts' && data.facts) handlers.onShellFacts(data.facts);
+  };
+  win.addEventListener('message', onMessage);
+  return () => win.removeEventListener('message', onMessage);
 }

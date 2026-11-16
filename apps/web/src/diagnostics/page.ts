@@ -1,3 +1,4 @@
+import type { Surface } from '../platform/embed.ts';
 import type { CheckId, CheckResult } from './run.ts';
 
 // The checks the page runs by itself on load, without a gesture or the shell.
@@ -30,17 +31,31 @@ export function planPage(search: string): PagePlan {
   return { probe: false, checks: RUN_ORDER, childFrames: 0 };
 }
 
-// The page's cues, from the recorded checks alone: the checks done line renders only once every
-// check of the run is recorded.
-export function pageState({ checks }: { checks: readonly CheckResult[] }): {
+export type PageState = {
   checksDone: boolean;
   passed: number;
   total: number;
-} {
+  signInEnabled: boolean;
+};
+
+// RED stub: the panel's shell checks are not waited for, and Sign in is enabled at once.
+export function pageState({
+  checks,
+}: {
+  surface: Surface;
+  checks: readonly CheckResult[];
+  hasUser: boolean;
+}): PageState {
   const recorded = new Set(checks.map((check) => check.id));
   return {
     checksDone: RUN_ORDER.every((id) => recorded.has(id)),
     passed: checks.filter((check) => check.ok).length,
     total: checks.length,
+    signInEnabled: true,
   };
+}
+
+// RED stub: every result is appended, so a re-run check appears twice.
+export function upsertCheck(checks: readonly CheckResult[], check: CheckResult): CheckResult[] {
+  return [...checks, check];
 }

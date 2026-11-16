@@ -1,21 +1,41 @@
-import { EXTENSION_ORIGIN } from '@ratchet/bridge';
+import {
+  EXTENSION_ID,
+  EXTENSION_ORIGIN,
+  type HandoffMessage,
+  type OpenOutcome,
+  type ShellFacts,
+} from '@ratchet/bridge';
 import type { AppCheck } from 'firebase/app-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmbedWindow, Surface } from '../platform/embed.ts';
 import { checkAppCheckToken, classifyTokenSource, jwtIssuedAt } from './checks/appcheck.ts';
+import { copyPayload, countCopyEvents } from './checks/clipboard.ts';
 import { checkFramedBy, checkPromptApi, type OnDeviceAnswer } from './checks/environment.ts';
-import { checkAnonUid, type UserLike } from './checks/identity.ts';
+import {
+  checkAnonUid,
+  checkGoogleLink,
+  googleLinkOutcome,
+  type UserLike,
+} from './checks/identity.ts';
+import {
+  checkPanelGesture,
+  checkSelectionHandoff,
+  runOpens,
+  selectionStats,
+} from './checks/shell.ts';
 import { summarizeMarkers } from './checks/storage.ts';
-import { pageState, planPage, RUN_ORDER } from './page.ts';
+import { pageState, planPage, RUN_ORDER, upsertCheck } from './page.ts';
 import { assertRedacted, hashPrefix } from './redact.ts';
 import {
   buildPayload,
   type CheckId,
   type CheckResult,
+  type CopiedBy,
   type Detail,
   newRunId,
   type PayloadInput,
   runCheck,
+  serializePayload,
   withTimeout,
 } from './run.ts';
 
@@ -328,18 +348,64 @@ describe('checkAnonUid', () => {
 });
 
 describe('pageState', () => {
-  it('reports checks done only once every check of the run is recorded', () => {
-    const all = RUN_ORDER.map((id) => result(id));
-    expect(pageState({ checks: all.slice(0, -1) }).checksDone).toBe(false);
-    expect(pageState({ checks: all }).checksDone).toBe(true);
+  const loadChecks = RUN_ORDER.map((id) => result(id));
+
+  it.each(['tab', 'other'] as const)(
+    'on a %s page reports checks done once every load check is recorded',
+    (surface) => {
+      expect(
+        pageState({ surface, checks: loadChecks.slice(0, -1), hasUser: true }).checksDone,
+      ).toBe(false);
+      expect(pageState({ surface, checks: loadChecks, hasUser: true }).checksDone).toBe(true);
+    },
+  );
+
+  it('in the panel waits for both shell checks before reporting checks done', () => {
+    const state = (checks: CheckResult[]) => pageState({ surface: 'panel', checks, hasUser: true });
+    expect(state(loadChecks).checksDone).toBe(false);
+    expect(state([...loadChecks, result('selection-handoff', false)]).checksDone).toBe(false);
+    expect(state([...loadChecks, result('panel-gesture', false)]).checksDone).toBe(false);
+    expect(
+      state([...loadChecks, result('selection-handoff', false), result('panel-gesture', false)])
+        .checksDone,
+    ).toBe(true);
   });
 
   it('counts the checks that passed', () => {
     const checks = RUN_ORDER.map((id, i) => result(id, i !== 0));
-    expect(pageState({ checks })).toMatchObject({
+    expect(pageState({ surface: 'tab', checks, hasUser: true })).toMatchObject({
       passed: RUN_ORDER.length - 1,
       total: RUN_ORDER.length,
     });
+  });
+
+  it('enables Sign in with Google only once anon-uid has finished with a current user', () => {
+    const before = [result('fresh-load'), result('appcheck-token'), result('idb-marker')];
+    const after = [...before, result('anon-uid')];
+    expect(pageState({ surface: 'panel', checks: before, hasUser: true }).signInEnabled).toBe(
+      false,
+    );
+    expect(pageState({ surface: 'panel', checks: after, hasUser: false }).signInEnabled).toBe(
+      false,
+    );
+    expect(pageState({ surface: 'panel', checks: after, hasUser: true }).signInEnabled).toBe(true);
+  });
+});
+
+describe('upsertCheck', () => {
+  it('appends a check not yet recorded', () => {
+    const first = result('fresh-load');
+    expect(upsertCheck([first], result('copy'))).toEqual([first, result('copy')]);
+  });
+
+  it('replaces an earlier result for the same check in place, so the payload holds the latest', () => {
+    const [load, handoff, gesture] = [
+      result('fresh-load'),
+      result('selection-handoff', false),
+      result('panel-gesture', false),
+    ];
+    const newer = result('selection-handoff', true, { received: true });
+    expect(upsertCheck([load, handoff, gesture], newer)).toEqual([load, newer, gesture]);
   });
 });
 
@@ -611,4 +677,340 @@ describe('checkFramedBy', () => {
       expect(checkFramedBy(surface, win)).toEqual({ ok, detail: { surface, framedBy } });
     },
   );
+});
+
+// A selection as a support agent would hand it over: ticket text.
+const TICKET_TEXT = 'Order 4417 never arrived\r\nCustomer: Dana Reyes\nPlease refund';
+
+function handoff(text: string, via: HandoffMessage['via'] = 'executeScript'): HandoffMessage {
+  return { v: 1, type: 'ratchet/handoff', id: 'h1', text, at: 1_000, via };
+}
+
+describe('selectionStats', () => {
+  it('counts characters, and lines split on CRLF, CR or LF', () => {
+    expect(selectionStats('a\nb\r\nc')).toEqual({ length: 6, lines: 3 });
+    expect(selectionStats('a\rb')).toEqual({ length: 3, lines: 2 });
+  });
+
+  it('counts no lines in an empty selection, as the shell counts its open records', () => {
+    expect(selectionStats('')).toEqual({ length: 0, lines: 0 });
+  });
+});
+
+describe('checkSelectionHandoff', () => {
+  it('reports the length, lines and read path of a multi-line handoff, never the text', () => {
+    const outcome = checkSelectionHandoff(handoff(TICKET_TEXT));
+    expect(outcome).toEqual({
+      ok: true,
+      detail: { received: true, length: TICKET_TEXT.length, lines: 3, via: 'executeScript' },
+    });
+    for (const word of ['Order', '4417', 'Dana', 'refund']) {
+      expect(JSON.stringify(outcome)).not.toContain(word);
+    }
+  });
+
+  it.each([
+    { what: 'a one-line selection', given: handoff('just one line') },
+    { what: 'a selectionText fallback', given: handoff('first\nsecond', 'selectionText') },
+  ])('is not ok for $what', ({ given }) => {
+    expect(checkSelectionHandoff(given).ok).toBe(false);
+  });
+
+  it('records received false when no handoff came', () => {
+    expect(checkSelectionHandoff(null)).toEqual({
+      ok: false,
+      detail: { received: false, length: null, lines: null, via: null },
+    });
+  });
+});
+
+// Opens from the session's log, which storage.session keeps across the Site access change: Run A's
+// gestures had the host permission, Run B's did not.
+function open(
+  trigger: OpenOutcome['trigger'],
+  at: number,
+  hostPermission: boolean,
+  { ok = true, lines = 3, via = 'executeScript' }: Partial<OpenOutcome> = {},
+): OpenOutcome {
+  return { trigger, ok, error: ok ? null : 'Error', at, hostPermission, via, lines };
+}
+
+// Facts from a Run A panel page that loaded at 10 000 with the host permission.
+function facts(overrides: Partial<ShellFacts> = {}): ShellFacts {
+  return {
+    extensionId: EXTENSION_ID,
+    hostPermission: true,
+    panelLoadedAt: 10_000,
+    shortcut: 'Ctrl+Shift+Y',
+    opens: [],
+    onOpenedCount: 2,
+    panelLoads: 2,
+    ...overrides,
+  };
+}
+
+describe('runOpens', () => {
+  it("keeps only this run's opens, those whose host permission matches the panel page's", () => {
+    const runA = open('menu', 1_000, true, { ok: true });
+    const runB = open('menu', 20_000, false, { ok: false });
+    const shell = facts({ hostPermission: false, panelLoadedAt: 19_000, opens: [runA, runB] });
+    expect(runOpens(shell)).toEqual([runB]);
+  });
+});
+
+describe('checkPanelGesture', () => {
+  it("reports each trigger's latest open in this run and passes on a successful menu open", () => {
+    const shell = facts({
+      opens: [
+        open('menu', 9_000, true, { ok: false, lines: 1, via: 'selectionText' }),
+        open('menu', 11_000, true, { lines: 3 }),
+        open('command', 12_000, true, { lines: 1 }),
+      ],
+    });
+    expect(checkPanelGesture(shell)).toEqual({
+      ok: true,
+      detail: {
+        menuOk: true,
+        menuVia: 'executeScript',
+        menuLines: 3,
+        commandOk: true,
+        commandVia: 'executeScript',
+        commandLines: 1,
+        crossRun: false,
+        extensionIdMatches: true,
+        hostPermission: true,
+        shortcutAssigned: true,
+        panelLoads: 2,
+        onOpenedCount: 2,
+        panelLoadedAt: 10_000,
+      },
+    });
+  });
+
+  it('picks the latest open by its time, not by its place in the log', () => {
+    // Two gestures can finish their reads out of order, so the log need not be sorted.
+    const shell = facts({
+      opens: [open('menu', 12_000, true, { ok: false }), open('menu', 11_000, true)],
+    });
+    expect(checkPanelGesture(shell)).toMatchObject({ ok: false, detail: { menuOk: false } });
+  });
+
+  it('reports null for a trigger this run did not use, and an unassigned shortcut', () => {
+    const outcome = checkPanelGesture(facts({ shortcut: '', opens: [open('menu', 11_000, true)] }));
+    expect(outcome.detail).toMatchObject({
+      commandOk: null,
+      commandVia: null,
+      commandLines: null,
+      shortcutAssigned: false,
+    });
+  });
+
+  it("is not ok for a page whose run has no menu open, even when an earlier run's succeeded", () => {
+    const shell = facts({
+      hostPermission: false,
+      panelLoadedAt: 19_000,
+      opens: [open('menu', 1_000, true), open('command', 20_000, false)],
+    });
+    expect(checkPanelGesture(shell)).toMatchObject({
+      ok: false,
+      detail: { menuOk: null, commandOk: true, crossRun: false },
+    });
+  });
+
+  it('flags crossRun when an open at or after the page loaded has the other host permission', () => {
+    // This page loaded with the host permission, then Site access changed while it stayed open.
+    const shell = facts({ opens: [open('menu', 11_000, true), open('command', 10_000, false)] });
+    expect(checkPanelGesture(shell)).toMatchObject({
+      ok: false,
+      detail: { menuOk: true, crossRun: true },
+    });
+  });
+
+  it('does not flag crossRun for an open with the other permission from before the page loaded', () => {
+    const shell = facts({ opens: [open('command', 9_999, false), open('menu', 11_000, true)] });
+    expect(checkPanelGesture(shell)).toMatchObject({ ok: true, detail: { crossRun: false } });
+  });
+
+  it('is not ok for facts that name another extension', () => {
+    const shell = facts({
+      extensionId: 'abcdefghijklmnopabcdefghijklmnop',
+      opens: [open('menu', 11_000, true)],
+    });
+    expect(checkPanelGesture(shell)).toMatchObject({
+      ok: false,
+      detail: { extensionIdMatches: false },
+    });
+  });
+
+  it('fails with code no-shell-facts when the panel page received none', () => {
+    expect(checkPanelGesture(null)).toEqual({ ok: false, detail: { code: 'no-shell-facts' } });
+  });
+});
+
+describe('googleLinkOutcome', () => {
+  it.each([
+    ['success', 'completed'],
+    ['auth/credential-already-in-use', 'completed'],
+    ['auth/provider-already-linked', 'not-exercised'],
+    ['no-user', 'not-exercised'],
+    ['auth/popup-blocked', 'failed'],
+    ['auth/popup-closed-by-user', 'failed'],
+    ['auth/network-request-failed', 'failed'],
+    ['TypeError', 'failed'],
+  ])('%s is %s', (code, outcome) => {
+    expect(googleLinkOutcome(code)).toBe(outcome);
+  });
+});
+
+describe('checkGoogleLink', () => {
+  type FakeUser = { uid: string; providerData: { providerId: string }[] };
+
+  // An anonymous user, and a popup link that either adds Google or fails with the given code.
+  function linking(code: string) {
+    const auth: { currentUser: FakeUser | null } = { currentUser: { uid: UID, providerData: [] } };
+    const link = vi.fn(async (user: FakeUser) => {
+      if (code !== 'success') throw Object.assign(new Error('popup'), { code });
+      user.providerData.push({ providerId: 'google.com' });
+    });
+    return { auth, link };
+  }
+
+  it('opens the popup as its first call, before any await, so the click keeps its activation', async () => {
+    const { auth, link } = linking('success');
+    const pending = checkGoogleLink(auth, link);
+    expect(link).toHaveBeenCalledTimes(1);
+    await pending;
+  });
+
+  it('records a completed link with the uid hash before and after and the providers', async () => {
+    const { auth, link } = linking('success');
+    expect(await checkGoogleLink(auth, link)).toEqual({
+      ok: true,
+      detail: {
+        code: 'success',
+        outcome: 'completed',
+        uidHashBefore: UID_HASH,
+        uidHashAfter: UID_HASH,
+        providers: 'google.com',
+      },
+    });
+  });
+
+  it('counts credential-already-in-use as completed: the popup round trip finished', async () => {
+    const { auth, link } = linking('auth/credential-already-in-use');
+    expect(await checkGoogleLink(auth, link)).toEqual({
+      ok: true,
+      detail: {
+        code: 'auth/credential-already-in-use',
+        outcome: 'completed',
+        uidHashBefore: UID_HASH,
+        uidHashAfter: UID_HASH,
+        providers: 'anonymous',
+      },
+    });
+  });
+
+  it.each([
+    { code: 'auth/provider-already-linked', outcome: 'not-exercised' },
+    { code: 'auth/popup-blocked', outcome: 'failed' },
+  ])('records $code as $outcome, which is not ok', async ({ code, outcome }) => {
+    const { auth, link } = linking(code);
+    expect(await checkGoogleLink(auth, link)).toMatchObject({
+      ok: false,
+      detail: { code, outcome },
+    });
+  });
+
+  it('with no current user opens nothing and records no-user', async () => {
+    const link = vi.fn(async (_user: FakeUser) => undefined);
+    expect(await checkGoogleLink({ currentUser: null }, link)).toEqual({
+      ok: false,
+      detail: {
+        code: 'no-user',
+        outcome: 'not-exercised',
+        uidHashBefore: null,
+        uidHashAfter: null,
+        providers: null,
+      },
+    });
+    expect(link).not.toHaveBeenCalled();
+  });
+});
+
+// The payload as the page builds it, at a fixed time.
+function built(copiedBy: CopiedBy) {
+  const checks = [result('anon-uid', true, { uidHash: UID_HASH })];
+  return buildPayload({ ...input(checks), copiedBy }, [UID, TOKEN], () => new Date(0));
+}
+
+describe('copyPayload', () => {
+  function clipboard() {
+    const writes: string[] = [];
+    const writeText = vi.fn(async (text: string) => {
+      writes.push(text);
+    });
+    return { writes, writeText };
+  }
+
+  it('writes the compact payload built for the button, as its first call', async () => {
+    const board = clipboard();
+    const pending = copyPayload(board, built, 1);
+    // Before any await, inside the click's user activation.
+    expect(board.writeText).toHaveBeenCalledTimes(1);
+    const outcome = await pending;
+    expect(board.writes).toEqual([serializePayload(built('button'))]);
+    expect(board.writes[0]?.startsWith('{"ratchetDay0":1,')).toBe(true);
+    expect(JSON.parse(board.writes[0] ?? '')).toMatchObject({ copiedBy: 'button' });
+    expect(outcome).toEqual({
+      ok: true,
+      detail: { length: board.writes[0]?.length ?? -1, copyEvents: 1 },
+    });
+  });
+
+  it('records the error name when the clipboard refuses, for the next payload', async () => {
+    const refusing = {
+      writeText: async () => {
+        throw new DOMException('Write permission denied.', 'NotAllowedError');
+      },
+    };
+    expect(await runCheck('copy', () => copyPayload(refusing, built))).toMatchObject({
+      ok: false,
+      detail: { code: 'NotAllowedError' },
+    });
+  });
+
+  it('writes nothing when the payload is refused', async () => {
+    const board = clipboard();
+    const leaking = (copiedBy: CopiedBy) =>
+      buildPayload({ ...input([result('anon-uid', true, { uid: UID })]), copiedBy }, [UID]);
+    expect(await runCheck('copy', () => copyPayload(board, leaking))).toMatchObject({
+      ok: false,
+      detail: { code: 'Error' },
+    });
+    expect(board.writes).toEqual([]);
+  });
+});
+
+describe('the manual payload text', () => {
+  it('is compact JSON, the same serialization the button writes, starting with {"ratchetDay0":1', () => {
+    const text = serializePayload(built('manual'));
+    expect(text).toBe(JSON.stringify(JSON.parse(text)));
+    expect(text).not.toContain('\n');
+    expect(text.startsWith('{"ratchetDay0":1,')).toBe(true);
+    expect(JSON.parse(text)).toMatchObject({ copiedBy: 'manual' });
+  });
+});
+
+describe('countCopyEvents', () => {
+  it('counts the copy events on its target until stopped', () => {
+    const target = new EventTarget();
+    const counter = countCopyEvents(target);
+    target.dispatchEvent(new Event('copy'));
+    target.dispatchEvent(new Event('copy'));
+    target.dispatchEvent(new Event('paste'));
+    expect(counter.count()).toBe(2);
+    counter.stop();
+    target.dispatchEvent(new Event('copy'));
+    expect(counter.count()).toBe(2);
+  });
 });

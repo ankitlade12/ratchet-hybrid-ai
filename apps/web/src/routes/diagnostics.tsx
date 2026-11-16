@@ -91,7 +91,7 @@ function CheckRun({ plan }: { plan: PagePlan }) {
     };
   }, [plan, surface, runId]);
 
-  const state = pageState({ checks });
+  const state = pageState({ surface, checks, hasUser: false });
   return (
     <main>
       <h1>Ratchet diagnostics</h1>

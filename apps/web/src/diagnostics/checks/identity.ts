@@ -31,3 +31,27 @@ export function providerIds(user: UserLike): string {
   const ids = user.providerData.map((provider) => provider.providerId);
   return ids.length > 0 ? ids.join(',') : 'anonymous';
 }
+
+export type LinkOutcome = 'completed' | 'not-exercised' | 'failed';
+
+// RED stub: any error is a failed popup (no Pitfall 21 nuance).
+export function googleLinkOutcome(code: string): LinkOutcome {
+  return code === 'success' ? 'completed' : 'failed';
+}
+
+// RED stub: it awaits before opening the popup, which may lose the click's user activation (S12).
+export async function checkGoogleLink<U extends UserLike>(
+  auth: { readonly currentUser: U | null },
+  link: (user: U) => Promise<unknown>,
+): Promise<CheckOutcome> {
+  const user = auth.currentUser;
+  const uidHashBefore = user === null ? null : await hashPrefix(user.uid);
+  let code = 'success';
+  try {
+    if (user !== null) await link(user);
+  } catch {
+    code = 'failed';
+  }
+  const outcome = googleLinkOutcome(code);
+  return { ok: outcome === 'completed', detail: { code, outcome, uidHashBefore } };
+}
