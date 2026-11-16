@@ -11,13 +11,15 @@
     "node": "^24.12.0"
   },
   "scripts": {
+    "check:node": "node scripts/check-node.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p .",
     "lint": "biome check .",
     "test": "vitest run",
     "test:policy": "vitest run --project router",
     "build": "npm run build --workspaces --if-present",
     "gate:debug-token": "node scripts/gate-debug-token.ts apps/web/dist apps/extension/dist",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run build && npm run gate:debug-token"
+    "smoke:emulator": "firebase emulators:exec --only firestore --project demo-ratchet \"node scripts/emulator-ping.ts\"",
+    "verify": "npm run check:node && npm run typecheck && npm run lint && npm run test && npm run build && npm run gate:debug-token"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
