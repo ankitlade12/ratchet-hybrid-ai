@@ -12,6 +12,7 @@ dist/
 *.local.js
 *.local.json
 local-secrets.*
+*.pem
 
 # OS and editor
 .DS_Store
