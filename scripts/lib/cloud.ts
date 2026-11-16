@@ -67,6 +67,17 @@ export function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
 }
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// An enum value from a Google API, printed only when it looks like one (STATE_NAME). The fallback
+// stands in for a missing value.
+export function enumText(value: string | undefined, fallback: string): string {
+  if (value === undefined) return fallback;
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : 'unrecognized';
+}
+
 function gcloudFailure(error: unknown): GcloudError {
   const code = field(error, 'code');
   if (code === 'ENOENT') return new GcloudError(null, 'NOT_INSTALLED');
