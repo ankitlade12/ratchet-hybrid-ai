@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowJs": true
+  },
+  "include": [
+    "scripts/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts",
+    "apps/*/vite.config.ts",
+    "apps/web/vite/**/*.ts",
+    "packages/router/scripts/**/*.ts"
+  ]
+}
