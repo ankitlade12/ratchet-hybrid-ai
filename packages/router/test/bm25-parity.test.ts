@@ -208,12 +208,14 @@ describe('index updates', () => {
     }
     const remaining = [...current.values()].filter((doc) => !removed.has(doc.id));
 
+    // Parity runs the first searches after the removals: a search purges postings that a discard
+    // left behind, so any later check would miss the document-frequency skew they cause.
+    expect(oracleMismatches(index, remaining)).toEqual([]);
     expect(index.documentCount).toBe(118);
     expect([...removed].filter((id) => index.has(id))).toEqual([]);
     const leaked = [...current.values()].flatMap((doc) =>
       ids(top3(index, doc.text)).filter((id) => removed.has(id)),
     );
     expect(leaked).toEqual([]);
-    expect(oracleMismatches(index, remaining)).toEqual([]);
   });
 });
