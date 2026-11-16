@@ -166,3 +166,32 @@ describe('retry', () => {
     expect(calls).toBe(settled.value);
   });
 });
+
+describe('runMain', () => {
+  // `--apply | grep -q '^apply: no change$'` is how the plans check a second run: grep stops
+  // reading at the first match, while the script still prints lines between its network calls.
+  it('stops quietly, with the SIGPIPE status, when the reader of its output goes away', async () => {
+    const script = `
+      import { runMain } from ${JSON.stringify(CLOUD)};
+      runMain('fixture', async () => {
+        console.log('apply: no change');
+        for (let i = 0; i < 20; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          console.log('fixture line ' + i);
+        }
+        return 0;
+      });
+    `;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      env: { PATH: '/usr/bin:/bin' },
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.stdout.once('data', () => child.stdout.destroy());
+    const status = await new Promise((resolve) => child.on('close', resolve));
+    expect(stderr).toBe('');
+    expect(status).toBe(141);
+  });
+});
