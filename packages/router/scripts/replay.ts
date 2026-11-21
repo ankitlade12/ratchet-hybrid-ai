@@ -175,9 +175,12 @@ export async function smokeReplay(root: string): Promise<number> {
   const cloudProgress = smokeProgress(root, 'smoke-cloud');
   if (
     JSON.stringify(progress.ticketIds) !== JSON.stringify(cloudProgress.ticketIds) ||
-    progress.seed !== cloudProgress.seed
+    progress.seed !== cloudProgress.seed ||
+    (['triage', 'urgency', 'draft'] as const).some(
+      (group) => progress.versionKeys[group] !== cloudProgress.versionKeys[group],
+    )
   )
-    throw new Error('smoke-cloud: ticket order or seed differs');
+    throw new Error('smoke-cloud: ticket order, versions or seed differ');
   const device = parseRecords(readFileSync(join(root, 'smoke', 'records.jsonl'), 'utf8'));
   const cloud = parseRecords(readFileSync(join(root, 'smoke-cloud', 'records.jsonl'), 'utf8'));
   const release = JSON.parse(

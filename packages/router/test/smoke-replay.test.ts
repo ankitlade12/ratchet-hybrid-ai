@@ -25,3 +25,24 @@ test('smoke refuses incomplete, stopped and seedless progress before replay', as
     await expect(smokeReplay(root)).rejects.toThrow(/^progress smoke:/);
   }
 });
+
+test('smoke refuses cloud recordings from a different version before reading records', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ratchet-smoke-'));
+  const progress = {
+    complete: true,
+    stopped: null,
+    seed: 1,
+    ticketIds: ['R001', 'R002', 'R003'],
+    versionKeys: { triage: 'v1', urgency: 'u1', draft: 'd1' },
+  };
+  for (const run of ['smoke', 'smoke-cloud']) {
+    mkdirSync(join(root, run));
+    writeFileSync(
+      join(root, run, 'progress.json'),
+      JSON.stringify({ ...progress, versionKeys: { ...progress.versionKeys, triage: run } }),
+    );
+  }
+  await expect(smokeReplay(root)).rejects.toThrow(
+    'smoke-cloud: ticket order, versions or seed differ',
+  );
+});
