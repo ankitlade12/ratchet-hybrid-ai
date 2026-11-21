@@ -1,6 +1,9 @@
 // Ticket routing through trust, example vote and grounded validity gates. Model streams emit
-// provisional enums; a failed local gate starts the cloud call immediately. Learning, deadlines
-// and background checks build on the retained per-ticket results in later plans.
+// provisional enums; a failed local gate starts the cloud call immediately. Explicit final
+// decisions teach trust and the bank from the retained sample and gate results.
+import { triageAgrees } from '../core/agreement.ts';
+import { bankEntryFor } from '../core/bank.ts';
+import { type FinalizeInput, finalizeOutcomes } from '../core/finalize.ts';
 import {
   completedEnumFields,
   exampleVote,
@@ -98,6 +101,10 @@ type TicketState = {
   gate2: Gate2Result | null;
   gate3: Gate3Result | null;
   deviceAnswer: TriageAnswer | null;
+  sampleStatus: FinalizeInput['sampleStatus'];
+  deviceCategory: TriageAnswer['category'] | null;
+  answerAt: number | null;
+  source: TriageResult['source'];
 };
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
@@ -110,6 +117,14 @@ export function createRouter(deps: RouterDeps): Router {
     if (known !== undefined) {
       known.sink = sink;
       known.cleaned = cleaned;
+      known.gate1 = null;
+      known.gate2 = null;
+      known.gate3 = null;
+      known.deviceAnswer = null;
+      known.deviceCategory = null;
+      known.sampleStatus = 'missing';
+      known.answerAt = null;
+      known.source = 'none';
       return known;
     }
     const state: TicketState = {
@@ -121,6 +136,10 @@ export function createRouter(deps: RouterDeps): Router {
       gate2: null,
       gate3: null,
       deviceAnswer: null,
+      sampleStatus: 'missing',
+      deviceCategory: null,
+      answerAt: null,
+      source: 'none',
       emit: createEmitter(ticketId, deps.clock, (event) => state.sink(event)),
     };
     states.set(ticketId, state);
@@ -176,7 +195,8 @@ export function createRouter(deps: RouterDeps): Router {
       startCloud();
     };
     const checkCategory = (category: TriageAnswer['category']) => {
-      if (state.gate2 !== null) return;
+      if (state.gate2 !== null && state.deviceCategory === category) return;
+      state.deviceCategory = category;
       const second = gate2({ category, vote, demoted: trust.demoted, config: deps.config });
       state.gate2 = second; // voteAgreed ignores demotion, preserving recovery eligibility.
       emit({ type: 'gate', gate: 2, pass: second.pass, reasons: second.reasons });
@@ -206,9 +226,12 @@ export function createRouter(deps: RouterDeps): Router {
       });
       const outcome = await attempt(() => deps.adapter.generate(request, { onText }));
       if (!outcome.ok) {
+        state.sampleStatus =
+          captureError('device', outcome.error).name === 'AbortError' ? 'abandoned' : 'error';
         emit(failureEvent('device', outcome.error));
         return null;
       }
+      state.sampleStatus = 'completed';
       emit({
         type: 'device.done',
         latencyMs: outcome.value.latencyMs,
@@ -237,6 +260,8 @@ export function createRouter(deps: RouterDeps): Router {
         ? deviceShown(await device, verified)
         : { source: 'in_cloud', verified: true, answer: cloudAnswer };
     const answered = emit({ type: 'answer', ...shown, route, urgencyState: 'as_answered' });
+    state.answerAt = answered.at;
+    state.source = shown.source;
     await device;
     return {
       ticketId: input.ticketId,
@@ -284,22 +309,79 @@ export function createRouter(deps: RouterDeps): Router {
     // Nothing was triaged under this ID, so there is no cleaned text to learn from.
     if (state === undefined) return;
     state.sink = sink;
+    const outcomes = finalizeOutcomes({
+      ...decision,
+      answerAt: state.answerAt,
+      voteAgreed: state.gate2?.voteAgreed ?? !deps.config.gates.vote,
+      sampleStatus: state.sampleStatus,
+      deviceCategory: state.deviceCategory,
+      gate3Passed: state.gate3?.pass ?? false,
+      deviceAnswer: state.deviceAnswer,
+    });
+    if (!outcomes.record) return;
     state.emit({ type: 'finalized', reason: decision.reason, label: decision.label });
-    await deps.examples.upsert({
-      id: ticketId,
+    for (const group of ['triage', 'urgency'] as const) {
+      const agree = outcomes[group];
+      if (agree === null || state.deviceCategory === null) continue;
+      const versionKey = deps.versionKeys[group];
+      const snapshot = await deps.trust.apply(group, versionKey, {
+        ticketId,
+        category: state.deviceCategory,
+        agree,
+        at: decision.at,
+      });
+      state.emit({
+        type: 'trust.updated',
+        group,
+        versionKey,
+        bound: snapshot.bound,
+        n: snapshot.n,
+        agree,
+        demoted: snapshot.demoted,
+      });
+    }
+    const entry = bankEntryFor({
       ticketId,
-      task: 'triage',
-      inputText: state.cleaned,
-      output: decision.label,
-      source: 'agent',
-      createdAt: decision.at,
-      uses: 0,
-      agreeCount: 0,
-      disagreeCount: 0,
-      excluded: false,
+      cleaned: state.cleaned,
+      label: decision.label,
+      source:
+        decision.reason === 'corrected'
+          ? 'agent'
+          : state.source === 'in_cloud'
+            ? 'cloud'
+            : 'device',
+      at: decision.at,
+      flagged: state.flagged,
+      previous: await deps.examples.byTicketId(ticketId),
       version: deps.versionKeys.triage,
     });
-    state.emit({ type: 'bank.changed', op: 'upsert', ticketId, excluded: false });
+    await deps.examples.upsert(entry);
+    state.emit({
+      type: 'bank.changed',
+      op: 'upsert',
+      exampleTicketId: ticketId,
+      excluded: entry.excluded,
+    });
+    if (state.sampleStatus === 'completed' && state.deviceAnswer !== null) {
+      // A revised retrieved set can also change the counters of examples no longer in this set.
+      const prior = await deps.examples.all();
+      const alreadyExcluded = new Set(prior.filter((e) => e.excluded).map((e) => e.ticketId));
+      const updated = await deps.examples.recordUse(
+        state.exampleIds,
+        triageAgrees(state.deviceAnswer, decision.label),
+        ticketId,
+      );
+      for (const example of updated) {
+        if (example.excluded && !alreadyExcluded.has(example.ticketId)) {
+          state.emit({
+            type: 'bank.changed',
+            op: 'exclude',
+            exampleTicketId: example.ticketId,
+            excluded: true,
+          });
+        }
+      }
+    }
   }
 
   return { triage, finalize };

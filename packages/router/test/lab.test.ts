@@ -716,12 +716,12 @@ describe('createMemoryExampleStore', () => {
     await expect(store.byTicketId('B9')).resolves.toBeUndefined();
   });
 
-  it("recordUse returns the named entries unchanged until plan 02-10's counting", async () => {
+  it('recordUse counts known entries and ignores missing entries', async () => {
     const store = createMemoryExampleStore();
     await store.upsert(entry('B1', 'one'));
     await store.upsert(entry('B2', 'two'));
-    const used = await store.recordUse(['B2', 'B9'], true);
-    expect(used).toEqual([entry('B2', 'two')]);
+    const used = await store.recordUse(['B2', 'B9'], true, 'consumer');
+    expect(used).toEqual([{ ...entry('B2', 'two'), uses: 1, agreeCount: 1 }]);
   });
 });
 

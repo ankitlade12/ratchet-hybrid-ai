@@ -108,8 +108,9 @@ export interface ExampleStore {
   byTicketId(ticketId: string): Promise<BankEntry | undefined>;
   // Resolves the entry it replaced, if any.
   upsert(entry: BankEntry): Promise<BankEntry | undefined>;
-  // Plan 02-10 implements the counting and auto-exclusion.
-  recordUse(ticketIds: string[], agreed: boolean): Promise<BankEntry[]>;
+  // Replaces this consumer's contribution set; repeated pairs never add a second use.
+  // Returns affected entries with current counters. Exclusion remains sticky on revision.
+  recordUse(ticketIds: string[], agreed: boolean, consumerTicketId: string): Promise<BankEntry[]>;
 }
 
 export type TrustSnapshot = { bound: number; n: number; agree: number; demoted: Category[] };

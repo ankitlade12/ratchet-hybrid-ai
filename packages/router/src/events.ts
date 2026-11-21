@@ -106,7 +106,7 @@ export type TicketEventBody =
       versionKey: string;
       demoted: Category[];
     }
-  | { type: 'bank.changed'; op: 'upsert' | 'exclude'; ticketId: string; excluded: boolean }
+  | { type: 'bank.changed'; op: 'upsert' | 'exclude'; exampleTicketId: string; excluded: boolean }
   | { type: 'error.bug'; error: CapturedError; where: string };
 
 export type TicketEvent = { v: 1; ticketId: string; seq: number; at: number } & TicketEventBody;
@@ -118,7 +118,7 @@ export type Emit = (body: TicketEventBody) => TicketEvent;
 export function createEmitter(ticketId: string, clock: Clock, sink: EventSink): Emit {
   let seq = 0;
   return (body) => {
-    const event: TicketEvent = { v: 1, ticketId, seq, at: clock.now(), ...body };
+    const event: TicketEvent = { ...body, v: 1, ticketId, seq, at: clock.now() };
     seq += 1;
     sink(event);
     return event;

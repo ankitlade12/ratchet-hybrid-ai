@@ -1,3 +1,4 @@
+import { shouldAutoExclude } from '../core/bank.ts';
 import { applyOutcome, emptyTrustState, type TrustState, trustSnapshot } from '../core/trust.ts';
 // In-memory example and ticket stores for the lab (ARCHITECTURE §9: in memory for the Node replay).
 // They implement the ports plan 02-12's IndexedDB adapters implement and, like those, hand out
@@ -21,6 +22,7 @@ export type MemoryExampleStore = ExampleStore & { retriever(): Retriever };
 
 export function createMemoryExampleStore(): MemoryExampleStore {
   const entries = new Map<string, BankEntry>();
+  const contributions = new Map<string, Map<string, boolean>>();
   // The text each indexed entry was added with: MiniSearch removes a document by tokenizing
   // exactly the text it indexed.
   const indexed = new Map<string, string>();
@@ -76,12 +78,31 @@ export function createMemoryExampleStore(): MemoryExampleStore {
       reindex(entry);
       return previous;
     },
-    // Plan 02-10 adds the use counts and auto-exclusion; until then the entries come back unchanged.
-    async recordUse(ticketIds) {
-      return ticketIds.flatMap((ticketId) => {
+    // No await inside this update: the ledger and counters change as one operation.
+    async recordUse(ticketIds, agreed, consumerTicketId) {
+      const previous = contributions.get(consumerTicketId) ?? new Map<string, boolean>();
+      const next = new Map(ticketIds.filter((id) => entries.has(id)).map((id) => [id, agreed]));
+      const changed: BankEntry[] = [];
+      for (const ticketId of new Set([...previous.keys(), ...next.keys()])) {
         const entry = entries.get(ticketId);
-        return entry === undefined ? [] : [copyEntry(entry)];
-      });
+        if (entry === undefined) continue;
+        const before = previous.get(ticketId);
+        const after = next.get(ticketId);
+        if (before !== after) {
+          entry.uses += Number(after !== undefined) - Number(before !== undefined);
+          entry.agreeCount += Number(after === true) - Number(before === true);
+          entry.disagreeCount += Number(after === false) - Number(before === false);
+          const excluded = entry.excluded || shouldAutoExclude(entry);
+          if (excluded !== entry.excluded) {
+            entry.excluded = excluded;
+            reindex(entry);
+          }
+        }
+        changed.push(copyEntry(entry));
+      }
+      if (next.size === 0) contributions.delete(consumerTicketId);
+      else contributions.set(consumerTicketId, next);
+      return changed;
     },
     retriever: () => retriever,
   };

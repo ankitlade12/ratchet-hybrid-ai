@@ -824,7 +824,13 @@ describe('the spine: finalize', () => {
     );
     expect(r.events.slice(before)).toMatchObject([
       { type: 'finalized', reason: 'confirmed', label: CLOUD_ANSWER },
-      { type: 'bank.changed', op: 'upsert', ticketId: 'T1', excluded: false },
+      {
+        type: 'bank.changed',
+        op: 'upsert',
+        exampleTicketId: 'T1',
+        ticketId: 'T1',
+        excluded: false,
+      },
     ]);
     expect(r.bank.get('T1')).toEqual({
       id: 'T1',
@@ -832,7 +838,7 @@ describe('the spine: finalize', () => {
       task: 'triage',
       inputText: CLEANED,
       output: CLOUD_ANSWER,
-      source: 'agent',
+      source: 'cloud',
       createdAt: 9000,
       uses: 0,
       agreeCount: 0,
