@@ -110,19 +110,23 @@ it('excludes recordings and nested private namespaces while retaining every app 
   expect(baseline).toContain('nested/recordings/linked/linked.jsonl');
 });
 
-it.each(['**/.*', 'datasets/**', '**/datasets/**', 'recordings/**', '**/recordings/**'])(
-  'rejects removing required exclusion %s even without private build files',
-  (pattern) => {
-    const weakened = {
-      hosting: {
-        ...config.hosting,
-        ignore: config.hosting.ignore.filter((entry: string) => entry !== pattern),
-      },
-    };
-    expect(validateHostingArtifacts(weakened)).toBe('missing required hosting artifact exclusion');
-    expect(runGate(JSON.stringify(weakened)).status).toBe(1);
-  },
-);
+it.each([
+  '**/.*',
+  '**/.*/**',
+  'datasets/**',
+  '**/datasets/**',
+  'recordings/**',
+  '**/recordings/**',
+])('rejects removing required exclusion %s even without private build files', (pattern) => {
+  const weakened = {
+    hosting: {
+      ...config.hosting,
+      ignore: config.hosting.ignore.filter((entry: string) => entry !== pattern),
+    },
+  };
+  expect(validateHostingArtifacts(weakened)).toBe('missing required hosting artifact exclusion');
+  expect(runGate(JSON.stringify(weakened)).status).toBe(1);
+});
 
 it('accepts absent recordings and additional exclusions', () => {
   const dist = fixture({ 'index.html': 'app' });

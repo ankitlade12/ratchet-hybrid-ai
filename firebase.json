@@ -1,7 +1,14 @@
 {
   "hosting": {
     "public": "apps/web/dist",
-    "ignore": ["**/.*", "datasets/**", "**/datasets/**"],
+    "ignore": [
+      "**/.*",
+      "**/.*/**",
+      "datasets/**",
+      "**/datasets/**",
+      "recordings/**",
+      "**/recordings/**"
+    ],
     "predeploy": [
       "node scripts/check-node.mjs",
       "npm run build -w apps/web",

@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 
-const REQUIRED_EXCLUSIONS = ['**/.*', 'datasets/**', '**/datasets/**'];
+const REQUIRED_EXCLUSIONS = [
+  '**/.*',
+  '**/.*/**',
+  'datasets/**',
+  '**/datasets/**',
+  'recordings/**',
+  '**/recordings/**',
+];
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
