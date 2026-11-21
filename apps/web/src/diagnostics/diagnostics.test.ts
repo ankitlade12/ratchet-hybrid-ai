@@ -864,6 +864,23 @@ describe('googleLinkOutcome', () => {
 describe('checkGoogleLink', () => {
   type FakeUser = { uid: string; providerData: { providerId: string }[] };
 
+  it('reports a failed check after two minutes when the popup never settles', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = checkGoogleLink(
+        { currentUser: { uid: UID, providerData: [] } },
+        () => new Promise<never>(() => {}),
+      );
+      await vi.advanceTimersByTimeAsync(120_000);
+      await expect(pending).resolves.toMatchObject({
+        ok: false,
+        detail: { code: 'timeout/google-link', outcome: 'failed' },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // An anonymous user, and a popup link that either adds Google or fails with the given code.
   // A successful link hands Auth an updated user, so only a read after the link sees Google.
   function linking(code: string) {

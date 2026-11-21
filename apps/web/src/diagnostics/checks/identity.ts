@@ -67,7 +67,7 @@ export async function checkGoogleLink<U extends UserLike>(
   if (user === null) return linkResult('no-user', null, null, null);
   let code = 'success';
   try {
-    await link(user);
+    await withTimeout(link(user), 120_000, 'google-link');
   } catch (error) {
     code = errorCode(error);
   }
