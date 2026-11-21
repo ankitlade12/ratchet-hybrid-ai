@@ -46,15 +46,22 @@ export type LabRunOptions = {
   // Replaces the recorded adapter, and may wrap it: make-selftest passes an answer oracle, and
   // plan 02-15's recording tee wraps it with a live fill.
   makeAdapter?: (clock: VirtualClock, recorded: ModelAdapter) => ModelAdapter;
+  onTicket?: (ticketId: string, events: TicketEvent[]) => void | Promise<void>;
 } & (
   | { policy: PolicyName; config?: never; agent?: never }
   | { policy?: never; config: RouterConfig; agent: Agent }
 );
 
-export type LabRun = { run(sink?: EventSink): Promise<TicketEvent[]> };
+export type LabRun = {
+  run(sink?: EventSink): Promise<TicketEvent[]>;
+  run(
+    tickets: readonly LabTicket[],
+    options?: { fixedBank?: boolean; sink?: EventSink },
+  ): Promise<TicketEvent[]>;
+};
 
 // Phase 1's POLICY defaults: the harness and the replay never read Remote Config.
-const LAB_POLICY: EffectivePolicy = Object.freeze({
+export const LAB_POLICY: EffectivePolicy = Object.freeze({
   tau: POLICY.trust_tau.default,
   window: POLICY.trust_window.default,
   shadowRate: POLICY.shadow_rate.default,
@@ -104,9 +111,17 @@ export function createLabRun(options: LabRunOptions): LabRun {
 
   // Tickets arrive one at a time, in order. Each is triaged, then the agent thinks for
   // AGENT_THINK_MS of virtual time, decides, and finalizes when it returns a decision.
-  async function run(sink?: EventSink): Promise<TicketEvent[]> {
+  async function run(
+    ticketsOrSink?: readonly LabTicket[] | EventSink,
+    runOptions: { fixedBank?: boolean; sink?: EventSink } = {},
+  ): Promise<TicketEvent[]> {
+    const tickets =
+      typeof ticketsOrSink === 'function' || ticketsOrSink === undefined
+        ? options.tickets
+        : ticketsOrSink;
+    const sink = typeof ticketsOrSink === 'function' ? ticketsOrSink : runOptions.sink;
     const all: TicketEvent[] = [];
-    for (const ticket of options.tickets) {
+    for (const ticket of tickets) {
       await clock.runUntil(router.laneIdle());
       const events: TicketEvent[] = [];
       let shown: TriageResult | null = null;
@@ -129,9 +144,15 @@ export function createLabRun(options: LabRunOptions): LabRun {
       };
       shown = await clock.runUntil(router.triage(triageInput(ticket), collect));
       for (const job of jobs.take()) await clock.runUntil(router.runJob(job, collect));
-      await clock.runUntil(clock.sleep(AGENT_THINK_MS));
-      const decision = agent.decide(ticket, shown, [...events], clock.now());
-      if (decision !== null) await clock.runUntil(router.finalize(ticket.id, decision, collect));
+      if (!runOptions.fixedBank) {
+        await clock.runUntil(clock.sleep(AGENT_THINK_MS));
+        const decision = agent.decide(ticket, shown, [...events], clock.now());
+        if (decision !== null) await clock.runUntil(router.finalize(ticket.id, decision, collect));
+      }
+      if (options.onTicket) {
+        await clock.runUntil(router.laneIdle());
+        await options.onTicket(ticket.id, events);
+      }
     }
     return all;
   }
