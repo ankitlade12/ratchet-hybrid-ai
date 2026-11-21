@@ -1,0 +1,168 @@
+import {
+  type BankEntry,
+  bankEntryFor,
+  createMemoryExampleStore,
+  createMemoryTrustStore,
+  type ExampleStore,
+  type TrustStore,
+} from '@ratchet/router';
+import { deleteDB, type IDBPDatabase, openDB } from 'idb';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createIdbExampleStore } from './examples-store.ts';
+import { DB_NAME, DB_VERSION, openRatchetDb, type RatchetDB } from './idb-schema.ts';
+import { createIdbTrustStore } from './trust-store.ts';
+
+const connections: IDBPDatabase<RatchetDB>[] = [];
+const names = new Set<string>();
+async function database(name = `test-${crypto.randomUUID()}`) {
+  names.add(name);
+  const db = await openRatchetDb(name);
+  connections.push(db);
+  return db;
+}
+afterEach(async () => {
+  for (const db of connections.splice(0)) db.close();
+  for (const name of names) await deleteDB(name);
+  names.clear();
+});
+
+function entry(ticketId: string, previous?: BankEntry, flagged = false): BankEntry {
+  return bankEntryFor({
+    ticketId,
+    cleaned: `Refund coat ${ticketId}`,
+    label: {
+      category: 'refund_request', urgency: 'low', sentiment: 'neutral',
+      order_id: '', product: 'coat', customer_name: '', amount: '',
+    },
+    source: 'agent', version: 'v1', flagged, at: 10, previous,
+  });
+}
+
+test('schema v1 creates exactly six keyed stores and usable indexes', async () => {
+  const db = await database();
+  expect(DB_NAME).toBe('ratchet');
+  expect(DB_VERSION).toBe(1);
+  expect([...db.objectStoreNames]).toEqual(['examples', 'jobs', 'meta', 'outbox', 'tickets', 'trust']);
+  const tx = db.transaction([...db.objectStoreNames]);
+  const examples = tx.objectStore('examples');
+  expect(examples.keyPath).toBe('id');
+  expect([...examples.indexNames]).toEqual(['task_category', 'ticketId']);
+  expect(examples.index('ticketId').unique).toBe(true);
+  expect(examples.index('ticketId').keyPath).toBe('ticketId');
+  expect(examples.index('task_category').keyPath).toEqual(['task', 'output.category']);
+  expect(tx.objectStore('meta').keyPath).toBe('key');
+  expect(tx.objectStore('trust').keyPath).toEqual(['fieldGroup', 'versionKey']);
+  expect(tx.objectStore('outbox').keyPath).toEqual(['teamId', 'hourKey']);
+  expect(tx.objectStore('tickets').keyPath).toBe('id');
+  expect(tx.objectStore('tickets').index('createdAt').keyPath).toBe('createdAt');
+  expect(tx.objectStore('tickets').index('state').keyPath).toBe('state');
+  expect(tx.objectStore('jobs').keyPath).toBe('id');
+  expect(tx.objectStore('jobs').index('ticketId').keyPath).toBe('ticketId');
+  expect(tx.objectStore('jobs').index('state_notBefore').keyPath).toEqual(['state', 'notBefore']);
+  await tx.done;
+  await db.put('examples', entry('T1'));
+  expect(await db.getAllFromIndex('examples', 'task_category', ['triage', 'refund_request'])).toHaveLength(1);
+});
+
+test('upserts replace labels preserving bankEntryFor identity and caller isolation', async () => {
+  const store = createIdbExampleStore(await database());
+  const first = { ...entry('T1'), id: 'stable' };
+  expect(await store.upsert(first)).toBeUndefined();
+  const previous = await store.byTicketId('T1');
+  const revised = entry('T1', previous);
+  revised.output.category = 'damaged_item';
+  expect(await store.upsert(revised)).toEqual(first);
+  revised.output.category = 'login_issue';
+  expect(await store.size()).toBe(1);
+  expect(await store.byTicketId('T1')).toEqual({ ...first, output: { ...first.output, category: 'damaged_item' } });
+  expect(await store.byTicketId('missing')).toBeUndefined();
+  const read = (await store.all())[0];
+  if (read) read.output.category = 'login_issue';
+  expect((await store.byTicketId('T1'))?.output.category).toBe('damaged_item');
+});
+
+async function sequence(examples: ExampleStore, trust: TrustStore) {
+  for (const id of ['T1', 'T2', 'T3']) await examples.upsert(entry(id, undefined, id === 'T3'));
+  await examples.recordUse(['T1', 'T1', 'missing'], true, 'C1');
+  await examples.recordUse(['T1', 'T1'], true, 'C1');
+  await examples.recordUse(['T1'], false, 'C1');
+  await examples.recordUse(['T2'], true, 'C1');
+  await examples.recordUse(['T1'], false, 'C2');
+  await examples.recordUse(['T1'], false, 'C3');
+  await examples.recordUse(['T1'], false, 'C4');
+  await examples.recordUse([], true, 'C4');
+  await examples.upsert(entry('T1', await examples.byTicketId('T1')));
+  const a = { ticketId: 'C1', category: 'refund_request' as const, agree: false, at: 1 };
+  await trust.apply('triage', 'v1', a);
+  await trust.apply('triage', 'v1', { ...a, ticketId: 'C2' });
+  await trust.apply('triage', 'v1', { ...a, agree: true, at: 2 });
+  return { entries: await examples.all(), snapshot: await trust.snapshot('triage', 'v1') };
+}
+
+test('memory and IDB sequences agree including duplicate, revised and removed contributions', async () => {
+  const db = await database();
+  const actual = await sequence(createIdbExampleStore(db), createIdbTrustStore(db, { window: 200 }));
+  const expected = await sequence(createMemoryExampleStore(), createMemoryTrustStore({ window: 200 }));
+  expect(actual).toEqual(expected);
+  expect(actual.entries[0]).toMatchObject({ uses: 2, agreeCount: 0, disagreeCount: 2, excluded: true });
+  expect(actual.entries[1]).toMatchObject({ uses: 1, agreeCount: 1, disagreeCount: 0 });
+  expect(actual.entries[2]?.excluded).toBe(true);
+  expect(actual.snapshot).toMatchObject({ n: 2, agree: 1 });
+});
+
+test.each([[2, true], [4, false]] as const)('exclusion after %i agreements and three disagreements is %s', async (agreements, excluded) => {
+  const store = createIdbExampleStore(await database());
+  await store.upsert(entry('T1'));
+  for (let i = 0; i < agreements + 3; i++) await store.recordUse(['T1'], i < agreements, `C${i}`);
+  expect(await store.byTicketId('T1')).toMatchObject({ uses: agreements + 3, agreeCount: agreements, disagreeCount: 3, excluded });
+});
+
+test('cross-connection same-consumer updates serialize and persist after reopen', async () => {
+  const first = await database();
+  const second = await database(first.name);
+  const a = createIdbExampleStore(first);
+  const b = createIdbExampleStore(second);
+  await a.upsert(entry('T1'));
+  await a.upsert(entry('T2'));
+  await Promise.all([a.recordUse(['T1', 'T1'], true, 'C1'), b.recordUse(['T1'], true, 'C1')]);
+  expect(await b.byTicketId('T1')).toMatchObject({ uses: 1, agreeCount: 1, disagreeCount: 0 });
+  await Promise.all([a.recordUse(['T1'], false, 'C1'), b.recordUse(['T2'], true, 'C1')]);
+  expect(await a.byTicketId('T1')).toMatchObject({ uses: 0, agreeCount: 0, disagreeCount: 0 });
+  expect(await a.byTicketId('T2')).toMatchObject({ uses: 1, agreeCount: 1, disagreeCount: 0 });
+  first.close(); second.close();
+  const reopened = createIdbExampleStore(await database(first.name));
+  await reopened.recordUse(['T2'], false, 'C1');
+  expect(await reopened.byTicketId('T2')).toMatchObject({ uses: 1, agreeCount: 0, disagreeCount: 1 });
+  await reopened.recordUse([], true, 'C1');
+  expect(await reopened.byTicketId('T2')).toMatchObject({ uses: 0, agreeCount: 0, disagreeCount: 0 });
+});
+
+test('cross-connection trust applies keep both outcomes and revisions after reopen', async () => {
+  const first = await database();
+  const second = await database(first.name);
+  const a = createIdbTrustStore(first, { window: 200 });
+  const b = createIdbTrustStore(second, { window: 200 });
+  expect((await a.snapshot('triage', 'unknown')).bound).toBeCloseTo(0.1);
+  expect((await a.snapshot('triage', 'unknown')).n).toBe(0);
+  const outcome = { ticketId: 'T1', category: 'refund_request' as const, agree: true, at: 1 };
+  await Promise.all([a.apply('triage', 'v1', outcome), b.apply('triage', 'v1', { ...outcome, ticketId: 'T2' })]);
+  expect(await b.snapshot('triage', 'v1')).toMatchObject({ n: 2, agree: 2 });
+  first.close(); second.close();
+  const c = createIdbTrustStore(await database(first.name), { window: 200 });
+  expect(await c.apply('triage', 'v1', { ...outcome, agree: false })).toMatchObject({ n: 2, agree: 1 });
+  expect(await c.snapshot('urgency', 'v1')).toMatchObject({ n: 0 });
+});
+
+test('upgrade blocking handlers are passed through', async () => {
+  const name = `test-${crypto.randomUUID()}`;
+  names.add(name);
+  const blocking = vi.fn();
+  const blocked = vi.fn();
+  const db = await openRatchetDb(name, { blocking });
+  connections.push(db);
+  const next = openDB(name, 2, { blocked });
+  await vi.waitFor(() => expect(blocked).toHaveBeenCalledOnce());
+  expect(blocking).toHaveBeenCalledOnce();
+  db.close();
+  (await next).close();
+});
