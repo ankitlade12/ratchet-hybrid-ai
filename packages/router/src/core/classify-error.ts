@@ -84,7 +84,9 @@ export const ERROR_ROWS: readonly Row[] = [
   {
     row: 5,
     tier: 'device',
-    match: (e) => ['QuotaExceededError', 'NotSupportedError'].includes(e.name),
+    match: (e) =>
+      ['QuotaExceededError', 'NotSupportedError'].includes(e.name) ||
+      (e.name === 'Bug' && ['inference-source', 'nano-lock-missing'].includes(e.code ?? '')),
     result: { outcome: 'bug', retry: false },
   },
   {

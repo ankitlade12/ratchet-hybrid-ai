@@ -1,26 +1,261 @@
-import type { Availability, ModelAdapter } from '@ratchet/router';
-import type { AI, GenerativeModel, HybridParams } from 'firebase/ai';
+import {
+  type Availability,
+  type CapturedError,
+  CLOUD_MAX_OUTPUT_TOKENS,
+  CLOUD_SCHEMA_BRANCH,
+  type ModelAdapter,
+  ModelCallError,
+  type ModelRequest,
+  type ModelResult,
+  type ObjectSchema,
+  SYSTEM_PROMPT_TRIAGE,
+  SYSTEM_PROMPT_URGENCY,
+  TRIAGE_KEYS,
+  TRIAGE_SCHEMA,
+  URGENCY_SCHEMA,
+} from '@ratchet/router';
+import {
+  type AI,
+  type EnhancedGenerateContentResponse,
+  type GenerativeModel,
+  getGenerativeModel,
+  type HybridParams,
+  InferenceMode,
+  Schema,
+  type LanguageModelCreateOptions as SdkCreateOptions,
+  ThinkingLevel,
+} from 'firebase/ai';
 
 export const NANO_LOCK = 'ratchet:nano';
 export type LanguageModelLike = {
-  availability(options?: LanguageModelCreateOptions): Promise<Availability>;
+  availability(options: LanguageModelCreateCoreOptions): Promise<Availability>;
 };
 export type LiveModelDeps = {
   ai: AI;
   modelFactory?: (ai: AI, params: HybridParams) => Pick<GenerativeModel, 'generateContentStream'>;
   languageModel?: () => LanguageModelLike | undefined;
   locks?: {
-    request<T>(name: string, options: { mode: 'exclusive' }, callback: () => Promise<T>): Promise<T>;
+    request<T>(
+      name: string,
+      options: { mode: 'exclusive' },
+      callback: () => Promise<T>,
+    ): Promise<T>;
   };
   now?: () => number;
 };
 
-export function createLiveModelAdapter(_deps: LiveModelDeps): ModelAdapter {
+const CREATE_OPTIONS = {
+  expectedInputs: [{ type: 'text', languages: ['en'] }],
+  expectedOutputs: [{ type: 'text', languages: ['en'] }],
+  initialPrompts: [{ role: 'system', content: [{ type: 'text', value: SYSTEM_PROMPT_TRIAGE }] }],
+} satisfies SdkCreateOptions;
+type StreamModel = Pick<GenerativeModel, 'generateContentStream'>;
+type CallIO = Parameters<ModelAdapter['generate']>[1];
+
+export function createLiveModelAdapter(deps: LiveModelDeps): ModelAdapter {
+  const factory = deps.modelFactory ?? getGenerativeModel;
+  const languageModel =
+    deps.languageModel ??
+    (() => (typeof LanguageModel === 'undefined' ? undefined : LanguageModel));
+  const now = deps.now ?? (() => performance.now());
+  let deviceModel: StreamModel | undefined;
+  const cloudModels = new Map<string, StreamModel>();
+
+  async function availability(): Promise<Availability> {
+    try {
+      const provider = languageModel();
+      return provider ? await provider.availability(CREATE_OPTIONS) : 'unavailable';
+    } catch (error) {
+      throw capturedError(error, 'device');
+    }
+  }
+
+  async function device(request: ModelRequest, io: CallIO) {
+    // The SDK falls back to cloud if constructed without LanguageModel, even in ONLY_ON_DEVICE.
+    // Construct lazily, only after the guard; never start a download as a side effect of routing.
+    if (!languageModel()) throw nanoMissing();
+    const run = async () => {
+      // Re-probe inside the lock: another tab may have held it for an arbitrarily long time.
+      if ((await availability()) !== 'available' || !languageModel()) throw nanoMissing();
+      deviceModel ??= factory(deps.ai, {
+        mode: InferenceMode.ONLY_ON_DEVICE,
+        onDeviceParams: {
+          createOptions: CREATE_OPTIONS,
+          promptOptions: { responseConstraint: TRIAGE_SCHEMA },
+        },
+      });
+      return consume(deviceModel, request, io, now);
+    };
+    if (deps.locks) return deps.locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
+    const locks = globalThis.navigator?.locks;
+    if (locks) return locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
+    throw new ModelCallError({
+      tier: 'device',
+      name: 'Bug',
+      code: 'nano-lock-missing',
+      message: 'Nano requires Web Locks',
+    });
+  }
+
+  async function cloud(request: ModelRequest, io: CallIO) {
+    if (!io.permit || io.permit.ticketId !== request.ticketId) {
+      throw new ModelCallError({
+        tier: 'cloud',
+        name: 'CloudPermitMissing',
+        message: 'Cloud call requires a permit for this ticket',
+      });
+    }
+    const key = JSON.stringify([request.task, request.modelId]);
+    let model = cloudModels.get(key);
+    if (!model) {
+      model = factory(deps.ai, cloudParams(request));
+      cloudModels.set(key, model);
+    }
+    return consume(model, request, io, now);
+  }
+
   return {
     kind: 'live',
-    async availability() { return 'available'; },
-    async generate() {
-      return { text: '', source: 'on_device', latencyMs: 0, firstTextMs: null, finishReason: null, usage: null };
+    availability,
+    async generate(request, io) {
+      try {
+        return await (request.tier === 'device' ? device(request, io) : cloud(request, io));
+      } catch (error) {
+        throw capturedError(error, request.tier);
+      }
     },
   };
+}
+
+function nanoMissing(): ModelCallError {
+  return new ModelCallError({
+    tier: 'device',
+    name: 'NanoMissing',
+    code: 'nano_missing',
+    message: 'nano_missing',
+  });
+}
+
+function cloudParams(request: ModelRequest): HybridParams {
+  const schema = request.task === 'triage' ? TRIAGE_SCHEMA : URGENCY_SCHEMA;
+  return {
+    mode: InferenceMode.ONLY_IN_CLOUD,
+    inCloudParams: {
+      model: request.modelId,
+      systemInstruction: request.task === 'triage' ? SYSTEM_PROMPT_TRIAGE : SYSTEM_PROMPT_URGENCY,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        ...(CLOUD_SCHEMA_BRANCH === 'responseJsonSchema'
+          ? { responseJsonSchema: schema }
+          : { responseSchema: sdkSchema(schema) }),
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS,
+      },
+    },
+  };
+}
+
+function sdkSchema(schema: ObjectSchema): Schema {
+  return Schema.object({
+    properties: Object.fromEntries(
+      Object.entries(schema.properties).map(([key, property]) => [
+        key,
+        property.enum ? Schema.enumString({ enum: [...property.enum] }) : Schema.string(),
+      ]),
+    ),
+    propertyOrdering: schema === TRIAGE_SCHEMA ? [...TRIAGE_KEYS] : ['urgency'],
+  });
+}
+
+async function consume(
+  model: StreamModel,
+  request: ModelRequest,
+  io: CallIO,
+  now: () => number,
+): Promise<ModelResult> {
+  const start = now();
+  const result =
+    request.tier === 'cloud'
+      ? await model.generateContentStream(request.prompt, { signal: io.signal })
+      : await model.generateContentStream(request.prompt);
+  // The SDK tees the stream. Its aggregate reader can fail before or after our reader, so observe
+  // the rejection immediately and await its settlement even on a source/stream/callback failure.
+  const settled = result.response.then(
+    () => ({ ok: true as const }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+  let text = '';
+  let firstTextMs: number | null = null;
+  let last: EnhancedGenerateContentResponse | undefined;
+  try {
+    for await (const chunk of result.stream) {
+      if (request.tier === 'device' && chunk.inferenceSource !== 'on_device') {
+        throw new ModelCallError({
+          tier: 'device',
+          name: 'Bug',
+          code: 'inference-source',
+          message: 'Device response did not report on_device inference',
+        });
+      }
+      last = chunk;
+      const delta = chunk.text();
+      if (!delta) continue;
+      const atMs = now() - start;
+      firstTextMs ??= atMs;
+      text += delta;
+      io.onText?.(delta, atMs);
+    }
+  } finally {
+    await settled;
+  }
+  const aggregate = await settled;
+  if (!aggregate.ok) throw aggregate.error;
+  const usage = last?.usageMetadata;
+  return {
+    text,
+    source: request.tier === 'device' ? 'on_device' : 'in_cloud',
+    latencyMs: now() - start,
+    firstTextMs,
+    finishReason: last?.candidates?.[0]?.finishReason ?? null,
+    usage: usage
+      ? {
+          promptTokens: usage.promptTokenCount ?? 0,
+          outputTokens: usage.candidatesTokenCount ?? 0,
+          thoughtTokens: usage.thoughtsTokenCount ?? 0,
+        }
+      : null,
+  };
+}
+
+function capturedError(error: unknown, tier: CapturedError['tier']): ModelCallError {
+  const value = error instanceof ModelCallError ? error.captured : error;
+  const fields = typeof value === 'object' && value !== null ? value : {};
+  const name = 'name' in fields && typeof fields.name === 'string' ? fields.name : 'Error';
+  const message =
+    'message' in fields && typeof fields.message === 'string'
+      ? fields.message
+      : typeof value === 'string'
+        ? value
+        : 'Model call failed';
+  const code = 'code' in fields && typeof fields.code === 'string' ? fields.code : undefined;
+  const custom = 'customErrorData' in fields ? fields.customErrorData : undefined;
+  const status =
+    typeof custom === 'object' && custom !== null && 'status' in custom
+      ? custom.status
+      : 'status' in fields
+        ? fields.status
+        : undefined;
+  return new ModelCallError({
+    tier,
+    name: redact(name),
+    message: redact(message),
+    ...(code === undefined ? {} : { code: redact(code) }),
+    ...(typeof status === 'number' && Number.isFinite(status) ? { status } : {}),
+  });
+}
+
+function redact(value: string): string {
+  return value
+    .replace(/((?:key|api_key|apikey)=)[^&#\s"'<>]+/gi, '$1[REDACTED]')
+    .replace(/AIza[A-Za-z0-9_-]+/g, '[REDACTED]');
 }
