@@ -4,6 +4,7 @@
 import { triageAgrees } from '../core/agreement.ts';
 import { bankEntryFor } from '../core/bank.ts';
 import { classifyError, type ErrorClassification } from '../core/classify-error.ts';
+import { needsCueCheck } from '../core/cue.ts';
 import { type FinalizeInput, finalizeOutcomes } from '../core/finalize.ts';
 import {
   completedEnumFields,
@@ -23,6 +24,7 @@ import {
   type EventSink,
   type ReasonCode,
   type TicketEventBody,
+  type UrgencyState,
 } from '../events.ts';
 import {
   type CapturedError,
@@ -44,6 +46,7 @@ import {
   type Rng,
   type Route,
   type RouterConfig,
+  type SendKind,
   type TicketStore,
   type Tier,
   type TriageInput,
@@ -55,9 +58,11 @@ import { capExample, type DeviceFit, fitDevicePrompt } from '../prompts/fit.ts';
 import { detectInjection } from '../prompts/injection.ts';
 import {
   buildCloudTriagePrompt,
+  buildCuePrompt,
   buildTriagePrompt,
   nonceOf,
   SYSTEM_PROMPT_TRIAGE,
+  SYSTEM_PROMPT_URGENCY,
 } from '../prompts/prompt.ts';
 import {
   CLOUD_MAX_OUTPUT_TOKENS,
@@ -66,7 +71,7 @@ import {
   schemaText,
   TRIAGE_SCHEMA,
 } from '../prompts/schema.ts';
-import type { TriageAnswer } from '../prompts/taxonomy.ts';
+import { type TriageAnswer, URGENCY_KEYS, type Urgency } from '../prompts/taxonomy.ts';
 import { createDeviceLane, TRIAGE_WATCHDOG_MS } from './lane.ts';
 
 export type RouterDeps = {
@@ -112,11 +117,16 @@ type TicketState = {
   deviceCategory: TriageAnswer['category'] | null;
   answerAt: number | null;
   source: TriageResult['source'];
+  input: TriageInput;
+  policy: EffectivePolicy;
+  shown: TriageAnswer | null;
+  urgencyState: UrgencyState;
+  finalized: boolean;
 };
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
-type CloudAnswer = {
-  answer: TriageAnswer | null;
+type CloudAnswer<T = TriageAnswer> = {
+  answer: T | null;
   reason: 'cloud_timeout' | 'cloud_unavailable';
   retry: boolean;
 };
@@ -125,6 +135,7 @@ export const CLOUD_LONG_BACKOFF_MS = 300000;
 
 export function createRouter(deps: RouterDeps): Router {
   const states = new Map<string, TicketState>();
+  const pending = new Map<string, { state: TicketState; job: JobSpec }>();
   const lane = createDeviceLane();
   // Retained for the check scheduler (02-13); 402 remains blocked for this router lifetime.
   const cloudHealth = { blockedUntil: 0, shedShadowUntil: 0, retry: true };
@@ -144,24 +155,18 @@ export function createRouter(deps: RouterDeps): Router {
       cloudHealth.shedShadowUntil = Math.max(cloudHealth.shedShadowUntil, deps.clock.now() + delay);
   }
 
-  function open(ticketId: string, sink: EventSink, cleaned: string): TicketState {
+  function open(input: TriageInput, sink: EventSink, cleaned: string): TicketState {
+    const { ticketId } = input;
     const known = states.get(ticketId);
-    if (known !== undefined) {
-      known.sink = sink;
-      known.cleaned = cleaned;
-      known.gate1 = null;
-      known.gate2 = null;
-      known.gate3 = null;
-      known.deviceAnswer = null;
-      known.deviceCategory = null;
-      known.sampleStatus = 'missing';
-      known.answerAt = null;
-      known.source = 'none';
-      return known;
-    }
+    input = { ...input, localOnly: input.localOnly || (known?.input.localOnly ?? false) };
     const state: TicketState = {
       sink,
       cleaned,
+      input,
+      policy: deps.policy.snapshot(),
+      shown: null,
+      urgencyState: 'as_answered',
+      finalized: false,
       flagged: false,
       exampleIds: [],
       gate1: null,
@@ -172,7 +177,9 @@ export function createRouter(deps: RouterDeps): Router {
       deviceCategory: null,
       answerAt: null,
       source: 'none',
-      emit: createEmitter(ticketId, deps.clock, (event) => state.sink(event)),
+      emit:
+        known?.emit ??
+        createEmitter(ticketId, deps.clock, (event) => states.get(ticketId)?.sink(event)),
     };
     states.set(ticketId, state);
     return state;
@@ -180,9 +187,10 @@ export function createRouter(deps: RouterDeps): Router {
 
   async function triage(input: TriageInput, sink: EventSink): Promise<TriageResult> {
     const cleaned = cleanTicket(input.text);
-    const state = open(input.ticketId, sink, cleaned);
+    const state = open(input, sink, cleaned);
+    input = state.input;
     const { emit } = state;
-    const policy = deps.policy.snapshot();
+    const policy = state.policy;
     emit({
       type: 'received',
       localOnly: input.localOnly,
@@ -218,7 +226,13 @@ export function createRouter(deps: RouterDeps): Router {
     const cloudRequest = await cloudTriageRequest(input.ticketId, cleaned, policy, deps.hash);
     const cloud: { pending: Promise<CloudAnswer> | null } = { pending: null };
     const startCloud = () => {
-      cloud.pending ??= callCloud(input, cloudRequest, policy, emit);
+      cloud.pending ??= callCloud(
+        input,
+        cloudRequest,
+        policy,
+        emit,
+        () => states.get(input.ticketId) === state,
+      );
     };
     const escalate = (reasons: ReasonCode[]) => {
       if (route !== 'local' || overrides.length > 0) return;
@@ -344,20 +358,42 @@ export function createRouter(deps: RouterDeps): Router {
       route = 'deferred';
       emit({ type: 'routed', route, reasons: [cloudResult.reason] });
       if (cloudResult.retry) {
-        await deps.jobs.enqueue({
-          id: `${input.ticketId}:cloud_triage`,
-          ticketId: input.ticketId,
-          kind: 'cloud_triage',
-          notBefore: deps.clock.now(),
-        });
-        emit({ type: 'check.queued', kind: 'cloud_triage' });
+        await enqueue(state, 'cloud_triage');
       }
     }
     const shown: Shown =
       cloudAnswer === null
         ? deviceShown(fallback, cloudResult === null && verified)
         : { source: 'in_cloud', verified: true, answer: cloudAnswer };
-    const answered = emit({ type: 'answer', ...shown, route, urgencyState: 'as_answered' });
+    state.shown = shown.answer;
+    const cue =
+      shown.answer !== null &&
+      (shown.source === 'on_device' || shown.source === 'vote') &&
+      needsCueCheck(cleaned, shown.answer.urgency);
+    const reason = unavailableReason(state);
+    let urgencyState: UrgencyState = !cue
+      ? 'as_answered'
+      : reason === null
+        ? 'high_check_pending'
+        : 'high_unverified';
+    const answered = emit({ type: 'answer', ...shown, route, urgencyState });
+    state.urgencyState = urgencyState;
+    if (cue) {
+      if (reason !== null) emit({ type: 'check.skipped', kind: 'cue', reason });
+      // Preserve cue work under quota pressure; its current display is already fail-safe.
+      if (!input.localOnly && input.online && !(await enqueue(state, 'cue')))
+        urgencyState = 'high_unverified';
+    }
+    if (
+      shown.source === 'on_device' &&
+      route === 'local' &&
+      verified &&
+      !input.localOnly &&
+      deps.config.shadow
+    ) {
+      const sample = deps.rng.next() < policy.shadowRate;
+      if (sample && deps.clock.now() >= cloudHealth.shedShadowUntil) await enqueue(state, 'shadow');
+    }
     state.answerAt = answered.at;
     state.source = shown.source;
     await device;
@@ -365,37 +401,81 @@ export function createRouter(deps: RouterDeps): Router {
       ticketId: input.ticketId,
       route,
       ...shown,
-      urgencyState: 'as_answered',
+      urgencyState,
       answerAt: answered.at,
     };
   }
 
-  async function callCloud(
+  function unavailableReason(state: TicketState): ReasonCode | null {
+    if (state.input.localOnly) return 'local_only';
+    if (!state.input.online) return 'offline';
+    return deps.clock.now() < cloudHealth.blockedUntil ? 'cloud_unavailable' : null;
+  }
+
+  function setUrgency(state: TicketState, urgencyState: UrgencyState): void {
+    state.urgencyState = urgencyState;
+    state.emit({ type: 'urgency.state', state: urgencyState });
+  }
+
+  async function enqueue(state: TicketState, kind: JobSpec['kind']): Promise<boolean> {
+    const id = `${state.input.ticketId}:${kind}`;
+    const previous = pending.get(id);
+    if (previous !== undefined) {
+      // A queue token belongs to one triage revision. Never reinterpret an old token as new text.
+      if (kind === 'cue') setUrgency(state, 'high_unverified');
+      return false;
+    }
+    const job = { id, ticketId: state.input.ticketId, kind, notBefore: deps.clock.now() };
+    pending.set(id, { state, job });
+    await deps.jobs.enqueue(job);
+    state.emit({ type: 'check.queued', kind });
+    return true;
+  }
+
+  function callCloud(
     ticket: TriageInput,
     request: ModelRequest,
     policy: EffectivePolicy,
     emit: Emit,
+    active: () => boolean,
   ): Promise<CloudAnswer> {
-    const unavailable: CloudAnswer = {
+    return requestCloud(ticket, request, policy, emit, 'triage', false, parseCloudTriage, active);
+  }
+
+  async function requestCloud<T>(
+    ticket: TriageInput,
+    request: ModelRequest,
+    policy: EffectivePolicy,
+    emit: Emit,
+    kind: SendKind,
+    forCheck: boolean,
+    parse: (text: string) => T | null,
+    active: () => boolean = () => true,
+  ): Promise<CloudAnswer<T>> {
+    const unavailable: CloudAnswer<T> = {
       answer: null,
       reason: 'cloud_unavailable',
       retry: cloudHealth.retry,
     };
-    const permit = permitCloud(ticket, 'triage');
+    const permit = permitCloud(ticket, kind);
     if (permit === null) return { ...unavailable, retry: false };
+    if (!ticket.online || !active()) return unavailable;
     if (deps.clock.now() < cloudHealth.blockedUntil) {
-      emit({ type: 'cloud.unavailable', kind: 'triage', error: null });
+      emit({ type: 'cloud.unavailable', kind, error: null });
       return unavailable;
     }
     // Write-ahead (Pattern 3): the send log holds the entry before the request goes out, so a
     // timeout or a failed call still reads as sent.
     await deps.tickets.appendSend({
       ticketId: ticket.ticketId,
-      kind: 'triage',
+      kind,
       at: deps.clock.now(),
       promptHash: request.promptHash,
     });
-    emit({ type: 'cloud.send', kind: 'triage', promptHash: request.promptHash });
+    // The permit is checked again after the asynchronous write-ahead boundary. A newer
+    // revision or final decision can cancel a queued call while storage is pending.
+    if (!active() || permitCloud(ticket, kind) === null) return unavailable;
+    emit({ type: 'cloud.send', kind, promptHash: request.promptHash });
     const controller = new AbortController();
     const timer = new AbortController();
     let timedOut = false;
@@ -413,43 +493,44 @@ export function createRouter(deps: RouterDeps): Router {
         permit,
         signal: controller.signal,
         onText: (delta, atMs) => {
-          if (!timedOut) stream(delta, atMs);
+          if (!timedOut && active() && !forCheck) stream(delta, atMs);
         },
       }),
     );
     void call.then((result) => {
       if (timedOut && !result.ok)
-        classifyError(captureError('cloud', result.error), { superseded: true, forCheck: false });
+        classifyError(captureError('cloud', result.error), { superseded: true, forCheck });
     });
     const outcome = await Promise.race([timeout, call]);
     timer.abort();
+    if (!active()) return unavailable;
     if (outcome === null) {
-      emit({ type: 'cloud.timeout', kind: 'triage', deadlineMs: policy.cloudDeadlineMs });
+      emit({ type: 'cloud.timeout', kind, deadlineMs: policy.cloudDeadlineMs });
       return { answer: null, reason: 'cloud_timeout', retry: true };
     }
     if (!outcome.ok) {
       const result = classifyError(captureError('cloud', outcome.error), {
         superseded: false,
-        forCheck: false,
+        forCheck,
       });
       rememberFailure(result);
-      emit(failureEvent('cloud', outcome.error));
+      emit(failureEvent('cloud', outcome.error, kind, forCheck));
       return { ...unavailable, retry: result.retry };
     }
-    const parsed = parseTriage(outcome.value.text);
-    if (!parsed.ok || outcome.value.finishReason === 'MAX_TOKENS') {
+    const parsed = parse(outcome.value.text);
+    if (parsed === null || outcome.value.finishReason === 'MAX_TOKENS') {
       const error = new ModelCallError({
         tier: 'cloud',
         name: 'CloudOutputError',
         code: outcome.value.finishReason === 'MAX_TOKENS' ? 'max-tokens' : 'unparseable',
         message: 'Cloud output is incomplete or invalid',
       });
-      rememberFailure(classifyError(error.captured, { superseded: false, forCheck: false }));
-      emit(failureEvent('cloud', error));
+      rememberFailure(classifyError(error.captured, { superseded: false, forCheck }));
+      emit(failureEvent('cloud', error, kind, forCheck));
       return unavailable;
     }
-    emit({ type: 'cloud.done', kind: 'triage', latencyMs: outcome.value.latencyMs });
-    return { ...unavailable, answer: parsed.answer };
+    emit({ type: 'cloud.done', kind, latencyMs: outcome.value.latencyMs });
+    return { ...unavailable, answer: parsed };
   }
 
   async function finalize(
@@ -471,7 +552,16 @@ export function createRouter(deps: RouterDeps): Router {
       deviceAnswer: state.deviceAnswer,
     });
     if (!outcomes.record) return;
+    state.finalized = true;
     state.emit({ type: 'finalized', reason: decision.reason, label: decision.label });
+    if (
+      decision.reason === 'confirmed' ||
+      (decision.reason === 'corrected' && decision.urgencyChanged)
+    ) {
+      setUrgency(state, 'agent_confirmed');
+    } else if (state.urgencyState === 'high_check_pending') {
+      setUrgency(state, 'high_unverified');
+    }
     for (const group of ['triage', 'urgency'] as const) {
       const agree = outcomes[group];
       if (agree === null || state.deviceCategory === null) continue;
@@ -541,11 +631,160 @@ export function createRouter(deps: RouterDeps): Router {
     const release = await lane.acquire('background');
     release();
   }
-  async function runJob(_job: JobSpec, _sink: EventSink): Promise<void> {}
+  async function runJob(job: JobSpec, sink: EventSink): Promise<void> {
+    const current = states.get(job.ticketId);
+    if (job.kind === 'device_sample') {
+      (current?.emit ?? createEmitter(job.ticketId, deps.clock, sink))({
+        type: 'error.bug',
+        where: 'runJob:device_sample',
+        error: {
+          tier: 'device',
+          name: 'Bug',
+          message: 'device_sample is not scheduled in Phase 2',
+        },
+      });
+      return;
+    }
+    const work = pending.get(job.id);
+    if (
+      work === undefined ||
+      work.job.kind !== job.kind ||
+      work.job.ticketId !== job.ticketId ||
+      work.job.notBefore !== job.notBefore
+    )
+      return;
+    pending.delete(job.id); // One consumer even when the same token is delivered concurrently.
+    const state = work.state;
+    const active = () => states.get(job.ticketId) === state && !state.finalized;
+    if (!active()) return;
+    state.sink = sink;
+    if (job.notBefore > deps.clock.now()) await deps.clock.sleep(job.notBefore - deps.clock.now());
+    if (!active()) return;
+    const { emit, policy, input } = state;
+    const reason = unavailableReason(state);
+    const failed = (why: ReasonCode) => {
+      if (!active()) return;
+      emit({ type: 'check.failed', kind: job.kind, reason: why });
+      if (job.kind === 'cue') setUrgency(state, 'high_unverified');
+    };
+    if (reason !== null) {
+      failed(reason);
+      return;
+    }
+    if (job.kind === 'cue') {
+      const request = await cueCheckRequest(job.ticketId, state.cleaned, policy, deps.hash);
+      const result = await requestCloud(
+        input,
+        request,
+        policy,
+        emit,
+        'cue',
+        true,
+        parseUrgency,
+        active,
+      );
+      if (!active()) return;
+      if (result.answer === null) {
+        failed(result.reason);
+        return;
+      }
+      emit({
+        type: 'check.done',
+        kind: 'cue',
+        result: result.answer === 'high' ? 'changed' : 'same',
+        answer: null,
+        urgency: result.answer,
+      });
+      setUrgency(state, result.answer === 'high' ? 'raised_after_check' : 'kept_after_check');
+      return;
+    }
+    const request = await cloudTriageRequest(job.ticketId, state.cleaned, policy, deps.hash);
+    const result = await requestCloud(
+      input,
+      request,
+      policy,
+      emit,
+      job.kind === 'shadow' ? 'shadow' : 'triage',
+      true,
+      parseCloudTriage,
+      active,
+    );
+    if (!active()) return;
+    if (result.answer === null) {
+      failed(result.reason);
+      return;
+    }
+    if (job.kind === 'shadow') {
+      const same =
+        state.shown !== null &&
+        triageAgrees(state.shown, result.answer) &&
+        state.shown.urgency === result.answer.urgency;
+      emit({
+        type: 'check.done',
+        kind: 'shadow',
+        result: same ? 'same' : 'changed',
+        answer: result.answer,
+        urgency: null,
+      });
+    } else {
+      state.source = 'in_cloud';
+      state.shown = result.answer;
+      state.answerAt = emit({
+        type: 'answer',
+        source: 'in_cloud',
+        verified: true,
+        route: 'cloud',
+        answer: result.answer,
+        urgencyState: 'as_answered',
+      }).at;
+    }
+  }
   return { triage, finalize, laneIdle, runJob };
 }
 
-export const cueCheckRequest = cloudTriageRequest;
+export async function cueCheckRequest(
+  ticketId: string,
+  cleaned: string,
+  policy: EffectivePolicy,
+  hash: Hasher,
+): Promise<ModelRequest> {
+  const request = await cloudTriageRequest(ticketId, cleaned, policy, hash);
+  const prompt = buildCuePrompt({ text: cleaned, nonce: await nonceOf(cleaned, hash) });
+  return {
+    ...request,
+    task: 'urgency_check',
+    schemaVersion: SCHEMA_VERSIONS.urgency,
+    prompt,
+    promptHash: await hash(prompt),
+    options: { ...request.options, system: (await hash(SYSTEM_PROMPT_URGENCY)).slice(0, 16) },
+  };
+}
+
+function parseCloudTriage(text: string): TriageAnswer | null {
+  const result = parseTriage(text);
+  return result.ok ? result.answer : null;
+}
+
+function parseUrgency(text: string): Urgency | null {
+  try {
+    const value: unknown = JSON.parse(
+      text
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, ''),
+    );
+    if (
+      value === null ||
+      typeof value !== 'object' ||
+      Object.keys(value).length !== 1 ||
+      !('urgency' in value)
+    )
+      return null;
+    return URGENCY_KEYS.find((urgency) => urgency === value.urgency) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 // The device request for an already chosen prompt (D-16). Tests, the self-test generator (plan
 // 02-08) and the harness (plan 02-15) build device requests only through this.
@@ -675,9 +914,14 @@ async function attempt<T>(call: () => Promise<T>): Promise<Attempt<T>> {
 }
 
 // D-41 recording misses remain replay bugs independently of SDK failure classification.
-function failureEvent(tier: Tier, error: unknown): TicketEventBody {
+function failureEvent(
+  tier: Tier,
+  error: unknown,
+  kind: SendKind = 'triage',
+  forCheck = false,
+): TicketEventBody {
   const captured = captureError(tier, error);
-  const result = classifyError(captured, { superseded: false, forCheck: false });
+  const result = classifyError(captured, { superseded: false, forCheck });
   if (result.outcome === 'bug' || (error instanceof Error && error.name === RECORDING_MISS)) {
     return { type: 'error.bug', error: captured, where: `${tier}.generate` };
   }
@@ -689,7 +933,7 @@ function failureEvent(tier: Tier, error: unknown): TicketEventBody {
       error: captured,
     };
   }
-  return { type: 'cloud.unavailable', kind: 'triage', error: captured };
+  return { type: 'cloud.unavailable', kind, error: captured };
 }
 
 function captureError(tier: Tier, error: unknown): CapturedError {

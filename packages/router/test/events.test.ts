@@ -669,7 +669,8 @@ describe('the spine: the event stream', () => {
     );
     expect(later.map((event) => [event.type, event.seq])).toEqual([
       ['finalized', 11],
-      ['bank.changed', 12],
+      ['urgency.state', 12],
+      ['bank.changed', 13],
     ]);
   });
 });
@@ -852,6 +853,7 @@ describe('the spine: finalize', () => {
     );
     expect(r.events.slice(before)).toMatchObject([
       { type: 'finalized', reason: 'confirmed', label: CLOUD_ANSWER },
+      { type: 'urgency.state', state: 'agent_confirmed' },
       {
         type: 'bank.changed',
         op: 'upsert',

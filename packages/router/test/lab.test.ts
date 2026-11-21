@@ -933,6 +933,7 @@ const TICKET_TYPES = [
   'device.done',
   'gate',
   'finalized',
+  'urgency.state',
   'bank.changed',
 ];
 
@@ -1008,8 +1009,8 @@ describe('createLabRun', () => {
     }).run();
     // The agent sees its own ticket's triage events and decides at the clock's time of finalizing.
     expect(asked).toEqual([
-      { ticketId: 'T1', types: TICKET_TYPES.slice(0, -2), at: 4700 + AGENT_THINK_MS },
-      { ticketId: 'T2', types: TICKET_TYPES.slice(0, -2), at: 2 * (4700 + AGENT_THINK_MS) },
+      { ticketId: 'T1', types: TICKET_TYPES.slice(0, -3), at: 4700 + AGENT_THINK_MS },
+      { ticketId: 'T2', types: TICKET_TYPES.slice(0, -3), at: 2 * (4700 + AGENT_THINK_MS) },
     ]);
     expect(AGENT_THINK_MS).toBeGreaterThan(5000);
     expect(only(events, 'T1', 'received').at).toBe(0);

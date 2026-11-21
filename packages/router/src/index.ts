@@ -1,6 +1,7 @@
 export * from './core/agreement.ts';
 export * from './core/bank.ts';
 export * from './core/classify-error.ts';
+export * from './core/cue.ts';
 export * from './core/finalize.ts';
 export * from './core/gates.ts';
 export * from './core/privacy.ts';

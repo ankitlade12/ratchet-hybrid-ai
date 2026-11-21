@@ -13,6 +13,7 @@ import type {
   Rng,
   RouterConfig,
   TriageInput,
+  TriageResult,
 } from '../ports.ts';
 import { ticketText } from '../prompts/clean.ts';
 import { sha256Hex } from '../recording.ts';
@@ -68,6 +69,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
   const clock = createVirtualClock();
   const recorded = createRecordedAdapter({ ...options.records, clock });
   const examples = createMemoryExampleStore();
+  const jobs = createSyncJobQueue();
   // Every digest the router asks for is held, so virtual time never moves while one is pending.
   const hash: Hasher = (text) => {
     const digest = sha256Hex(text);
@@ -79,7 +81,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
     retriever: examples.retriever(),
     examples,
     tickets: createMemoryTicketStore(),
-    jobs: createSyncJobQueue(),
+    jobs,
     trust: createMemoryTrustStore({ window: LAB_POLICY.window }),
     policy: { snapshot: () => LAB_POLICY },
     config: options.config,
@@ -96,12 +98,26 @@ export function createLabRun(options: LabRunOptions): LabRun {
     for (const ticket of options.tickets) {
       await clock.runUntil(router.laneIdle());
       const events: TicketEvent[] = [];
+      let shown: TriageResult | null = null;
       const collect: EventSink = (event) => {
         events.push(event);
         all.push(event);
         sink?.(event);
+        if (shown !== null) {
+          if (event.type === 'answer') shown = { ...event, answerAt: event.at };
+          if (event.type === 'urgency.state') shown.urgencyState = event.state;
+          if (
+            event.type === 'check.done' &&
+            event.kind === 'cue' &&
+            event.urgency !== null &&
+            shown.answer !== null
+          ) {
+            shown.answer = { ...shown.answer, urgency: event.urgency };
+          }
+        }
       };
-      const shown = await clock.runUntil(router.triage(triageInput(ticket), collect));
+      shown = await clock.runUntil(router.triage(triageInput(ticket), collect));
+      for (const job of jobs.take()) await clock.runUntil(router.runJob(job, collect));
       await clock.runUntil(clock.sleep(AGENT_THINK_MS));
       const decision = options.agent.decide(ticket, shown, [...events], clock.now());
       if (decision !== null) await clock.runUntil(router.finalize(ticket.id, decision, collect));
