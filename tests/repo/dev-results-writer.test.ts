@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,18 @@ type Recorded = DevApiResponse & {
 };
 
 let root: string;
+it('reads a prompt lock at request time and returns 404 before it exists', async () => {
+  const handle = createDevApiHandler({ root, repoRoot: root });
+  const absent = fakeResponse();
+  await handle(fakeRequest('GET', '/fixture?name=prompts-lock'), absent, () => {});
+  expect(absent.statusCode).toBe(404);
+  mkdirSync(join(root, 'packages/router'), { recursive: true });
+  writeFileSync(join(root, 'packages/router/prompts.lock.json'), '{"version":"test"}');
+  const present = fakeResponse();
+  await handle(fakeRequest('GET', '/fixture?name=prompts-lock'), present, () => {});
+  expect(present.statusCode).toBe(200);
+  expect(JSON.parse(present.body)).toEqual({ version: 'test' });
+});
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'ratchet-writer-'));
 });
