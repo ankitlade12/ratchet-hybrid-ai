@@ -58,9 +58,11 @@ export async function captureRecording(options: {
   const interrupted = new Promise<never>((_resolve, reject) => {
     rejectAbort = reject;
   });
+  void interrupted.catch(() => {});
   options.io?.signal?.addEventListener('abort', abort, { once: true });
   if (options.io?.signal?.aborted) abort();
   try {
+    if (controller.signal.aborted) throw controller.signal.reason;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         const error = new ModelCallError({
@@ -95,8 +97,14 @@ export async function captureRecording(options: {
     record.finishReason = result.finishReason;
     record.usage = result.usage;
   } catch (error) {
-    record.error =
+    const captured =
       error instanceof ModelCallError ? error.captured : captureFailure(error, request.tier);
+    record.error = {
+      ...captured,
+      name: redactError(captured.name),
+      message: redactError(captured.message),
+      ...(captured.code === undefined ? {} : { code: redactError(captured.code) }),
+    };
   } finally {
     active = false;
     clearTimeout(timer);

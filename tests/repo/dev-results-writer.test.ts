@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +36,19 @@ type Recorded = DevApiResponse & {
 };
 
 let root: string;
+it('reads saved progress JSON with the same origin and path constraints', async () => {
+  await call('POST', '/put?run=stream&file=progress', '{"done":41}');
+  expect((await call('GET', '/read?run=stream&file=progress&format=json')).body).toContain('41');
+  expect((await call('GET', '/read?run=stream&file=missing&format=json')).body).toBe('');
+  expect((await call('GET', '/read?run=stream&file=progress&format=txt')).statusCode).toBe(400);
+  expect(
+    (
+      await call('GET', '/read?run=stream&file=progress&format=json', undefined, {
+        'sec-fetch-site': 'cross-site',
+      })
+    ).statusCode,
+  ).toBe(403);
+});
 it('reads a prompt lock at request time and returns 404 before it exists', async () => {
   const handle = createDevApiHandler({ root, repoRoot: root });
   const absent = fakeResponse();

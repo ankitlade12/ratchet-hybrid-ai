@@ -44,6 +44,7 @@ const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const FIXTURES: Readonly<Record<string, string>> = {
   'spike-tickets': 'packages/router/test/fixtures/spike-001/tickets.json',
   'spike-followup': 'packages/router/test/fixtures/spike-001/followup-latest.json',
+  'prompts-lock': 'packages/router/prompts.lock.json',
 };
 const ROUTES: Readonly<Record<string, string>> = {
   '/append': 'POST',
@@ -99,7 +100,9 @@ export function createDevApiHandler({ root, repoRoot }: DevApiOptions): DevApiHa
   }
 
   async function read(params: URLSearchParams): Promise<string> {
-    const file = target(params, '.jsonl');
+    const format = params.get('format') ?? 'jsonl';
+    if (format !== 'json' && format !== 'jsonl') throw new Refusal(400, 'unsupported read format');
+    const file = target(params, format === 'json' ? '.json' : '.jsonl');
     try {
       return await fs.readFile(file, 'utf8');
     } catch (error) {
@@ -153,7 +156,14 @@ export function createDevApiHandler({ root, repoRoot }: DevApiOptions): DevApiHa
       if (url.pathname === '/append') return send(response, 200, await append(params, request));
       if (url.pathname === '/put') return send(response, 200, await put(params, request));
       if (url.pathname === '/read') {
-        return send(response, 200, await read(params), 'application/x-ndjson; charset=utf-8');
+        return send(
+          response,
+          200,
+          await read(params),
+          params.get('format') === 'json'
+            ? 'application/json; charset=utf-8'
+            : 'application/x-ndjson; charset=utf-8',
+        );
       }
       return send(response, 200, await fixture(params));
     } catch (error) {

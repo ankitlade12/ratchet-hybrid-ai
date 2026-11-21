@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ratchet recording harness (dev only)</title>
+    <style>
+      body { margin: 2rem auto; padding: 0 1rem; max-width: 70ch; font: 1rem/1.5 system-ui, sans-serif; color: #202020; background: #fff; }
+      h1 { font-size: 1.25rem; margin: 0 0 1rem; }
+      pre, code { overflow-wrap: anywhere; white-space: pre-wrap; }
+      pre { padding: 1rem 0; border-block: 1px solid #aaa; font-variant-numeric: tabular-nums; }
+      ::selection { color: #fff; background: #245c45; }
+    </style>
+  </head>
+  <body id="record-page">
+    <main>
+      <h1>Recording harness</h1>
+      <p>Development only. Keep this Chrome tab open and the Mac unlocked while recording.</p>
+      <pre id="status" role="status" aria-live="polite">Ready. Add ?autorun=1 to record the seven runs, or ?autorun=1&amp;runs=smoke,smoke-cloud for the pre-night check.</pre>
+      <p>Progress resumes from saved records. A stopped run stays stopped. One recorder can run at a time.</p>
+      <noscript>JavaScript is required to run the recording harness.</noscript>
+    </main>
+    <script type="module" src="/src/dev/record.ts"></script>
+  </body>
+</html>
