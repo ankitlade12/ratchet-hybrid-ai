@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import { createHash } from 'node:crypto';
 import type { TicketEvent } from '../src/events.ts';
 import { createMemoryExampleStore, createMemoryTicketStore, createMemoryTrustStore } from '../src/lab/memory-stores.ts';
 import { createSyncJobQueue } from '../src/lab/sync-queue.ts';
@@ -14,10 +15,10 @@ export function checkRig(options: { draw?: () => number; shadow?: boolean; local
   const jobs = createSyncJobQueue();
   const tickets = createMemoryTicketStore();
   const examples = createMemoryExampleStore();
-  const trust = createMemoryTrustStore();
+  const trust = createMemoryTrustStore({ window: 200 });
   const requests: ModelRequest[] = [];
   const policy: EffectivePolicy = { tau: .9, window: 200, shadowRate: .2, bankMinSize: 20, cloudDeadlineMs: 8000, draftHeavyEditRatio: .3, cloudModelId: 'test-cloud', thinkingLevel: 'LOW', promptVersion: 'v1', killSwitch: false };
-  const hash = async (text: string) => `hash:${text}`;
+  const hash = async (text: string) => createHash('sha256').update(text).digest('hex');
   const adapter: ModelAdapter = { kind: 'recorded', availability: async () => 'available', async generate(request, io) {
     requests.push(request);
     if (request.tier === 'cloud') {

@@ -29,7 +29,7 @@ test.each(['', '{}', '{', JSON.stringify({ ...label, category: 'invalid' })])('i
   expect(r.events.filter(e => e.type === 'check.done' || e.type === 'trust.updated')).toHaveLength(0);
 });
 test.each([
-  [{ ...label, category: 'other' }, 'changed'],
+  [{ ...label, category: 'shipping_delay' }, 'changed'],
   [{ ...label, urgency: 'high' }, 'changed'],
   [{ ...label, product: '  COAT ' }, 'same'],
   [{ ...label, product: 'boots' }, 'changed'],
