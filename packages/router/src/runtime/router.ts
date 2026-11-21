@@ -35,6 +35,7 @@ import {
   type FinalizeDecision,
   type Hasher,
   type JobQueue,
+  type JobSpec,
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
@@ -84,6 +85,7 @@ export type RouterDeps = {
 };
 
 export type Router = {
+  runJob(job: JobSpec, sink: EventSink): Promise<void>;
   laneIdle(): Promise<void>;
   triage(input: TriageInput, sink: EventSink): Promise<TriageResult>;
   finalize(ticketId: string, decision: FinalizeDecision, sink: EventSink): Promise<void>;
@@ -539,8 +541,11 @@ export function createRouter(deps: RouterDeps): Router {
     const release = await lane.acquire('background');
     release();
   }
-  return { triage, finalize, laneIdle };
+  async function runJob(_job: JobSpec, _sink: EventSink): Promise<void> {}
+  return { triage, finalize, laneIdle, runJob };
 }
+
+export const cueCheckRequest = cloudTriageRequest;
 
 // The device request for an already chosen prompt (D-16). Tests, the self-test generator (plan
 // 02-08) and the harness (plan 02-15) build device requests only through this.
