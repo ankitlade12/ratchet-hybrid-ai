@@ -57,6 +57,12 @@ describe('scan', () => {
   it.each([
     ['self.FIREBASE_APPCHECK_DEBUG_TOKEN="x"', 'literal-assignment'],
     ['a.FIREBASE_APPCHECK_DEBUG_TOKEN=!0', 'literal-assignment'],
+    ['self.FIREBASE_APPCHECK_DEBUG_TOKEN??="x"', 'literal-assignment'],
+    ['self.FIREBASE_APPCHECK_DEBUG_TOKEN||="x"', 'literal-assignment'],
+    ['self.FIREBASE_APPCHECK_DEBUG_TOKEN&&=true', 'literal-assignment'],
+    ['globalThis["FIREBASE_APPCHECK_DEBUG_TOKEN"]??="x"', 'literal-assignment'],
+    ['globalThis["FIREBASE_APPCHECK_DEBUG_TOKEN"]||="x"', 'literal-assignment'],
+    ['globalThis["FIREBASE_APPCHECK_DEBUG_TOKEN"]&&=!0', 'literal-assignment'],
     [`globalThis["FIREBASE_APPCHECK_DEBUG_TOKEN"]='x'`, 'literal-assignment'],
     [`w['FIREBASE_APPCHECK_DEBUG_TOKEN'] = true`, 'literal-assignment'],
     ['{FIREBASE_APPCHECK_DEBUG_TOKEN:"x"}', 'literal-key'],
@@ -71,6 +77,9 @@ describe('scan', () => {
     'e.FIREBASE_APPCHECK_DEBUG_TOKEN!==true',
     'e.FIREBASE_APPCHECK_DEBUG_TOKEN==="x"',
     'self.FIREBASE_APPCHECK_DEBUG_TOKEN=localStorage.getItem("k")',
+    'self.FIREBASE_APPCHECK_DEBUG_TOKEN??=localStorage.getItem("k")',
+    'self.FIREBASE_APPCHECK_DEBUG_TOKEN??"x"',
+    'self.FIREBASE_APPCHECK_DEBUG_TOKEN||"x"',
   ])('finds nothing in %s', (code) => {
     const dir = dirWith({ 'app.js': code });
     expect(scan([dir], [])).toEqual({ findings: [], files: 1 });

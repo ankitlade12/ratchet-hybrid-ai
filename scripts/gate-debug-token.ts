@@ -13,14 +13,16 @@ export type Finding = { file: string; rule: TextRule['name'] | 'known-token' | '
 export type ScanResult = { findings: Finding[]; files: number };
 
 // The App Check SDK only reads the global (typeof ... !== 'string', === 'string'), so these fire on
-// writes alone: `=` but not `!=`, `==` or `===`, then a quote, a backtick, `!0` (minified true) or
+// writes alone: `=`, `??=`, `||=` or `&&=`, but not equality or read operators, then a quote,
+// a backtick, `!0` (minified true) or
 // `true`. Phase 3's judge token is assigned from storage, which they let through. The closing quote
 // and the closing bracket are separate optional characters, so `g["FIREBASE_APPCHECK_DEBUG_TOKEN"]=`
 // is caught too.
 export const GATE_RULES: readonly TextRule[] = [
   {
     name: 'literal-assignment',
-    pattern: /FIREBASE_APPCHECK_DEBUG_TOKEN["'`]?\]?\s*=(?!=)\s*(?:["'`]|!0\b|true\b)/,
+    pattern:
+      /FIREBASE_APPCHECK_DEBUG_TOKEN["'`]?\]?\s*(?:\?\?|\|\||&&)?=(?!=)\s*(?:["'`]|!0\b|true\b)/,
   },
   {
     name: 'literal-key',
