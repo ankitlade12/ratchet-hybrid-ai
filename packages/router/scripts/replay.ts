@@ -479,7 +479,7 @@ export async function openRecordings(root: string): Promise<Recordings> {
   const dataset = new Map(
     documents.flatMap((document) => document.tickets).map((ticket) => [ticket.id, ticket]),
   );
-  const stamps = { start: readStampsFile(root, 'start'), end: readStampsFile(root, 'end') };
+  const stamps = new Map<'start' | 'end', StampsFile | null>();
   const progress = new Map<string, RunProgress | null>();
   const records = new Map<string, Map<string, RecordingRecord>>();
   return {
@@ -487,7 +487,11 @@ export async function openRecordings(root: string): Promise<Recordings> {
     dataset,
     // The stamps' datasetHash: sha256 of the canonical JSON of both release documents.
     datasetHash: await sha256Hex(canonicalJson(documents)),
-    stamps: (phase) => stamps[phase],
+    // Read on first use, so a malformed end stamp never stops a replay that needs only the start.
+    stamps(phase) {
+      if (!stamps.has(phase)) stamps.set(phase, readStampsFile(root, phase));
+      return stamps.get(phase) ?? null;
+    },
     progress(run) {
       if (!progress.has(run)) {
         const path = join(root, run, 'progress.json');
@@ -839,8 +843,14 @@ export function summaryLines(plan: PairPlan, result: PairResult, report: Report)
 // What makes a replay fail: the ways it drifted from its recordings.
 export function driftOf(result: PairResult, report: Report, run: string): string[] {
   const drift: string[] = [];
-  const misses = result.misses.length;
-  if (misses > 0) drift.push(`${misses} miss${misses === 1 ? '' : 'es'}`);
+  const { misses } = result;
+  if (misses.length > 0) {
+    const named = misses
+      .slice(0, 3)
+      .map((miss) => `${miss.tier} ${miss.key}, ticket ${miss.ticketId}`);
+    if (misses.length > 3) named.push(`${misses.length - 3} more`);
+    drift.push(`${misses.length} miss${misses.length === 1 ? '' : 'es'} (${named.join('; ')})`);
+  }
   if (report.bugs > 0) drift.push(`${report.bugs} error.bug`);
   if (result.keyOrder.checked && result.keyOrder.differsAt !== null)
     drift.push(

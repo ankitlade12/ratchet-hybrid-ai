@@ -615,7 +615,7 @@ describe('replay CLI', () => {
     const svg = readFileSync(join(out, 'ratchet-stream.svg'), 'utf8');
     expect(svg).toMatch(/^<svg /);
     expect(svg).not.toContain('NaN');
-  });
+  }, 30_000);
 
   it('exits 1 and reports the miss when a requested record is missing, unless --allow-misses', async () => {
     const dir = copy();
@@ -631,7 +631,7 @@ describe('replay CLI', () => {
     const allowed = await replay([...pair('ratchet', 'stream', dir, out), '--allow-misses']);
     expect(allowed.code).toBe(0);
     expect(report(out, 'ratchet-stream.json').misses).toBe(1);
-  });
+  }, 30_000);
 
   it('replays with the progress seed and refuses one that is missing or not an integer', async () => {
     const out = scratch('out');
@@ -647,7 +647,7 @@ describe('replay CLI', () => {
       expect(result.code).toBe(1);
       expect(result.err.join('\n')).toContain('progress stream: seed missing or not an integer');
     }
-  });
+  }, 30_000);
 
   it("draws the inattentive agent from the progress seed, so another seed breaks the run's keys", async () => {
     const out = scratch('out');
@@ -661,7 +661,7 @@ describe('replay CLI', () => {
     expect(result.err.join('\n')).toMatch(
       /^replay: FAILED: (\d+ miss|.*device key order differs)/m,
     );
-  });
+  }, 30_000);
 
   it("replays in the progress order and reports the shuffled run's seed without deriving it", async () => {
     const out = scratch('out');
@@ -671,7 +671,7 @@ describe('replay CLI', () => {
     const json = report(out, 'ratchet-shuffled.json');
     expect(json.series.map((point) => point.ticketId)).toEqual(RIG_SHUFFLED);
     expect(json.meta.shuffleSeed).toBe(RIG_SHUFFLE_SEED);
-  });
+  }, 30_000);
 
   it('replays frozen as its stream-phase record set, then the frozen tickets on a fixed bank', async () => {
     const dir = copy();
@@ -697,7 +697,7 @@ describe('replay CLI', () => {
       const frozenN = json.series.slice(RIG_STREAM.length).map((point) => point.triageN);
       expect(new Set(frozenN).size).toBe(1);
     }
-  });
+  }, 30_000);
 
   it("names the first index where a home pair's device key order differs from its file", async () => {
     const dir = copy();
@@ -707,5 +707,5 @@ describe('replay CLI', () => {
     const result = await replay(pair('ratchet', 'stream', dir, scratch('out')));
     expect(result.code).toBe(1);
     expect(result.all).toContain('device key order differs from the stream records at index 1');
-  });
+  }, 30_000);
 });

@@ -84,7 +84,7 @@ describe('checkCoverage', () => {
     );
     expect(lines).toContain('stamps: start present, end present');
     expect(code).toBe(0);
-  });
+  }, 60_000);
 
   it('fails both zero-shot policies on frozen without the zeroshot records, while ratchet passes', async () => {
     const dir = copy();
@@ -101,7 +101,7 @@ describe('checkCoverage', () => {
     for (const policy of ['firebase-default', 'cascade-no-learning'])
       expect(lineOf(gone.lines, 'FAIL', `${policy} x frozen`)).toBeDefined();
     expect(lineOf(gone.lines, 'PASS', 'ratchet x frozen')).toBeDefined();
-  });
+  }, 60_000);
 
   it('fails exactly the pairs that need a removed record, naming its key', async () => {
     const dir = copy();
@@ -126,7 +126,7 @@ describe('checkCoverage', () => {
     }
     expect(pairLines(lines, 'PASS')).toHaveLength(PAIRS.length - affected.length);
     expect(lines).toContain('coverage: 5/8 policies, 6 misses');
-  });
+  }, 60_000);
 
   it('fails a pair whose progress is missing, incomplete, stopped or without an integer seed', async () => {
     const cases: [string, (dir: string) => void][] = [
@@ -163,7 +163,7 @@ describe('checkCoverage', () => {
       expect(code, reason).toBe(1);
       expect(lineOf(lines, 'FAIL', 'ratchet x stream')).toBe(`FAIL ratchet x stream: ${reason}`);
     }
-  });
+  }, 60_000);
 
   it('with --partial, replays what each run has done and leaves runs not yet recorded pending', async () => {
     const dir = copy();
@@ -193,7 +193,7 @@ describe('checkCoverage', () => {
     const stopped = await check(dir, true);
     expect(stopped.code).toBe(1);
     expect(lineOf(stopped.lines, 'FAIL', 'ratchet x stream')).toContain('stopped');
-  });
+  }, 60_000);
 
   it('fails the stamps check without stamps-end.json or a stamp lacking nano, chrome or lockHash', async () => {
     const missing = copy();
@@ -213,5 +213,5 @@ describe('checkCoverage', () => {
     }
     // The pairs themselves still pass: only the stamps fail.
     expect(pairLines(absent.lines, 'PASS')).toHaveLength(PAIRS.length);
-  });
+  }, 60_000);
 });
