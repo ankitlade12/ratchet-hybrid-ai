@@ -76,7 +76,9 @@ describe('the committed freeze (D-28)', () => {
     expect(Object.keys(lock.groups)).toEqual(['triage', 'urgency', 'draft']);
     for (const group of ['triage', 'urgency'] as const) {
       expect(lock.groups[group].hash).toMatch(HEX);
-      expect(lock.groups[group].hash).toBe(await sha256Hex(canonicalJson(lock.groups[group].parts)));
+      expect(lock.groups[group].hash).toBe(
+        await sha256Hex(canonicalJson(lock.groups[group].parts)),
+      );
     }
     expect(lock.groups.draft).toEqual({ version: 'unfrozen', parts: {}, hash: 'unfrozen' });
     const { lockHash, ...body } = lock;
@@ -190,7 +192,9 @@ describe('buildLock', () => {
     const write = (bumps?: Bumps) => buildLock(lock, changed, { frozenAt: LATER, bumps });
     await expect(write()).rejects.toThrow(/changed: triage\.systemPrompt/);
     await expect(write({ triage: 'triage-1' })).rejects.toThrow(/is the committed triage version/);
-    await expect(write({ triage: 'triage-3' })).rejects.toThrow(/SCHEMA_VERSIONS\.triage is triage-2/);
+    await expect(write({ triage: 'triage-3' })).rejects.toThrow(
+      /SCHEMA_VERSIONS\.triage is triage-2/,
+    );
     await expect(write({ triage: 'triage-2', urgency: 'urgency-2' })).rejects.toThrow(
       /urgency did not change/,
     );
@@ -211,7 +215,9 @@ describe('buildLock', () => {
     });
     const write = (bumps?: Bumps) => buildLock(lock, changed, { frozenAt: LATER, bumps });
     await expect(write()).rejects.toThrow(/changed: constants\.RING_CAP/);
-    await expect(write({ constants: lock.version })).rejects.toThrow(/is the committed lock version/);
+    await expect(write({ constants: lock.version })).rejects.toThrow(
+      /is the committed lock version/,
+    );
     const bumped = await write({ constants: 'p2-2026-11-17' });
     expect(bumped.version).toBe('p2-2026-11-17');
     expect(bumped.groups).toEqual(lock.groups);

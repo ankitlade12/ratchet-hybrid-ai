@@ -1,0 +1,53 @@
+{
+  "version": "p2-2026-11-16",
+  "frozenAt": "2026-11-21T21:29:48.948Z",
+  "groups": {
+    "triage": {
+      "version": "triage-1",
+      "parts": {
+        "systemPrompt": "a9c8fd9099b308885eb4bd7795bd3f030c02eccdca40db2faa27393ec800a844",
+        "deviceSchema": "7a45698bc2d90b69e5bc19b0c056ed00d8d07611c8683a5a2ab4ef24362d2070",
+        "exampleFormat": "56ff2717f6c64135c62a9499015f39e57f33301eb6204769b814bbc518b983e9",
+        "zeroShot": "f607f44bce53b970c72b3ce112e70ad9bc69484bcd10dd52b4caccebd70d133f",
+        "cloudPrompt": "f607f44bce53b970c72b3ce112e70ad9bc69484bcd10dd52b4caccebd70d133f",
+        "delimiter": "6f0e52e127ae185a53bec544b61c9f9b3657c986e910860d871c6d42656c2841",
+        "cleaner": "7d6279c954437cb8e51289f149ff8544c11da2f5b317a324606b41a76ac3bcb7",
+        "bm25": "ccd3cb4333bf291e16c0b10799c6628c9e9243a63cde836a450fca28e59af4f6",
+        "fit": "21caf36d307dbf09e2f4ee2c5f4106326c4cf6135a68577d0790d15e89021bb3",
+        "injection": "b6082c93908324aeaa106f272cdae8d6d678ca75192b1f570deae4cbd3f3582f",
+        "schemaVersion": "c1cf294c0c86aefe4a8685daba04577581b4821748cec32ab1454aa245b4b102",
+        "cloudOptions": "79499e8b07e2557127454f37133e1e9af8f0df47c2b55613ef8004597fe5e953"
+      },
+      "hash": "b79541de146f64f1dd4ba5950c8749399c8d11de4d1b1b35f65b7735709c98a9"
+    },
+    "urgency": {
+      "version": "urgency-1",
+      "parts": {
+        "systemPrompt": "11d44729034cb070bf0027a1a235df34072f0ab5bdb3c88ece96cbd8d050af7b",
+        "schema": "4606bfb5e4370cc503b5e74515c5df2423a9254d1e8f80c129f6af123caabc8a",
+        "cuePrompt": "79445461248c08dc1c21406029416a47a82176811b670631fc48dad64f02367d",
+        "cueLexicon": "28500c15624a1d8e969a1b86574243f41346fadb6a9d717d27cc649386944413",
+        "cleaner": "7d6279c954437cb8e51289f149ff8544c11da2f5b317a324606b41a76ac3bcb7",
+        "schemaVersion": "0bf20fcf4bca66604119d124ccd4408529b0b79731a5cbde425ebd9177270beb"
+      },
+      "hash": "acced3bb05c6049c3e9d69ed3d5edb6c7a6747c0c9ececab36b00ab4d16f723c"
+    },
+    "draft": {
+      "version": "unfrozen",
+      "parts": {},
+      "hash": "unfrozen"
+    }
+  },
+  "constants": {
+    "MIN_DWELL_MS": 5000,
+    "TRIAGE_WATCHDOG_MS": 20000,
+    "AUTO_EXCLUDE_MIN": 3,
+    "AUTO_EXCLUDE_RATIO": 0.5,
+    "RING_CAP": 500,
+    "RECOVERY_STREAK": 10,
+    "DEDUP_THRESHOLD": 0.2,
+    "trust_window": 200,
+    "trust_tau": 0.9
+  },
+  "lockHash": "a9199719ff894a41d4911ee447e5dd5a926491433bd457d3c98c55281fcbeec3"
+}
