@@ -44,15 +44,17 @@ generation spec; urgency relabeled blind by Claude, an AI model
   - **low:** no time pressure: a question, a request that can wait several days, or a minor inconvenience.
   - **medium:** the customer is inconvenienced or frustrated and wants it handled within a day or two, but nothing is lost yet and there is no hard deadline. Strong emotion alone is medium.
   - **high:** only with concrete stakes: money already taken incorrectly, a safety problem, a hard deadline within 48 hours, an item needed for a specific event, or repeated contacts without a fix.
-- **Label noise.** The relabel differs from the spec on 38 of 330 tickets (11.5%): 34 of 300 in the stream (11.3%) and 4 of 30 in the frozen set (13.3%). `relabel-log.json` lists each one.
-  - Every change raises urgency: 31 from medium to high and 7 from low to high. None lowers it.
-  - 25 changes are charges the customer reports as duplicated, unauthorized or at the wrong amount. The rubric counts that as money already taken incorrectly, even when the customer says there is no rush. All 7 low-to-high changes are of this kind.
+- **Label noise.** The relabel differs from the spec on 40 of 330 tickets (12.1%): 36 of 300 in the stream (12.0%) and 4 of 30 in the frozen set (13.3%). `relabel-log.json` lists each one.
+  - Every change raises urgency: 32 from medium to high and 8 from low to high. None lowers it.
+  - 26 changes are charges the customer reports as duplicated, unauthorized or at the wrong amount. The rubric counts that as money already taken incorrectly, even when the customer says there is no rush. All 8 low-to-high changes are of this kind.
   - 5 are hard deadlines within 48 hours: a renewal, a departure, or an order about to ship.
-  - 8 are items needed for a trip or an event.
-- **The two batches read two edge cases differently.** The labels are released as given; neither batch was relabeled to match the other.
-  - **Undated plans.** Batch 1 rated a trip or event high when it named a day or a time within about two days ("this Saturday", "in two days"). It treated R075 ("hiking outings this weekend") as a routine plan, at medium. Batch 2 counted a trip or visit "this weekend" or "later this week" as imminent, and rated R232, R257, R259, R278, R298 and F10 high on that reading.
-  - **Possible holds.** On a charge that may be a temporary authorization hold, batch 1 kept R024 low and batch 2 rated R296 high.
-  - A scan of both batches for these two cases found these 9 tickets. Batch 2 labeled every ticket after R197, so 6 of them (R232, R257, R259, R278, R296, R298) fall after the ticket-200 shift.
+  - 9 are items needed for a trip or an event.
+- **Third blind pass.** The two batches read two edge cases differently. Claude, an AI model, relabeled exactly the 9 cross-batch tickets in a third fresh blind context under two clarifications. The original clarification wording was not retained in the available artifacts; these are paraphrases, not verbatim quotations:
+  - An item needed for an identified imminent trip or event can qualify as high even when its date is relative.
+  - A pending charge or possible authorization hold that the customer reports as wrong counts as a money-at-stake case.
+  - The pass covered R075, R232, R257, R259, R278, R298 and F10 for the event case, and R024 and R296 for the charge case. It returned 9 high labels, with 3 close calls.
+  - Relative to the two-batch release, 2 urgencies changed (R024 and R075); 7 stayed the same. The net change is one fewer low, one fewer medium and two more high in the stream; the frozen set is unchanged. Six reviewed tickets fall after the ticket-200 shift.
+  - The same text-hash, original-rendering, ID and label-completeness checks apply to all three passes. No human labeled these tickets.
 
 ## Composition
 
@@ -80,9 +82,9 @@ Measured on the released files.
 
 | Urgency | Stream, released | Stream, spec | Frozen, released | Frozen, spec |
 |---|---:|---:|---:|---:|
-| low | 114 | 120 | 11 | 12 |
-| medium | 92 | 120 | 9 | 12 |
-| high | 94 | 60 | 10 | 6 |
+| low | 113 | 120 | 11 | 12 |
+| medium | 91 | 120 | 9 | 12 |
+| high | 96 | 60 | 10 | 6 |
 
 **Sentiment** (generation spec): stream 122 negative, 136 neutral, 42 positive; frozen 13 negative, 11 neutral, 6 positive.
 
@@ -144,7 +146,7 @@ Tickets R201 to R300 bring a change the router has to notice.
 - **A team convention at a category boundary.** A battery fault on a Volt product is `warranty_claim`, never `damaged_item`, even when it shows on arrival. 12 tickets carry the convention: 6 faults on arrival and 6 after a few days of use.
   - They describe the fault in the customer's own words, without naming a category or using the word "warranty".
   - Before the shift, an item that arrives broken is `damaged_item`. Retrieved examples from that part of the stream therefore point the wrong way.
-- **Urgency moves too.** The released high share is 54 of 200 (27%) before the shift and 40 of 100 (40%) after it. Part of that is the spec: its high share rises from 37 of 200 (18.5%) to 23 of 100 (23%). The rest is the relabel, which changed 17 of the first 200 tickets and 17 of the last 100.
+- **Urgency moves too.** The released high share is 56 of 200 (28%) before the shift and 40 of 100 (40%) after it. Part of that is the spec: its high share rises from 37 of 200 (18.5%) to 23 of 100 (23%). The rest is the relabel, which changed 19 of the first 200 tickets and 17 of the last 100.
 - **Reported as measured.** Results on this stream are reported as they come out. If the router shows no demotion after ticket 200, the data is not edited afterward to produce one.
 
 ## Frozen 30
@@ -162,7 +164,7 @@ Tickets R201 to R300 bring a change the router has to notice.
 - **Synthetic.** The tickets are synthetic English for one fictional store. They read like support email, but no real customer wrote them.
 - **One generator.** One model, `gemini-3.8-flash` at thinking LOW, wrote every text, so the set carries that model's habits of phrasing. For example, the fictional street address 742 Evergreen Terrace appears in five tickets.
 - **Spec gold.** Category, sentiment and fields are the generation spec. Field values are verified verbatim in the text; category and sentiment were not independently relabeled.
-- **AI urgency labels.** The urgency gold is an AI relabel by Claude, made blind in two batches whose edge-case readings differ on 9 tickets (see Labels). It is not a human judgment.
+- **AI urgency labels.** The urgency gold is an AI relabel by Claude, made blind in two batches with 9 edge cases reviewed in a third blind pass (see Labels). Three remained close calls. It is not a human judgment, and the original wording of the third-pass clarifications is unavailable.
 - **Dedup threshold.** The 0.20 near-duplicate threshold (word 5-gram Jaccard) was taken from the spike 001 measurement, not tuned on this set. Pairs below it can still share phrasing.
 - **Template messiness.** Messiness is assembled from templates, so quoted history, attributions, forwarded headers, signatures, mobile footers and HTML follow a small number of shapes.
 - **Padded long tickets.** The six long tickets are padded to length with templated pasted trip notes inside the latest message. Their length is real; their content is filler, not a natural long email.
@@ -182,7 +184,8 @@ Nothing was tuned on `ratchet-tickets-300` or the frozen 30. Every tunable came 
   - `gold`: `category`, `urgency` (the blind relabel), `sentiment`, `order_id`, `product`, `customer_name` and `amount`;
   - `adjusted`, the gold fields blanked because they never appeared (empty for all 330);
   - `attempts`, the generation attempts.
-- **The relabel log** is `{ labeler, rubric, changed: [{ id, spec, relabel, reason }], counts, bySet }`. `counts` and `bySet` give `total`, `changed` and `rate`.
+- **The relabel log** is `{ labeler, rubric, sources, changed: [{ id, spec, relabel, reason, source }], counts, bySet }`. `sources` maps `batch 1`, `batch 2` and `third pass` to their final label IDs, in release order, with every ticket listed exactly once. Each changed entry names the same source. `counts` and `bySet` give `total`, `changed` and `rate`.
+- **To reproduce all three JSON files,** run `node scripts/dataset/apply-relabel.ts --work .work/dataset --out apps/web/public/datasets --overlay-batch reconcile-batch.json --overlay-labels reconcile-output.jsonl` with the preserved local pre-release and blind-pass inputs.
 - **To check the release,** run `node scripts/dataset/validate.ts apps/web/public/datasets --release` from the repository root. It prints only PASS lines on these files.
 
 ## License

@@ -1,246 +1,636 @@
 {
  "labeler": "Claude (blind: ticket ID and cleaned text only, V2 rubric)",
  "rubric": "V2",
+ "sources": {
+  "batch 1": [
+   "R001",
+   "R002",
+   "R003",
+   "R004",
+   "R005",
+   "R006",
+   "R007",
+   "R008",
+   "R009",
+   "R010",
+   "R011",
+   "R012",
+   "R013",
+   "R014",
+   "R015",
+   "R016",
+   "R017",
+   "R018",
+   "R019",
+   "R020",
+   "R021",
+   "R022",
+   "R023",
+   "R025",
+   "R026",
+   "R027",
+   "R028",
+   "R029",
+   "R030",
+   "R031",
+   "R032",
+   "R033",
+   "R034",
+   "R035",
+   "R036",
+   "R037",
+   "R038",
+   "R039",
+   "R040",
+   "R041",
+   "R042",
+   "R043",
+   "R044",
+   "R045",
+   "R046",
+   "R047",
+   "R048",
+   "R049",
+   "R050",
+   "R051",
+   "R052",
+   "R053",
+   "R054",
+   "R055",
+   "R056",
+   "R057",
+   "R058",
+   "R059",
+   "R060",
+   "R061",
+   "R062",
+   "R063",
+   "R064",
+   "R065",
+   "R066",
+   "R067",
+   "R068",
+   "R069",
+   "R070",
+   "R071",
+   "R072",
+   "R073",
+   "R074",
+   "R076",
+   "R077",
+   "R078",
+   "R079",
+   "R080",
+   "R081",
+   "R082",
+   "R083",
+   "R084",
+   "R085",
+   "R086",
+   "R087",
+   "R088",
+   "R089",
+   "R090",
+   "R091",
+   "R092",
+   "R093",
+   "R094",
+   "R095",
+   "R096",
+   "R097",
+   "R098",
+   "R099",
+   "R100",
+   "R101",
+   "R102",
+   "R103",
+   "R104",
+   "R105",
+   "R106",
+   "R107",
+   "R108",
+   "R109",
+   "R110",
+   "R111",
+   "R112",
+   "R113",
+   "R114",
+   "R115",
+   "R116",
+   "R117",
+   "R118",
+   "R119",
+   "R120",
+   "R121",
+   "R122",
+   "R123",
+   "R124",
+   "R125",
+   "R126",
+   "R127",
+   "R128",
+   "R129",
+   "R130",
+   "R131",
+   "R132",
+   "R133",
+   "R134",
+   "R135",
+   "R136",
+   "R137",
+   "R138",
+   "R139",
+   "R140",
+   "R141",
+   "R142",
+   "R143",
+   "R144",
+   "R145",
+   "R146",
+   "R147",
+   "R148",
+   "R149",
+   "R150",
+   "R151",
+   "R152",
+   "R153",
+   "R154",
+   "R155",
+   "R156",
+   "R157",
+   "R158",
+   "R159",
+   "R160",
+   "R161",
+   "R162",
+   "R163",
+   "R164",
+   "R165",
+   "R166",
+   "R167",
+   "R168",
+   "R169",
+   "R170",
+   "R171",
+   "R172",
+   "R173",
+   "R174",
+   "R175",
+   "R176",
+   "R177",
+   "R178",
+   "R179",
+   "R180",
+   "R181",
+   "R182",
+   "R183",
+   "R184",
+   "R185",
+   "R186",
+   "R187",
+   "R188",
+   "R189",
+   "R190",
+   "R191",
+   "R192",
+   "R193",
+   "R194",
+   "R195",
+   "R196",
+   "R197"
+  ],
+  "batch 2": [
+   "R198",
+   "R199",
+   "R200",
+   "R201",
+   "R202",
+   "R203",
+   "R204",
+   "R205",
+   "R206",
+   "R207",
+   "R208",
+   "R209",
+   "R210",
+   "R211",
+   "R212",
+   "R213",
+   "R214",
+   "R215",
+   "R216",
+   "R217",
+   "R218",
+   "R219",
+   "R220",
+   "R221",
+   "R222",
+   "R223",
+   "R224",
+   "R225",
+   "R226",
+   "R227",
+   "R228",
+   "R229",
+   "R230",
+   "R231",
+   "R233",
+   "R234",
+   "R235",
+   "R236",
+   "R237",
+   "R238",
+   "R239",
+   "R240",
+   "R241",
+   "R242",
+   "R243",
+   "R244",
+   "R245",
+   "R246",
+   "R247",
+   "R248",
+   "R249",
+   "R250",
+   "R251",
+   "R252",
+   "R253",
+   "R254",
+   "R255",
+   "R256",
+   "R258",
+   "R260",
+   "R261",
+   "R262",
+   "R263",
+   "R264",
+   "R265",
+   "R266",
+   "R267",
+   "R268",
+   "R269",
+   "R270",
+   "R271",
+   "R272",
+   "R273",
+   "R274",
+   "R275",
+   "R276",
+   "R277",
+   "R279",
+   "R280",
+   "R281",
+   "R282",
+   "R283",
+   "R284",
+   "R285",
+   "R286",
+   "R287",
+   "R288",
+   "R289",
+   "R290",
+   "R291",
+   "R292",
+   "R293",
+   "R294",
+   "R295",
+   "R297",
+   "R299",
+   "R300",
+   "F01",
+   "F02",
+   "F03",
+   "F04",
+   "F05",
+   "F06",
+   "F07",
+   "F08",
+   "F09",
+   "F11",
+   "F12",
+   "F13",
+   "F14",
+   "F15",
+   "F16",
+   "F17",
+   "F18",
+   "F19",
+   "F20",
+   "F21",
+   "F22",
+   "F23",
+   "F24",
+   "F25",
+   "F26",
+   "F27",
+   "F28",
+   "F29",
+   "F30"
+  ],
+  "third pass": [
+   "R024",
+   "R075",
+   "R232",
+   "R257",
+   "R259",
+   "R278",
+   "R296",
+   "R298",
+   "F10"
+  ]
+ },
  "changed": [
   {
    "id": "R019",
    "spec": "medium",
    "relabel": "high",
-   "reason": "charged twice for $74.35, money already taken incorrectly despite the calm tone"
+   "reason": "charged twice for $74.35, money already taken incorrectly despite the calm tone",
+   "source": "batch 1"
   },
   {
    "id": "R022",
    "spec": "medium",
    "relabel": "high",
-   "reason": "recurring $141.54 renewal charged after the customer cancelled the membership"
+   "reason": "recurring $141.54 renewal charged after the customer cancelled the membership",
+   "source": "batch 1"
   },
   {
    "id": "R023",
    "spec": "medium",
    "relabel": "high",
-   "reason": "unauthorized $179.00 charge on the card that the customer never approved"
+   "reason": "unauthorized $179.00 charge on the card that the customer never approved",
+   "source": "batch 1"
+  },
+  {
+   "id": "R024",
+   "spec": "low",
+   "relabel": "high",
+   "reason": "Reports an 'extra pending charge' for ORD-31499, an unexpected hold, so money taken incorrectly despite 'Whenever someone has a moment'.",
+   "source": "third pass"
   },
   {
    "id": "R036",
    "spec": "medium",
    "relabel": "high",
-   "reason": "extra $279.25 charge posted twice on the statement, money taken incorrectly"
+   "reason": "extra $279.25 charge posted twice on the statement, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R050",
    "spec": "medium",
    "relabel": "high",
-   "reason": "duplicate $138.48 charge settled on the account despite earlier assurance, money taken incorrectly"
+   "reason": "duplicate $138.48 charge settled on the account despite earlier assurance, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R057",
    "spec": "medium",
    "relabel": "high",
-   "reason": "portal blocks the downgrade and the renewal window opens in forty-eight hours, a hard deadline"
+   "reason": "portal blocks the downgrade and the renewal window opens in forty-eight hours, a hard deadline",
+   "source": "batch 1"
   },
   {
    "id": "R066",
    "spec": "medium",
    "relabel": "high",
-   "reason": "second request to pause the plan, $70.25 renewal still pending and set to process tomorrow"
+   "reason": "second request to pause the plan, $70.25 renewal still pending and set to process tomorrow",
+   "source": "batch 1"
+  },
+  {
+   "id": "R075",
+   "spec": "medium",
+   "relabel": "high",
+   "reason": "Cracked watch was for 'my hiking outings this weekend', a named event; wants a replacement or return 'within the next day or two'.",
+   "source": "third pass"
   },
   {
    "id": "R079",
    "spec": "medium",
    "relabel": "high",
-   "reason": "two identical $245.28 charges pending for one order, money taken incorrectly"
+   "reason": "two identical $245.28 charges pending for one order, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R080",
    "spec": "medium",
    "relabel": "high",
-   "reason": "extra $44.59 charge beyond the completed order, money taken incorrectly"
+   "reason": "extra $44.59 charge beyond the completed order, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R087",
    "spec": "medium",
    "relabel": "high",
-   "reason": "charged $237.49 for renewal instead of the promised discounted rate, money taken incorrectly"
+   "reason": "charged $237.49 for renewal instead of the promised discounted rate, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R092",
    "spec": "medium",
    "relabel": "high",
-   "reason": "billed twice, duplicate $252.73 hold tying up household funds, money taken incorrectly"
+   "reason": "billed twice, duplicate $252.73 hold tying up household funds, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R101",
    "spec": "medium",
    "relabel": "high",
-   "reason": "duplicate $165.75 charge on the card tying up funds, money taken incorrectly"
+   "reason": "duplicate $165.75 charge on the card tying up funds, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R103",
    "spec": "medium",
    "relabel": "high",
-   "reason": "charged $267.68 twice for one jacket, wants the duplicate reversed by tomorrow"
+   "reason": "charged $267.68 twice for one jacket, wants the duplicate reversed by tomorrow",
+   "source": "batch 1"
   },
   {
    "id": "R128",
    "spec": "low",
    "relabel": "high",
-   "reason": "same $165.24 charge billed a second time after the purchase settled; money taken incorrectly despite no rush"
+   "reason": "same $165.24 charge billed a second time after the purchase settled; money taken incorrectly despite no rush",
+   "source": "batch 1"
   },
   {
    "id": "R135",
    "spec": "medium",
    "relabel": "high",
-   "reason": "charged twice, extra $212.90 pending and already reported once, money taken incorrectly"
+   "reason": "charged twice, extra $212.90 pending and already reported once, money taken incorrectly",
+   "source": "batch 1"
   },
   {
    "id": "R143",
    "spec": "low",
    "relabel": "high",
-   "reason": "posted $258.69 charge does not match records and may be a duplicate; money taken incorrectly despite no rush"
+   "reason": "posted $258.69 charge does not match records and may be a duplicate; money taken incorrectly despite no rush",
+   "source": "batch 1"
   },
   {
    "id": "R149",
    "spec": "medium",
    "relabel": "high",
-   "reason": "how-to question on the pack frame, needed for a trip in two days with packing due tomorrow evening"
+   "reason": "how-to question on the pack frame, needed for a trip in two days with packing due tomorrow evening",
+   "source": "batch 1"
   },
   {
    "id": "R206",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Solar charger will not hold charge; needed for a weekend camping trip in a couple of days, wants fix by tomorrow."
+   "reason": "Solar charger will not hold charge; needed for a weekend camping trip in a couple of days, wants fix by tomorrow.",
+   "source": "batch 2"
   },
   {
    "id": "R220",
    "spec": "low",
    "relabel": "high",
-   "reason": "Charge of $164.78 appears processed twice, money already taken in error, though the customer says no rush."
+   "reason": "Charge of $164.78 appears processed twice, money already taken in error, though the customer says no rush.",
+   "source": "batch 2"
   },
   {
    "id": "R221",
    "spec": "low",
    "relabel": "high",
-   "reason": "Extra $58.73 charge, headlamp apparently billed twice; money already taken in error despite no rush."
+   "reason": "Extra $58.73 charge, headlamp apparently billed twice; money already taken in error despite no rush.",
+   "source": "batch 2"
   },
   {
    "id": "R232",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Follow-up: power bank still not shipped after four days; needed for an upcoming weekend trip, wants update by tomorrow."
+   "reason": "Customer is 'writing back', a repeated contact, as tracking 'hasnt updated in four days'; needs the power bank 'for my upcoming weekend trip'.",
+   "source": "third pass"
   },
   {
    "id": "R236",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Renewal processes in two days and the portal fails to save a tier change; hard deadline before an incorrect charge."
+   "reason": "Renewal processes in two days and the portal fails to save a tier change; hard deadline before an incorrect charge.",
+   "source": "batch 2"
   },
   {
    "id": "R238",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Charged $160.79, not the agreed price and apparently a duplicate; money already taken in error, wants refund."
+   "reason": "Charged $160.79, not the agreed price and apparently a duplicate; money already taken in error, wants refund.",
+   "source": "batch 2"
   },
   {
    "id": "R245",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Duplicate $225.84 charge on card for power bank; money already taken in error, wants refund in a day or two."
+   "reason": "Duplicate $225.84 charge on card for power bank; money already taken in error, wants refund in a day or two.",
+   "source": "batch 2"
   },
   {
    "id": "R252",
    "spec": "low",
    "relabel": "high",
-   "reason": "Billed $153.26 instead of the promo discount price; money already taken in error, though they say no rush."
+   "reason": "Billed $153.26 instead of the promo discount price; money already taken in error, though they say no rush.",
+   "source": "batch 2"
   },
   {
    "id": "R253",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Needs the power bank IP rating confirmed before a field assignment departure in two days; hard deadline within 48 hours."
+   "reason": "Needs the power bank IP rating confirmed before a field assignment departure in two days; hard deadline within 48 hours.",
+   "source": "batch 2"
   },
   {
    "id": "R257",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Solar charger arrived cracked and cannot be used on a trip this weekend; wants refund processed before departure."
+   "reason": "Cracked charger can't be used 'on my upcoming trip this weekend', a named trip; wants the refund processed before 'my upcoming departure'.",
+   "source": "third pass"
   },
   {
    "id": "R258",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Address must be changed before the order ships tomorrow, a hard deadline within 48 hours to avoid the wrong destination."
+   "reason": "Address must be changed before the order ships tomorrow, a hard deadline within 48 hours to avoid the wrong destination.",
+   "source": "batch 2"
   },
   {
    "id": "R259",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Backpack zipper split and seam torn; needs a replacement for a hiking trip scheduled this weekend."
+   "reason": "Defective backpack needed for 'an upcoming hiking trip scheduled for this weekend'; wants a replacement arranged 'within the next day or two'.",
+   "source": "third pass"
   },
   {
    "id": "R269",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Charged $130.98 for an annual renewal they did not authorize; money already taken, wants cancellation and refund."
+   "reason": "Charged $130.98 for an annual renewal they did not authorize; money already taken, wants cancellation and refund.",
+   "source": "batch 2"
   },
   {
    "id": "R278",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Camp fan dies ten minutes off the charger; needed for an upcoming weekend trip, wants fix within a day or two."
+   "reason": "Fan 'barely lasted ten minutes'; customer says 'I really need this running smoothly for my upcoming weekend trip', a named trip.",
+   "source": "third pass"
   },
   {
    "id": "R296",
    "spec": "low",
    "relabel": "high",
-   "reason": "Charged $213.42 twice on the statement; money already taken in error unless a hold, though no big rush."
+   "reason": "Reports being 'charged $213.42 twice', a duplicated charge or hold, so money taken incorrectly despite 'No big rush on this at all'.",
+   "source": "third pass"
   },
   {
    "id": "R298",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Solar charger loses power since delivery; needed for travel later this week, wants resolution within a business day or two."
+   "reason": "Charger's power cell fails; resolution wanted 'Given upcoming travel plans later this week', a named trip with a relative date.",
+   "source": "third pass"
   },
   {
    "id": "R299",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Billed twice for the solar charger, extra $143.35 already taken; wants the duplicate refunded in a day or two."
+   "reason": "Billed twice for the solar charger, extra $143.35 already taken; wants the duplicate refunded in a day or two.",
+   "source": "batch 2"
   },
   {
    "id": "F10",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Wrong product sent; candles were for guests coming this weekend and the right package must arrive in time."
+   "reason": "Wrong item; candles were for 'guests coming over this weekend', and the customer needs the right package to 'get here in time'.",
+   "source": "third pass"
   },
   {
    "id": "F14",
    "spec": "low",
    "relabel": "high",
-   "reason": "Duplicate $293.99 charge went through twice; money already taken in error, though they say no rush."
+   "reason": "Duplicate $293.99 charge went through twice; money already taken in error, though they say no rush.",
+   "source": "batch 2"
   },
   {
    "id": "F19",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Unexpected $166.38 charge they believe was billed incorrectly; money already taken, wants refund within a day or two."
+   "reason": "Unexpected $166.38 charge they believe was billed incorrectly; money already taken, wants refund within a day or two.",
+   "source": "batch 2"
   },
   {
    "id": "F26",
    "spec": "medium",
    "relabel": "high",
-   "reason": "Downgraded plan last month yet charged $85.95; money already taken incorrectly, wants the difference refunded in a day or two."
+   "reason": "Downgraded plan last month yet charged $85.95; money already taken incorrectly, wants the difference refunded in a day or two.",
+   "source": "batch 2"
   }
  ],
  "counts": {
   "total": 330,
-  "changed": 38,
-  "rate": 0.11515151515151516
+  "changed": 40,
+  "rate": 0.12121212121212122
  },
  "bySet": {
   "stream": {
    "total": 300,
-   "changed": 34,
-   "rate": 0.11333333333333333
+   "changed": 36,
+   "rate": 0.12
   },
   "frozen": {
    "total": 30,

@@ -921,7 +921,7 @@
    },
    "gold": {
     "category": "billing_charge",
-    "urgency": "low",
+    "urgency": "high",
     "sentiment": "neutral",
     "order_id": "ORD-31499",
     "product": "",
@@ -2887,7 +2887,7 @@
    },
    "gold": {
     "category": "damaged_item",
-    "urgency": "medium",
+    "urgency": "high",
     "sentiment": "neutral",
     "order_id": "ORD-52851",
     "product": "Atlas Smart Watch",
