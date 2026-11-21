@@ -8,7 +8,7 @@ import {
 } from '@ratchet/router';
 import { deleteDB, type IDBPDatabase, openDB } from 'idb';
 import { afterEach, expect, test, vi } from 'vitest';
-import { createIdbExampleStore } from './examples-store.ts';
+import { BANK_USE_PREFIX, createIdbExampleStore } from './examples-store.ts';
 import { DB_NAME, DB_VERSION, openRatchetDb, type RatchetDB } from './idb-schema.ts';
 import { createIdbTrustStore } from './trust-store.ts';
 
@@ -252,4 +252,27 @@ test('upgrade blocking handlers are passed through', async () => {
   expect(blocking).toHaveBeenCalledOnce();
   db.close();
   (await next).close();
+});
+
+test('invalid persistent contribution aborts without changing examples or metadata', async () => {
+  const db = await database();
+  const store = createIdbExampleStore(db);
+  await store.upsert(entry('T1'));
+  await db.put('meta', { key: `${BANK_USE_PREFIX}C1`, value: [['T1', 'invalid']] });
+  await expect(store.recordUse(['T1'], true, 'C1')).rejects.toThrow(
+    'Invalid bank contribution ledger',
+  );
+  expect(await store.byTicketId('T1')).toMatchObject({ uses: 0, agreeCount: 0 });
+  expect((await db.get('meta', `${BANK_USE_PREFIX}C1`))?.value).toEqual([['T1', 'invalid']]);
+});
+
+test('a failed structured-clone write rolls back and leaves the connection usable', async () => {
+  const db = await database();
+  const store = createIdbExampleStore(db);
+  await store.upsert(entry('T1'));
+  const invalid = { ...entry('T2'), nonCloneable: () => {} };
+  await expect(store.upsert(invalid)).rejects.toMatchObject({ name: 'DataCloneError' });
+  expect(await store.size()).toBe(1);
+  await store.recordUse(['T1'], true, 'C1');
+  expect(await store.byTicketId('T1')).toMatchObject({ uses: 1 });
 });
