@@ -258,6 +258,38 @@ describe('gate2 (D-05, D-06, D-10)', () => {
 });
 
 describe('parseTriage (D-07)', () => {
+  it('accepts escaped keys and enum values', () => {
+    const escaped = answerJson(ANSWER)
+      .replace('category', 'cate\\u0067ory')
+      .replace('refund_request', 'refund\\u005frequest');
+    expect(parseTriage(escaped)).toEqual({ ok: true, answer: ANSWER });
+  });
+
+  it('ignores nested enums and quoted key-looking text in extra fields', () => {
+    const text = JSON.stringify({
+      extra: [{ category: 'wrong_item', urgency: 'high', sentiment: 'positive' }],
+      note: 'a backslash \\ and "category":"wrong_item" with } { punctuation',
+      ...ANSWER,
+    });
+    expect(parseTriage(text)).toEqual({ ok: true, answer: ANSWER });
+  });
+
+  it('rejects contradictory middle duplicates even when first and last values agree', () => {
+    for (const [key, other] of [
+      ['category', 'wrong_item'],
+      ['urgency', 'high'],
+      ['sentiment', 'positive'],
+    ] as const) {
+      const text = `{"${key}":"${ANSWER[key]}","${key}":"${other}",${answerJson(ANSWER).slice(1)}`;
+      expect(parseTriage(text), key).toEqual({ ok: false });
+    }
+  });
+
+  it('accepts repeated identical decoded enum values', () => {
+    const text = `{"cate\\u0067ory":"refund\\u005frequest",${answerJson(ANSWER).slice(1)}`;
+    expect(parseTriage(text)).toEqual({ ok: true, answer: ANSWER });
+  });
+
   it('accepts all 7 keys as strings, with empty field values', () => {
     expect(parseTriage(answerJson(ANSWER))).toEqual({ ok: true, answer: ANSWER });
     expect(parseTriage(answerJson(NO_FIELDS))).toEqual({ ok: true, answer: NO_FIELDS });
@@ -400,6 +432,33 @@ describe('gate3 (D-07)', () => {
 });
 
 describe('completedEnumFields (ARCHITECTURE section 4)', () => {
+  it('ignores nested objects, arrays and string contents before the root enums complete', () => {
+    const prefix = JSON.stringify({
+      extra: [{ category: 'wrong_item', urgency: 'high', sentiment: 'positive' }],
+      note: 'slash \\ quote "category":"wrong_item" and braces } {',
+    }).slice(0, -1);
+    for (let end = 0; end <= prefix.length; end += 1) {
+      expect(completedEnumFields(prefix.slice(0, end))).toEqual({});
+    }
+    expect(completedEnumFields(`${prefix},"category":"refund_request"`)).toEqual({
+      category: 'refund_request',
+    });
+  });
+
+  it('decodes escaped keys and values only after their closing quote, across every chunk split', () => {
+    const text = '{"cate\\u0067ory":"refund\\u005frequest"';
+    for (let end = 0; end < text.length; end += 1) {
+      expect(completedEnumFields(text.slice(0, end))).toEqual({});
+    }
+    expect(completedEnumFields(text)).toEqual({ category: 'refund_request' });
+  });
+
+  it('keeps the first completed enum when a later duplicate contradicts it', () => {
+    expect(completedEnumFields('{"category":"wrong_item","category":"refund_request"}')).toEqual({
+      category: 'wrong_item',
+    });
+  });
+
   it('returns nothing for a category that is still streaming', () => {
     expect(completedEnumFields('{"category":"refund_req')).toEqual({});
   });

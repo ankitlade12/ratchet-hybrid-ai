@@ -113,8 +113,8 @@ export function parseTriage(text: string): ParsedTriage {
   }
   const answer = typeof value === 'object' && value !== null ? answerOf(value) : null;
   if (answer === null) return { ok: false };
-  const shown = completedEnumFields(body);
-  const consistent = STREAMED_KEYS.every((key) => shown[key] === answer[key]);
+  const entries = enumEntries(body);
+  const consistent = entries.every(([key, value]) => value === answer[key]);
   return consistent ? { ok: true, answer } : { ok: false };
 }
 
@@ -148,34 +148,85 @@ export function gate3(text: string, cleaned: string, config: RouterConfig): Gate
 
 const STREAMED_KEYS: readonly StreamedKey[] = ['category', 'urgency', 'sentiment'];
 
-// Enum values are snake_case with no escapes, so one pattern per key reads them, and a value counts
-// only once its closing quote is in the buffer.
-const ENUM_VALUE: Record<StreamedKey, RegExp> = {
-  category: /"category"\s*:\s*"([a-z_]+)"/,
-  urgency: /"urgency"\s*:\s*"([a-z_]+)"/,
-  sentiment: /"sentiment"\s*:\s*"([a-z_]+)"/,
-};
-
 // The enum keys whose values have completed in a growing buffer (ARCHITECTURE §4). Display only:
 // Gate 2 acts on the category it reports, and Gate 3 on the final parse. A value outside the
 // taxonomy is never reported, so a half token never shows.
 export function completedEnumFields(buffer: string): StreamedFields {
   const fields: StreamedFields = {};
-  const category = completedValue(buffer, 'category', CATEGORY_KEYS);
+  const entries = enumEntries(buffer);
+  const category = completedValue(entries, 'category', CATEGORY_KEYS);
   if (category !== undefined) fields.category = category;
-  const urgency = completedValue(buffer, 'urgency', URGENCY_KEYS);
+  const urgency = completedValue(entries, 'urgency', URGENCY_KEYS);
   if (urgency !== undefined) fields.urgency = urgency;
-  const sentiment = completedValue(buffer, 'sentiment', SENTIMENTS);
+  const sentiment = completedValue(entries, 'sentiment', SENTIMENTS);
   if (sentiment !== undefined) fields.sentiment = sentiment;
   return fields;
 }
 
+type EnumEntry = readonly [StreamedKey, string | null];
+
+// Read root-object properties only. Nested containers and entire quoted strings are skipped as
+// units, so their punctuation cannot become root keys. JSON.parse remains the final syntax gate;
+// this scanner can also read a prefix ending immediately after a value's closing quote.
+function enumEntries(buffer: string): EnumEntry[] {
+  const text = buffer.trimStart().replace(FENCE_OPEN, '');
+  const entries: EnumEntry[] = [];
+  if (text[0] !== '{') return entries;
+  let depth = 1;
+  let state: 'key' | 'colon' | 'value' | 'comma' = 'key';
+  let key = '';
+  for (let i = 1; i < text.length && depth > 0; i += 1) {
+    const char = text[i];
+    if (char === '"') {
+      const token = readString(text, i);
+      if (token === null) break;
+      i = token.end;
+      if (depth !== 1) continue;
+      if (state === 'key') {
+        key = token.value;
+        state = 'colon';
+      } else if (state === 'value') {
+        if (isOneOf(STREAMED_KEYS, key)) entries.push([key, token.value]);
+        state = 'comma';
+      }
+      continue;
+    }
+    if (depth === 1) {
+      if (/\s/.test(char ?? '')) continue;
+      if (state === 'colon' && char === ':') state = 'value';
+      else if (state === 'comma' && char === ',') state = 'key';
+      else if (state === 'value') {
+        // An enum with a non-string value must not hide behind a later valid duplicate.
+        if (isOneOf(STREAMED_KEYS, key)) entries.push([key, null]);
+        state = 'comma';
+      }
+    }
+    if (char === '{' || char === '[') depth += 1;
+    if (char === '}' || char === ']') depth -= 1;
+  }
+  return entries;
+}
+
+function readString(text: string, start: number): { value: string; end: number } | null {
+  for (let end = start + 1; end < text.length; end += 1) {
+    if (text[end] === '\\') end += 1;
+    else if (text[end] === '"') {
+      try {
+        return { value: JSON.parse(text.slice(start, end + 1)) as string, end };
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 function completedValue<T extends string>(
-  buffer: string,
+  entries: readonly EnumEntry[],
   key: StreamedKey,
   allowed: readonly T[],
 ): T | undefined {
-  const value = ENUM_VALUE[key].exec(buffer)?.[1];
+  const value = entries.find(([entryKey]) => entryKey === key)?.[1];
   return isOneOf(allowed, value) ? value : undefined;
 }
 
