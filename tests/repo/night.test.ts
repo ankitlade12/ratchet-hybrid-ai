@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -72,4 +73,86 @@ test('stamps copy the lock hash and discover every Nano manifest', async () => {
   expect(m.canonicalHash({ a: 1, b: { d: 2, c: 3 } })).toBe(
     m.canonicalHash({ b: { c: 3, d: 2 }, a: 1 }),
   );
+});
+
+// Plan 02-17: the night starts only after a preflight passes.
+test('preflight reads git porcelain as clean, or dirty with the changed paths', async () => {
+  const { parsePorcelain } = await import('../../scripts/night/start-night.ts');
+  expect(parsePorcelain('')).toEqual({ clean: true, paths: [] });
+  expect(parsePorcelain(' M packages/router/src/x.ts')).toEqual({
+    clean: false,
+    paths: ['packages/router/src/x.ts'],
+  });
+  // The leading space is part of the status, so the output must never be trimmed first.
+  expect(parsePorcelain(' M a.ts\nM  b.ts\nR  old.ts -> new.ts\n')).toEqual({
+    clean: false,
+    paths: ['a.ts', 'b.ts', 'old.ts -> new.ts'],
+  });
+});
+
+test('preflight passes only when every check passed, and names each failed check', async () => {
+  const { preflightVerdict } = await import('../../scripts/night/start-night.ts');
+  const pass = {
+    tree: { clean: true, paths: [] },
+    lockCheck: true,
+    release: true,
+    smokeReplay: true,
+    portFree: true,
+  };
+  expect(preflightVerdict(pass)).toEqual({ ok: true, failed: [] });
+  expect(preflightVerdict({ ...pass, tree: { clean: false, paths: ['x.ts'] } })).toEqual({
+    ok: false,
+    failed: ['clean-tree'],
+  });
+  expect(preflightVerdict({ ...pass, lockCheck: false }).failed).toEqual(['lock-check']);
+  expect(preflightVerdict({ ...pass, release: false }).failed).toEqual(['release']);
+  expect(preflightVerdict({ ...pass, smokeReplay: false }).failed).toEqual(['smoke-replay']);
+  expect(preflightVerdict({ ...pass, portFree: false }).failed).toEqual(['port-5173']);
+  const none = {
+    tree: { clean: false, paths: ['x.ts'] },
+    lockCheck: false,
+    release: false,
+    smokeReplay: false,
+    portFree: false,
+  };
+  expect(preflightVerdict(none)).toEqual({
+    ok: false,
+    failed: ['clean-tree', 'lock-check', 'release', 'smoke-replay', 'port-5173'],
+  });
+});
+
+test('the port probe sees a listener and its absence', async () => {
+  const { portFree } = await import('../../scripts/night/start-night.ts');
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  expect(await portFree(port)).toBe(false);
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  expect(await portFree(port)).toBe(true);
+});
+
+test('stop-night signals a recorded PID only while its command still matches', async () => {
+  const { isRecordedProcess } = await import('../../scripts/night/stop-night.ts');
+  const entry = { pid: 4321, match: 'caffeinate -dimsu' };
+  expect(isRecordedProcess(entry, 'caffeinate -dimsu')).toBe(true);
+  // Another keep-awake on the machine is not ours, and a PID reused overnight is not either.
+  expect(isRecordedProcess(entry, 'caffeinate -ims -t 43200')).toBe(false);
+  expect(
+    isRecordedProcess(entry, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+  ).toBe(false);
+  expect(isRecordedProcess(entry, '')).toBe(false);
+});
+
+test('stop-night prints one line per run from its progress file', async () => {
+  const { runStatusLine } = await import('../../scripts/night/stop-night.ts');
+  const progress = { done: 300, total: 300, complete: true, stopped: null };
+  expect(runStatusLine('stream', progress)).toBe('stream 300/300 complete');
+  expect(runStatusLine('cloud', { ...progress, done: 12, total: 330, complete: false })).toBe(
+    'cloud 12/330 incomplete',
+  );
+  expect(
+    runStatusLine('cloud', { done: 12, total: 330, complete: false, stopped: 'projected spend' }),
+  ).toBe('cloud 12/330 incomplete (stopped: projected spend)');
+  expect(runStatusLine('frozen', null)).toBe('frozen 0/0 incomplete (no progress file)');
 });
