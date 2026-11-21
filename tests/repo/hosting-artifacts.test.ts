@@ -34,7 +34,11 @@ function runGate(content: string | undefined, explicit = true) {
 }
 
 it('excludes datasets from the real Firebase upload list while retaining app files', () => {
-  const dist = fixture({ 'index.html': 'app', 'assets/app.js': 'app', 'datasets/tickets.json': 'private' });
+  const dist = fixture({
+    'index.html': 'app',
+    'assets/app.js': 'app',
+    'datasets/tickets.json': 'private',
+  });
   const selected = listFiles(dist, config.hosting.ignore);
   expect(selected.includes('datasets/tickets.json')).toBe(false);
   expect(selected.sort()).toEqual(['assets/app.js', 'index.html']);
@@ -44,7 +48,10 @@ it('checks Node before building and runs both gates after the build', () => {
   expect(config.hosting.predeploy[0]).toBe('node scripts/check-node.mjs');
   const build = config.hosting.predeploy.indexOf('npm run build -w apps/web');
   expect(build).toBeGreaterThan(0);
-  for (const command of ['node scripts/gate-debug-token.ts apps/web/dist', 'node scripts/gate-hosting-artifacts.ts']) {
+  for (const command of [
+    'node scripts/gate-debug-token.ts apps/web/dist',
+    'node scripts/gate-hosting-artifacts.ts',
+  ]) {
     expect(config.hosting.predeploy.indexOf(command)).toBeGreaterThan(build);
   }
 });
@@ -53,7 +60,13 @@ it.each([true, false])('passes the intended config (explicit path: %s)', (explic
   expect(runGate(JSON.stringify(config), explicit).status).toBe(0);
 });
 
-it.each([undefined, '{ broken', 'null', '{}', '{"hosting":[]}', '{"hosting":null}',
+it.each([
+  undefined,
+  '{ broken',
+  'null',
+  '{}',
+  '{"hosting":[]}',
+  '{"hosting":null}',
   JSON.stringify({ hosting: { ...config.hosting, public: 'other' } }),
   JSON.stringify({ hosting: { ...config.hosting, ignore: ['**/.*'] } }),
   JSON.stringify({ hosting: { ...config.hosting, ignore: [42] } }),

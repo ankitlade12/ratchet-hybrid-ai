@@ -1,8 +1,13 @@
 {
   "hosting": {
     "public": "apps/web/dist",
-    "ignore": ["**/.*"],
-    "predeploy": ["npm run build -w apps/web", "node scripts/gate-debug-token.ts apps/web/dist"],
+    "ignore": ["**/.*", "datasets/**", "**/datasets/**"],
+    "predeploy": [
+      "node scripts/check-node.mjs",
+      "npm run build -w apps/web",
+      "node scripts/gate-debug-token.ts apps/web/dist",
+      "node scripts/gate-hosting-artifacts.ts"
+    ],
     "rewrites": [{ "source": "**", "destination": "/index.html" }],
     "headers": [
       {
