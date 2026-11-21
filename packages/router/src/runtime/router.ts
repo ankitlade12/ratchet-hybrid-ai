@@ -204,20 +204,44 @@ export function createRouter(deps: RouterDeps): Router {
     const vote = exampleVote(examples.map((example) => example.output.category));
     state.exampleIds = examples.map((example) => example.ticketId);
     if (deps.config.retrieval) emit({ type: 'retrieved', exampleIds: state.exampleIds, vote });
-    const fit = await devicePrompt(cleaned, examples, deps.hash);
-    const availability = await deps.adapter.availability();
+    const usesDevice = deps.config.route !== 'cloud-only' && deps.config.answerer === 'model';
+    const fit = await devicePrompt(
+      cleaned,
+      examples,
+      deps.hash,
+      deps.config.route === 'prefer-device',
+    );
+    const availability = usesDevice ? await deps.adapter.availability() : 'unavailable';
     const trust = await deps.trust.snapshot('triage', deps.versionKeys.triage);
-    const first = gate1({
-      killSwitch: policy.killSwitch,
-      availability,
-      zombie: lane.zombie(),
-      tooLong: !fit.ok,
-      bankSize: await deps.examples.size(),
-      bankMin: policy.bankMinSize,
-      trust,
-      tau: policy.tau,
-      config: deps.config,
-    });
+    const first: GateResult =
+      deps.config.route === 'cloud-only'
+        ? { pass: false, reasons: [] }
+        : deps.config.answerer === 'vote'
+          ? {
+              pass: vote !== null && !policy.killSwitch,
+              reasons: policy.killSwitch
+                ? ['kill_switch']
+                : vote === null
+                  ? ['vote_no_majority']
+                  : [],
+            }
+          : deps.config.route === 'prefer-device'
+            ? {
+                pass: availability === 'available',
+                reasons: availability === 'available' ? [] : ['nano_missing'],
+              }
+            : gate1({
+                killSwitch: policy.killSwitch,
+                availability,
+                zombie: lane.zombie(),
+                tooLong: !fit.ok,
+                bankSize: await deps.examples.size(),
+                // Bank warm-up is a learned-routing gate; ungated retrieval is the bank ablation.
+                bankMin: deps.config.gates.trust ? policy.bankMinSize : 0,
+                trust,
+                tau: policy.tau,
+                config: deps.config,
+              });
     state.gate1 = first;
     emit({ type: 'gate', gate: 1, ...first });
     const overrides = routeOverrides(input);
@@ -235,7 +259,8 @@ export function createRouter(deps: RouterDeps): Router {
       );
     };
     const escalate = (reasons: ReasonCode[]) => {
-      if (route !== 'local' || overrides.length > 0) return;
+      if (route !== 'local' || overrides.length > 0 || deps.config.route === 'prefer-device')
+        return;
       route = 'cloud';
       emit({ type: 'routed', route, reasons });
       startCloud();
@@ -249,10 +274,11 @@ export function createRouter(deps: RouterDeps): Router {
       if (!second.pass) escalate(second.reasons);
     };
     const deviceRequest =
-      availability === 'available' && fit.ok
+      usesDevice && availability === 'available' && fit.ok
         ? await deviceTriageRequest(input.ticketId, fit.prompt, deps.hash)
         : null;
     const runDevice = async (): Promise<TriageAnswer | null> => {
+      if (!usesDevice) return null;
       if (lane.zombie()) {
         emit({
           type: 'device.unavailable',
@@ -321,7 +347,15 @@ export function createRouter(deps: RouterDeps): Router {
       if (!outcome.ok) {
         state.sampleStatus =
           captureError('device', outcome.error).name === 'AbortError' ? 'abandoned' : 'error';
-        emit(failureEvent('device', outcome.error));
+        emit(
+          failureEvent(
+            'device',
+            outcome.error,
+            'triage',
+            false,
+            deps.config.route === 'prefer-device',
+          ),
+        );
         escalate(['nano_unavailable']);
         return null;
       }
@@ -342,7 +376,25 @@ export function createRouter(deps: RouterDeps): Router {
       return third.answer;
     };
     // Build the device request before starting either call to keep device-first ordering.
-    const device = runDevice();
+    const voteExample = examples
+      .filter((example) => example.output.category === vote)
+      .sort((a, b) => b.score - a.score)[0];
+    const voteAnswer: TriageAnswer | null =
+      voteExample === undefined
+        ? null
+        : {
+            category: voteExample.output.category,
+            urgency: voteExample.output.urgency,
+            sentiment: voteExample.output.sentiment,
+            order_id: '',
+            product: '',
+            customer_name: '',
+            amount: '',
+          };
+    const device =
+      deps.config.answerer === 'vote' && deps.config.route !== 'cloud-only'
+        ? Promise.resolve(voteAnswer)
+        : runDevice();
     // Let a free lane grant this turn; a queued device must not hold up the cloud.
     await Promise.resolve();
     if (route === 'cloud') startCloud();
@@ -352,8 +404,16 @@ export function createRouter(deps: RouterDeps): Router {
     const cloudResult = cloud.pending === null ? null : await cloud.pending;
     const cloudAnswer = cloudResult?.answer ?? null;
     const localAnswer = cloudAnswer === null ? await device : null;
-    const verified = first.pass && state.gate2?.pass === true && state.gate3?.pass === true;
-    const fallback = cloudResult === null ? localAnswer : state.gate3?.pass ? localAnswer : null;
+    const verified =
+      first.pass &&
+      (deps.config.answerer === 'vote' ||
+        (state.gate2?.pass === true && state.gate3?.pass === true));
+    const fallback =
+      cloudResult === null
+        ? localAnswer
+        : state.gate3?.pass || deps.config.answerer === 'vote'
+          ? localAnswer
+          : null;
     if (cloudResult !== null && cloudAnswer === null && fallback === null) {
       route = 'deferred';
       emit({ type: 'routed', route, reasons: [cloudResult.reason] });
@@ -363,10 +423,15 @@ export function createRouter(deps: RouterDeps): Router {
     }
     const shown: Shown =
       cloudAnswer === null
-        ? deviceShown(fallback, cloudResult === null && verified)
+        ? deviceShown(
+            fallback,
+            cloudResult === null && verified,
+            deps.config.answerer === 'vote' ? 'vote' : 'on_device',
+          )
         : { source: 'in_cloud', verified: true, answer: cloudAnswer };
     state.shown = shown.answer;
     const cue =
+      deps.config.route === 'device-first' &&
       shown.answer !== null &&
       (shown.source === 'on_device' || shown.source === 'vote') &&
       needsCueCheck(cleaned, shown.answer.urgency);
@@ -851,8 +916,10 @@ async function devicePrompt(
   cleaned: string,
   examples: readonly Example[],
   hash: Hasher,
+  unfitted = false,
 ): Promise<DeviceFit> {
   const target = { text: cleaned, nonce: await nonceOf(cleaned, hash) };
+  if (unfitted) return { ok: true, prompt: buildTriagePrompt(target, []), used: 0 };
   const shots = await Promise.all(
     examples.map(async (example) => {
       const text = capExample(example.inputText);
@@ -899,10 +966,14 @@ function routeOverrides(input: TriageInput): ReasonCode[] {
   return overrides;
 }
 
-function deviceShown(answer: TriageAnswer | null, verified: boolean): Shown {
+function deviceShown(
+  answer: TriageAnswer | null,
+  verified: boolean,
+  source: 'on_device' | 'vote' = 'on_device',
+): Shown {
   return answer === null
     ? { source: 'none', verified: false, answer: null }
-    : { source: 'on_device', verified, answer };
+    : { source, verified, answer };
 }
 
 async function attempt<T>(call: () => Promise<T>): Promise<Attempt<T>> {
@@ -919,10 +990,18 @@ function failureEvent(
   error: unknown,
   kind: SendKind = 'triage',
   forCheck = false,
+  unfitted = false,
 ): TicketEventBody {
   const captured = captureError(tier, error);
   const result = classifyError(captured, { superseded: false, forCheck });
-  if (result.outcome === 'bug' || (error instanceof Error && error.name === RECORDING_MISS)) {
+  const expectedOversize =
+    unfitted &&
+    result.row === 2 &&
+    /input is too large|remaining available context/i.test(captured.message);
+  if (
+    (result.outcome === 'bug' && !expectedOversize) ||
+    (error instanceof Error && error.name === RECORDING_MISS)
+  ) {
     return { type: 'error.bug', error: captured, where: `${tier}.generate` };
   }
   if (tier === 'device') {

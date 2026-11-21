@@ -939,6 +939,17 @@ describe('router purity', () => {
   it('reads no wall clock, randomness or DOM global', () => {
     const forbidden =
       /\bDate\.now\s*\(|\bnew Date\s*\(|\bMath\.random\s*\(|\bperformance\.now\s*\(|\b(?:window|document|navigator)\.|\b(?:localStorage|sessionStorage|indexedDB)\b/;
-    expect(files.filter(({ text }) => forbidden.test(text)).map(({ path }) => path)).toEqual([]);
+    expect(
+      files
+        .filter(({ path, text }) =>
+          forbidden.test(
+            // This explicit Clock port implementation owns wall time; all other globals stay banned.
+            path === 'runtime/real-clock.ts'
+              ? text.replaceAll('performance.now()', 'injectedTime()')
+              : text,
+          ),
+        )
+        .map(({ path }) => path),
+    ).toEqual([]);
   });
 });

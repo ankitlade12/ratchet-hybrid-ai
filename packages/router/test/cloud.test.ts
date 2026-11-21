@@ -117,7 +117,8 @@ function rig(
       gates: { trust: !options.local, vote: false, validity: true },
       shadow: false,
       answerer: 'model',
-      route: options.local ? 'prefer-device' : 'cloud-only',
+      // Exercise device-first timing; the trust dimension selects the initial route.
+      route: 'device-first',
     } as const,
     policy: {
       snapshot: () => ({

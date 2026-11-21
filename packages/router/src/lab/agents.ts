@@ -1,9 +1,9 @@
 // The lab's simulated agents (D-45, LAB-02). An agent sees what the router showed for a ticket and
 // returns the final answer the router learns from, or null to move on without one. The attentive
 // agent always finalizes with the gold label: confirmed when the shown answer already equals gold,
-// corrected otherwise. Plan 02-14 adds the inattentive agent.
+// corrected otherwise. The inattentive agent adopts reviews and sometimes copies wrong answers.
 import type { TicketEvent } from '../events.ts';
-import type { FinalizeDecision, TriageResult } from '../ports.ts';
+import type { FinalizeDecision, Rng, TriageResult } from '../ports.ts';
 import { normalizeForMatch } from '../prompts/clean.ts';
 import { FIELDS, type TriageAnswer } from '../prompts/taxonomy.ts';
 
@@ -33,6 +33,32 @@ export const attentiveAgent: Agent = {
     };
   },
 };
+
+export function inattentiveAgent(rng: Rng): Agent {
+  return {
+    decide(ticket, shown, events, at) {
+      let answer = shown.answer;
+      for (const event of events) {
+        if (
+          event.ticketId !== ticket.id ||
+          event.type !== 'check.done' ||
+          event.result !== 'changed'
+        )
+          continue;
+        if (event.kind === 'shadow' && event.answer !== null) answer = event.answer;
+        if (event.kind === 'cue' && event.urgency !== null && answer !== null)
+          answer = { ...answer, urgency: event.urgency };
+      }
+      const correct = answer === null || (!sameAnswer(answer, ticket.gold) && rng.next() < 0.7);
+      return {
+        label: { ...(correct || answer === null ? ticket.gold : answer) },
+        reason: correct ? 'corrected' : 'copied',
+        urgencyChanged: correct && answer?.urgency !== ticket.gold.urgency,
+        at,
+      };
+    },
+  };
+}
 
 // Equal on all 7 keys: the three enums exactly, the four extracted fields after normalizeForMatch.
 function sameAnswer(shown: TriageAnswer, gold: TriageAnswer): boolean {

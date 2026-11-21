@@ -17,8 +17,9 @@ import type {
 } from '../ports.ts';
 import { ticketText } from '../prompts/clean.ts';
 import { sha256Hex } from '../recording.ts';
+import { POLICIES, type PolicyName } from '../runtime/policies.ts';
 import { createRouter } from '../runtime/router.ts';
-import type { Agent, LabTicket } from './agents.ts';
+import { type Agent, attentiveAgent, inattentiveAgent, type LabTicket } from './agents.ts';
 import {
   createMemoryExampleStore,
   createMemoryTicketStore,
@@ -39,15 +40,16 @@ export type LabRecords = {
 
 export type LabRunOptions = {
   tickets: readonly LabTicket[];
-  config: RouterConfig;
-  agent: Agent;
   records: LabRecords;
   seed: number;
   versionKeys: Record<FieldGroup, string>;
   // Replaces the recorded adapter, and may wrap it: make-selftest passes an answer oracle, and
   // plan 02-15's recording tee wraps it with a live fill.
   makeAdapter?: (clock: VirtualClock, recorded: ModelAdapter) => ModelAdapter;
-};
+} & (
+  | { policy: PolicyName; config?: never; agent?: never }
+  | { policy?: never; config: RouterConfig; agent: Agent }
+);
 
 export type LabRun = { run(sink?: EventSink): Promise<TicketEvent[]> };
 
@@ -66,6 +68,15 @@ const LAB_POLICY: EffectivePolicy = Object.freeze({
 });
 
 export function createLabRun(options: LabRunOptions): LabRun {
+  const rngs = labRngs(options.seed);
+  const selected = options.policy === undefined ? options : POLICIES[options.policy];
+  const config = selected.config;
+  const agent: Agent =
+    typeof selected.agent !== 'string'
+      ? selected.agent
+      : selected.agent === 'inattentive'
+        ? inattentiveAgent(rngs.agent)
+        : attentiveAgent;
   const clock = createVirtualClock();
   const recorded = createRecordedAdapter({ ...options.records, clock });
   const examples = createMemoryExampleStore();
@@ -84,9 +95,9 @@ export function createLabRun(options: LabRunOptions): LabRun {
     jobs,
     trust: createMemoryTrustStore({ window: LAB_POLICY.window }),
     policy: { snapshot: () => LAB_POLICY },
-    config: options.config,
+    config,
     clock,
-    rng: mulberry32(options.seed),
+    rng: rngs.router,
     hash,
     versionKeys: options.versionKeys,
   });
@@ -119,7 +130,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
       shown = await clock.runUntil(router.triage(triageInput(ticket), collect));
       for (const job of jobs.take()) await clock.runUntil(router.runJob(job, collect));
       await clock.runUntil(clock.sleep(AGENT_THINK_MS));
-      const decision = options.agent.decide(ticket, shown, [...events], clock.now());
+      const decision = agent.decide(ticket, shown, [...events], clock.now());
       if (decision !== null) await clock.runUntil(router.finalize(ticket.id, decision, collect));
     }
     return all;
@@ -142,6 +153,10 @@ export function mulberry32(seed: number): Rng {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     },
   };
+}
+
+export function labRngs(seed: number): { router: Rng; agent: Rng } {
+  return { router: mulberry32(seed), agent: mulberry32(seed ^ 0x9e3779b9) };
 }
 
 function triageInput(ticket: LabTicket): TriageInput {
