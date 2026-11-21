@@ -36,6 +36,29 @@ type Recorded = DevApiResponse & {
 };
 
 let root: string;
+it('persists a separate progress failure marker without replacing original progress', async () => {
+  const original = '{"broken":true}';
+  await call('POST', '/put?run=stream&file=progress', original);
+  const saved = (await call('GET', '/read?run=stream&file=progress&format=json')).body;
+  const marker = { complete: false, stopped: 'error Error: Invalid progress for stream' };
+  const response = await call(
+    'POST',
+    '/put?run=stream&file=progress-failure',
+    JSON.stringify(marker),
+  );
+  expect(response.statusCode).toBe(200);
+  expect(
+    JSON.parse((await call('GET', '/read?run=stream&file=progress-failure&format=json')).body),
+  ).toEqual(marker);
+  expect((await call('GET', '/read?run=stream&file=progress&format=json')).body).toBe(saved);
+  expect(
+    (
+      await call('POST', '/put?run=stream&file=progress-failure', JSON.stringify(marker), {
+        'sec-fetch-site': 'cross-site',
+      })
+    ).statusCode,
+  ).toBe(403);
+});
 it('reads saved progress JSON with the same origin and path constraints', async () => {
   await call('POST', '/put?run=stream&file=progress', '{"done":41}');
   expect((await call('GET', '/read?run=stream&file=progress&format=json')).body).toContain('41');

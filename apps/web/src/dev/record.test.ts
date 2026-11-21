@@ -195,6 +195,108 @@ it('refuses retained recordings without progress instead of assigning new proven
   expect(f.docs.has('smoke/progress')).toBe(false);
 });
 
+describe('progress failure isolation', () => {
+  for (const corruption of ['json', 'shape', 'read'] as const) {
+    function corrupt(store: RecordStore, name: RunName) {
+      const read = store.read;
+      store.read = async (run, file, format) => {
+        if (run === name && file === 'progress') {
+          if (corruption === 'read') throw new Error('synthetic read failure');
+          return corruption === 'json' ? '{' : '{"broken":true}';
+        }
+        return read(run, file, format);
+      };
+      return read;
+    }
+    it(`ignores unrelated ${corruption} progress for device-only smoke`, async () => {
+      const f = await fixture();
+      corrupt(f.store, 'cloud');
+      corrupt(f.store, 'stream');
+      corrupt(f.store, 'smoke-cloud');
+      await recordSession({ ...f.options, limit: 1 });
+      expect(f.docs.get('smoke/progress')).toMatchObject({ complete: true });
+      expect(f.generate).toHaveBeenCalledOnce();
+      expect(f.docs.has('cloud/progress-failure')).toBe(false);
+    });
+    it(`persists selected ${corruption} failure, preserves evidence and continues independent runs`, async () => {
+      const f = await fixture();
+      const original = { broken: true };
+      f.docs.set('stream/progress', original);
+      const read = corrupt(f.store, 'stream');
+      const options = {
+        ...f.options,
+        runs: ['stream', 'zeroshot'] as RunName[],
+        limit: 1,
+        night: true,
+      };
+      await recordSession(options);
+      expect(f.docs.get('stream/progress')).toEqual(original);
+      expect(f.docs.get('stream/progress-failure')).toMatchObject({
+        complete: false,
+        stopped: expect.any(String),
+      });
+      expect(f.docs.get('zeroshot/progress')).toMatchObject({ complete: true });
+      expect(f.logs.has('stream/records')).toBe(false);
+      expect(f.generate).toHaveBeenCalledOnce();
+      expect(f.docs.get('night/done')).toMatchObject({
+        complete: ['zeroshot'],
+        stopped: [{ run: 'stream', reason: expect.any(String) }],
+        blocked: [],
+      });
+      // A transient read failure must remain stopped even after reads recover.
+      f.store.read = read;
+      f.docs.delete('stream/progress');
+      await recordSession(options);
+      expect(f.generate).toHaveBeenCalledOnce();
+      expect(f.docs.has('stream/progress')).toBe(false);
+    });
+  }
+
+  it('blocks live cloud and recorded replay on unreadable cloud provenance while device runs continue', async () => {
+    const f = await fixture();
+    f.docs.set('cloud/progress', { broken: true });
+    await recordSession({
+      ...f.options,
+      runs: ['smoke-cloud', 'inattentive', 'zeroshot'],
+      limit: 1,
+      night: true,
+    });
+    expect(f.generate).toHaveBeenCalledOnce();
+    expect(f.docs.get('night/done')).toMatchObject({
+      complete: ['zeroshot'],
+      blocked: ['inattentive'],
+      stopped: [{ run: 'smoke-cloud', reason: expect.any(String) }],
+    });
+    expect(f.logs.has('smoke-cloud/records')).toBe(false);
+    expect(f.logs.has('inattentive/records')).toBe(false);
+  });
+
+  it('contains unreadable frozen reconstruction metadata before initializing a model', async () => {
+    const f = await fixture();
+    f.docs.set('stream/progress', { broken: true });
+    await recordSession({ ...f.options, runs: ['frozen'], limit: 1 });
+    expect(f.live).not.toHaveBeenCalled();
+    expect(f.docs.get('frozen/progress')).toMatchObject({
+      complete: false,
+      stopped: expect.any(String),
+    });
+    expect(f.docs.get('stream/progress')).toEqual({ broken: true });
+  });
+
+  it('refuses completed dependency metadata missing provenance', async () => {
+    const f = await fixture();
+    await recordSession({ ...f.options, runs: ['cloud'], limit: 1 });
+    const progress = f.docs.get('cloud/progress') as Record<string, unknown>;
+    delete progress.versionKeys;
+    f.generate.mockClear();
+    f.live.mockClear();
+    await recordSession({ ...f.options, runs: ['smoke-cloud'], limit: 1 });
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.docs.get('cloud/progress-failure')).toMatchObject({ stopped: expect.any(String) });
+    expect(f.docs.get('cloud/progress')).toEqual(progress);
+  });
+});
+
 it('stops a failed durable append and continues the next independent run', async () => {
   const f = await fixture();
   const original = f.store.append;

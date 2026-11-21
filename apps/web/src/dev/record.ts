@@ -23,6 +23,7 @@ import {
   LAB_SEED,
   lockVersions,
   nextRun,
+  type ProgressState,
   type PromptsLock,
   RUN_ORDER,
   type RunName,
@@ -97,7 +98,12 @@ export function requestedRuns(search: URLSearchParams): {
 
 function parseProgress(text: string, run: RunName): Progress | undefined {
   if (!text) return undefined;
-  const value = JSON.parse(text) as Progress;
+  let value: Progress;
+  try {
+    value = JSON.parse(text) as Progress;
+  } catch {
+    throw new Error(`Invalid progress JSON for ${run}`);
+  }
   if (
     value?.run !== run ||
     !Array.isArray(value.ticketIds) ||
@@ -106,6 +112,17 @@ function parseProgress(text: string, run: RunName): Progress | undefined {
     value.done < 0 ||
     !Number.isSafeInteger(value.total) ||
     value.done > value.total ||
+    value.total !== value.ticketIds.length ||
+    typeof value.policy !== 'string' ||
+    typeof value.chrome !== 'string' ||
+    typeof value.promptVersion !== 'string' ||
+    typeof value.startedAt !== 'string' ||
+    typeof value.updatedAt !== 'string' ||
+    !Number.isSafeInteger(value.seed) ||
+    !Number.isSafeInteger(value.shuffleSeed) ||
+    !['triage', 'urgency', 'draft'].every(
+      (group) => typeof value.versionKeys?.[group as keyof Progress['versionKeys']] === 'string',
+    ) ||
     typeof value.complete !== 'boolean' ||
     (value.stopped !== null && typeof value.stopped !== 'string') ||
     !Array.isArray(value.starts) ||
@@ -164,14 +181,41 @@ export async function recordSession(options: {
     cloudModelId: options.env.teacherModelId,
   };
   const progress: Partial<Record<RunName, Progress>> = {};
-  for (const name of new Set<RunName>([...runs, 'stream', 'cloud', 'smoke-cloud'])) {
-    const saved = parseProgress(await store.read(name, 'progress', 'json'), name);
-    if (saved) progress[name] = saved;
+  const states: Partial<Record<RunName, ProgressState>> = {};
+  const loaded = new Set<RunName>();
+  async function loadProgress(name: RunName): Promise<Progress | undefined> {
+    if (loaded.has(name)) return progress[name];
+    if (states[name]?.stopped) throw new Error(`Unusable progress for ${name}`);
+    let failureMarker = false;
+    try {
+      failureMarker = Boolean(await store.read(name, 'progress-failure', 'json'));
+      if (failureMarker)
+        throw new Error(
+          'Persisted progress failure; restore original metadata or use an empty namespace',
+        );
+      const saved = parseProgress(await store.read(name, 'progress', 'json'), name);
+      if (!saved && (await store.read(name, 'records')).trim())
+        throw new Error(
+          'Existing recordings without progress; restore original metadata or use an empty namespace',
+        );
+      if (saved) {
+        progress[name] = saved;
+        states[name] = saved;
+      }
+      loaded.add(name);
+      return saved;
+    } catch (error) {
+      const failed = { complete: false, stopped: failureStop(error) };
+      states[name] = failed;
+      // Preserve the original progress bytes, and never label unproven records with new versions.
+      if (!failureMarker) await store.put(name, 'progress-failure', failed).catch(() => {});
+      throw error;
+    }
   }
   let current: Progress | undefined;
   let heartbeatFailure: unknown;
   let sessionAbort = new AbortController();
-  let cloudStopped = Boolean(progress.cloud?.stopped || progress['smoke-cloud']?.stopped);
+  let cloudStopped = false;
   let live: ModelAdapter | undefined;
   const getLive = () => (live ??= options.live());
   // Serializing writes here also orders the fetch requests from four concurrent workers.
@@ -320,15 +364,14 @@ export async function recordSession(options: {
     } else await lab.run();
   }
   try {
-    for (let name = nextRun(progress, runs); name !== null; name = nextRun(progress, runs)) {
+    for (let name = nextRun(states, runs); name !== null; name = nextRun(states, runs)) {
       const tickets = ordered(name);
       const now = new Date().toISOString();
       const ids = tickets.map((ticket) => ticket.id);
       // Frozen's recorded order includes both the few-shot and zero-shot passes.
       const ticketIds = name === 'frozen' ? [...ids, ...ids] : ids;
-      const saved = progress[name];
-      let canSaveProgress = Boolean(saved);
-      const p = progress[name] ?? {
+      let canSaveProgress = false;
+      let p: Progress = {
         run: name,
         policy: runSpec(name).policy,
         ticketIds,
@@ -345,19 +388,16 @@ export async function recordSession(options: {
         shuffleSeed: SHUFFLE_SEED,
         starts: [],
       };
-      progress[name] = p;
-      current = p;
+      current = undefined;
       heartbeatFailure = undefined;
       sessionAbort = new AbortController();
       try {
-        if (await store.read(name, 'progress-failure', 'json'))
-          throw new Error(
-            'Persisted progress failure; restore original metadata or use an empty namespace',
-          );
-        if (!saved && (await store.read(name, 'records')).trim())
-          throw new Error(
-            'Existing recordings without progress; restore original metadata or use an empty namespace',
-          );
+        const saved = await loadProgress(name);
+        if (saved) p = saved;
+        progress[name] = p;
+        states[name] = p;
+        current = p;
+        if (p.complete || p.stopped) continue;
         canSaveProgress = true;
         if (
           JSON.stringify(p.ticketIds) !== JSON.stringify(ticketIds) ||
@@ -368,6 +408,27 @@ export async function recordSession(options: {
           p.total !== ticketIds.length
         )
           throw new Error('Resume metadata changed (order, policy, seed or versions)');
+        const cloudMode = runSpec(name).cloud;
+        if (cloudMode === 'live') {
+          await loadProgress('cloud');
+          await loadProgress('smoke-cloud');
+          cloudStopped ||= Boolean(states.cloud?.stopped || states['smoke-cloud']?.stopped);
+        }
+        if (cloudMode === 'recorded') {
+          await loadProgress('cloud');
+          if (states.cloud?.stopped) continue;
+        }
+        const dependency = name === 'frozen' ? 'stream' : cloudMode === 'recorded' ? 'cloud' : null;
+        if (dependency) {
+          const prior = await loadProgress(dependency);
+          if (!prior?.complete || prior.stopped)
+            throw new Error(`${name} requires completed ${dependency} progress`);
+          if (
+            prior.seed !== LAB_SEED ||
+            JSON.stringify(prior.versionKeys) !== JSON.stringify(versions.versionKeys)
+          )
+            throw new Error(`${dependency} versions or seed changed`);
+        }
         const stuck = stuckStop(p.starts, p.done, p.total);
         if (stuck) {
           await stop(p, stuck);
@@ -422,34 +483,31 @@ export async function recordSession(options: {
         const reason = failureStop(error);
         p.complete = false;
         p.stopped = reason;
+        states[name] = p;
         if (runSpec(name).cloud === 'live') cloudStopped = true;
         options.status(`${name} stopped: ${reason}`);
         // Keep the stopped state in memory even when the dev writer is unavailable.
         if (canSaveProgress) await save(p).catch(() => {});
-        else
-          await store
-            .put(name, 'progress-failure', { complete: false, stopped: reason })
-            .catch(() => {});
         await store.append(name, 'bugs', { at: new Date().toISOString(), reason }).catch(() => {});
       }
     }
     if (options.night) {
       await store.put('night', 'done', {
         at: new Date().toISOString(),
-        complete: runs.filter((name) => progress[name]?.complete),
+        complete: runs.filter((name) => states[name]?.complete),
         stopped: runs
-          .filter((name) => progress[name]?.stopped)
-          .map((run) => ({ run, reason: progress[run]?.stopped })),
+          .filter((name) => states[name]?.stopped)
+          .map((run) => ({ run, reason: states[run]?.stopped })),
         blocked: runs.filter(
           (name) =>
-            !progress[name]?.complete &&
-            !progress[name]?.stopped &&
+            !states[name]?.complete &&
+            !states[name]?.stopped &&
             runSpec(name).cloud === 'recorded' &&
-            progress.cloud?.stopped,
+            states.cloud?.stopped,
         ),
       });
     }
-    const completed = runs.filter((name) => progress[name]?.complete).length;
+    const completed = runs.filter((name) => states[name]?.complete).length;
     options.status(
       `Session finished: ${completed}/${runs.length} runs complete. Stopped and blocked runs remain recorded in progress.`,
     );
