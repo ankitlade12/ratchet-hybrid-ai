@@ -3,6 +3,7 @@
 // decisions teach trust and the bank from the retained sample and gate results.
 import { triageAgrees } from '../core/agreement.ts';
 import { bankEntryFor } from '../core/bank.ts';
+import { classifyError, type ErrorClassification } from '../core/classify-error.ts';
 import { type FinalizeInput, finalizeOutcomes } from '../core/finalize.ts';
 import {
   completedEnumFields,
@@ -33,6 +34,7 @@ import {
   type FieldGroup,
   type FinalizeDecision,
   type Hasher,
+  type JobQueue,
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
@@ -64,12 +66,14 @@ import {
   TRIAGE_SCHEMA,
 } from '../prompts/schema.ts';
 import type { TriageAnswer } from '../prompts/taxonomy.ts';
+import { createDeviceLane, TRIAGE_WATCHDOG_MS } from './lane.ts';
 
 export type RouterDeps = {
   adapter: ModelAdapter;
   retriever: Retriever;
   examples: ExampleStore;
   tickets: TicketStore;
+  jobs: JobQueue;
   trust: TrustStore;
   policy: PolicySource;
   config: RouterConfig;
@@ -80,6 +84,7 @@ export type RouterDeps = {
 };
 
 export type Router = {
+  laneIdle(): Promise<void>;
   triage(input: TriageInput, sink: EventSink): Promise<TriageResult>;
   finalize(ticketId: string, decision: FinalizeDecision, sink: EventSink): Promise<void>;
 };
@@ -108,9 +113,34 @@ type TicketState = {
 };
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
+type CloudAnswer = {
+  answer: TriageAnswer | null;
+  reason: 'cloud_timeout' | 'cloud_unavailable';
+  retry: boolean;
+};
+export const CLOUD_SHORT_BACKOFF_MS = 30000;
+export const CLOUD_LONG_BACKOFF_MS = 300000;
 
 export function createRouter(deps: RouterDeps): Router {
   const states = new Map<string, TicketState>();
+  const lane = createDeviceLane();
+  // Retained for the check scheduler (02-13); 402 remains blocked for this router lifetime.
+  const cloudHealth = { blockedUntil: 0, shedShadowUntil: 0, retry: true };
+  function rememberFailure(result: ErrorClassification): void {
+    const delay =
+      result.backoff === 'long'
+        ? CLOUD_LONG_BACKOFF_MS
+        : result.backoff === 'short'
+          ? CLOUD_SHORT_BACKOFF_MS
+          : 0;
+    cloudHealth.blockedUntil = Math.max(
+      cloudHealth.blockedUntil,
+      result.retry ? deps.clock.now() + delay : Infinity,
+    );
+    cloudHealth.retry = cloudHealth.retry && result.retry;
+    if (result.shedShadow)
+      cloudHealth.shedShadowUntil = Math.max(cloudHealth.shedShadowUntil, deps.clock.now() + delay);
+  }
 
   function open(ticketId: string, sink: EventSink, cleaned: string): TicketState {
     const known = states.get(ticketId);
@@ -170,7 +200,7 @@ export function createRouter(deps: RouterDeps): Router {
     const first = gate1({
       killSwitch: policy.killSwitch,
       availability,
-      zombie: false,
+      zombie: lane.zombie(),
       tooLong: !fit.ok,
       bankSize: await deps.examples.size(),
       bankMin: policy.bankMinSize,
@@ -184,9 +214,9 @@ export function createRouter(deps: RouterDeps): Router {
     let route: Route = overrides.length > 0 || first.pass ? 'local' : 'cloud';
     emit({ type: 'routed', route, reasons: overrides.length ? overrides : first.reasons });
     const cloudRequest = await cloudTriageRequest(input.ticketId, cleaned, policy, deps.hash);
-    let cloud: Promise<TriageAnswer | null> | null = null;
+    const cloud: { pending: Promise<CloudAnswer> | null } = { pending: null };
     const startCloud = () => {
-      cloud ??= callCloud(input, cloudRequest, emit);
+      cloud.pending ??= callCloud(input, cloudRequest, policy, emit);
     };
     const escalate = (reasons: ReasonCode[]) => {
       if (route !== 'local' || overrides.length > 0) return;
@@ -207,6 +237,15 @@ export function createRouter(deps: RouterDeps): Router {
         ? await deviceTriageRequest(input.ticketId, fit.prompt, deps.hash)
         : null;
     const runDevice = async (): Promise<TriageAnswer | null> => {
+      if (lane.zombie()) {
+        emit({
+          type: 'device.unavailable',
+          reason: 'nano_unavailable',
+          detail: 'zombie',
+          error: null,
+        });
+        return null;
+      }
       if (availability !== 'available') {
         emit({
           type: 'device.unavailable',
@@ -218,17 +257,56 @@ export function createRouter(deps: RouterDeps): Router {
       }
       if (!fit.ok || deviceRequest === null) return null;
       const request = deviceRequest;
-      emit({ type: 'device.started', promptHash: request.promptHash, examples: fit.used });
+      const release = await lane.acquire('foreground');
+      let abandoned = false;
+      const timer = new AbortController();
+      const timeout = deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(
+        () => {
+          abandoned = true;
+          return null;
+        },
+        () => null,
+      );
       let categoryMs: number | null = null;
-      const onText = fieldStream('device', emit, (category, atMs) => {
+      const stream = fieldStream('device', emit, (category, atMs) => {
         categoryMs = atMs;
         checkCategory(category);
       });
-      const outcome = await attempt(() => deps.adapter.generate(request, { onText }));
+      emit({ type: 'device.started', promptHash: request.promptHash, examples: fit.used });
+      const call = attempt(() =>
+        deps.adapter.generate(request, {
+          onText: (delta, atMs) => {
+            if (!abandoned) stream(delta, atMs);
+          },
+        }),
+      );
+      void call.then((result) => {
+        if (abandoned && !result.ok)
+          classifyError(captureError('device', result.error), {
+            superseded: true,
+            forCheck: false,
+          });
+        release();
+      });
+      const outcome = await Promise.race([timeout, call]);
+      timer.abort();
+      if (outcome === null) {
+        state.sampleStatus = 'abandoned';
+        lane.markZombie(call);
+        emit({
+          type: 'device.unavailable',
+          reason: 'nano_unavailable',
+          detail: 'watchdog',
+          error: null,
+        });
+        escalate(['nano_unavailable']);
+        return null;
+      }
       if (!outcome.ok) {
         state.sampleStatus =
           captureError('device', outcome.error).name === 'AbortError' ? 'abandoned' : 'error';
         emit(failureEvent('device', outcome.error));
+        escalate(['nano_unavailable']);
         return null;
       }
       state.sampleStatus = 'completed';
@@ -249,15 +327,33 @@ export function createRouter(deps: RouterDeps): Router {
     };
     // Build the device request before starting either call to keep device-first ordering.
     const device = runDevice();
+    // Let a free lane grant this turn; a queued device must not hold up the cloud.
+    await Promise.resolve();
     if (route === 'cloud') startCloud();
     // On a local route an escalation wakes the cloud call immediately through the stream callback.
     // A primary cloud route can show its answer before the sample finishes.
-    if (cloud === null) await device;
-    const cloudAnswer = cloud === null ? null : await cloud;
+    if (cloud.pending === null) await device;
+    const cloudResult = cloud.pending === null ? null : await cloud.pending;
+    const cloudAnswer = cloudResult?.answer ?? null;
+    const localAnswer = cloudAnswer === null ? await device : null;
     const verified = first.pass && state.gate2?.pass === true && state.gate3?.pass === true;
+    const fallback = cloudResult === null ? localAnswer : state.gate3?.pass ? localAnswer : null;
+    if (cloudResult !== null && cloudAnswer === null && fallback === null) {
+      route = 'deferred';
+      emit({ type: 'routed', route, reasons: [cloudResult.reason] });
+      if (cloudResult.retry) {
+        await deps.jobs.enqueue({
+          id: `${input.ticketId}:cloud_triage`,
+          ticketId: input.ticketId,
+          kind: 'cloud_triage',
+          notBefore: deps.clock.now(),
+        });
+        emit({ type: 'check.queued', kind: 'cloud_triage' });
+      }
+    }
     const shown: Shown =
       cloudAnswer === null
-        ? deviceShown(await device, verified)
+        ? deviceShown(fallback, cloudResult === null && verified)
         : { source: 'in_cloud', verified: true, answer: cloudAnswer };
     const answered = emit({ type: 'answer', ...shown, route, urgencyState: 'as_answered' });
     state.answerAt = answered.at;
@@ -275,10 +371,20 @@ export function createRouter(deps: RouterDeps): Router {
   async function callCloud(
     ticket: TriageInput,
     request: ModelRequest,
+    policy: EffectivePolicy,
     emit: Emit,
-  ): Promise<TriageAnswer | null> {
+  ): Promise<CloudAnswer> {
+    const unavailable: CloudAnswer = {
+      answer: null,
+      reason: 'cloud_unavailable',
+      retry: cloudHealth.retry,
+    };
     const permit = permitCloud(ticket, 'triage');
-    if (permit === null) return null;
+    if (permit === null) return { ...unavailable, retry: false };
+    if (deps.clock.now() < cloudHealth.blockedUntil) {
+      emit({ type: 'cloud.unavailable', kind: 'triage', error: null });
+      return unavailable;
+    }
     // Write-ahead (Pattern 3): the send log holds the entry before the request goes out, so a
     // timeout or a failed call still reads as sent.
     await deps.tickets.appendSend({
@@ -288,16 +394,60 @@ export function createRouter(deps: RouterDeps): Router {
       promptHash: request.promptHash,
     });
     emit({ type: 'cloud.send', kind: 'triage', promptHash: request.promptHash });
-    const outcome = await attempt(() =>
-      deps.adapter.generate(request, { permit, onText: fieldStream('cloud', emit) }),
+    const controller = new AbortController();
+    const timer = new AbortController();
+    let timedOut = false;
+    const timeout = deps.clock.sleep(policy.cloudDeadlineMs, timer.signal).then(
+      () => {
+        timedOut = true;
+        controller.abort();
+        return null;
+      },
+      () => null,
     );
+    const stream = fieldStream('cloud', emit);
+    const call = attempt(() =>
+      deps.adapter.generate(request, {
+        permit,
+        signal: controller.signal,
+        onText: (delta, atMs) => {
+          if (!timedOut) stream(delta, atMs);
+        },
+      }),
+    );
+    void call.then((result) => {
+      if (timedOut && !result.ok)
+        classifyError(captureError('cloud', result.error), { superseded: true, forCheck: false });
+    });
+    const outcome = await Promise.race([timeout, call]);
+    timer.abort();
+    if (outcome === null) {
+      emit({ type: 'cloud.timeout', kind: 'triage', deadlineMs: policy.cloudDeadlineMs });
+      return { answer: null, reason: 'cloud_timeout', retry: true };
+    }
     if (!outcome.ok) {
+      const result = classifyError(captureError('cloud', outcome.error), {
+        superseded: false,
+        forCheck: false,
+      });
+      rememberFailure(result);
       emit(failureEvent('cloud', outcome.error));
-      return null;
+      return { ...unavailable, retry: result.retry };
+    }
+    const parsed = parseTriage(outcome.value.text);
+    if (!parsed.ok || outcome.value.finishReason === 'MAX_TOKENS') {
+      const error = new ModelCallError({
+        tier: 'cloud',
+        name: 'CloudOutputError',
+        code: outcome.value.finishReason === 'MAX_TOKENS' ? 'max-tokens' : 'unparseable',
+        message: 'Cloud output is incomplete or invalid',
+      });
+      rememberFailure(classifyError(error.captured, { superseded: false, forCheck: false }));
+      emit(failureEvent('cloud', error));
+      return unavailable;
     }
     emit({ type: 'cloud.done', kind: 'triage', latencyMs: outcome.value.latencyMs });
-    const parsed = parseTriage(outcome.value.text);
-    return parsed.ok ? parsed.answer : null;
+    return { ...unavailable, answer: parsed.answer };
   }
 
   async function finalize(
@@ -384,7 +534,12 @@ export function createRouter(deps: RouterDeps): Router {
     }
   }
 
-  return { triage, finalize };
+  async function laneIdle(): Promise<void> {
+    if (!lane.busy()) return;
+    const release = await lane.acquire('background');
+    release();
+  }
+  return { triage, finalize, laneIdle };
 }
 
 // The device request for an already chosen prompt (D-16). Tests, the self-test generator (plan
@@ -514,18 +669,17 @@ async function attempt<T>(call: () => Promise<T>): Promise<Attempt<T>> {
   }
 }
 
-// D-41: a recording miss is a bug in the run, never an answer. Plan 02-11's classifyError sorts every
-// other failure; until then a failed call makes its tier unavailable for this ticket, which never
-// counts as a disagreement (spike condition 7).
+// D-41 recording misses remain replay bugs independently of SDK failure classification.
 function failureEvent(tier: Tier, error: unknown): TicketEventBody {
   const captured = captureError(tier, error);
-  if (error instanceof Error && error.name === RECORDING_MISS) {
+  const result = classifyError(captured, { superseded: false, forCheck: false });
+  if (result.outcome === 'bug' || (error instanceof Error && error.name === RECORDING_MISS)) {
     return { type: 'error.bug', error: captured, where: `${tier}.generate` };
   }
   if (tier === 'device') {
     return {
       type: 'device.unavailable',
-      reason: 'nano_unavailable',
+      reason: result.reason === 'nano_missing' ? 'nano_missing' : 'nano_unavailable',
       detail: 'error',
       error: captured,
     };

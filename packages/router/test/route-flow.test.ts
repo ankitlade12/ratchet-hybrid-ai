@@ -5,6 +5,8 @@ import {
   createMemoryTicketStore,
   createMemoryTrustStore,
 } from '../src/lab/memory-stores.ts';
+import { createSyncJobQueue } from '../src/lab/sync-queue.ts';
+import { createVirtualClock } from '../src/lab/virtual-clock.ts';
 import type { ModelAdapter, ModelRequest, TrustStore } from '../src/ports.ts';
 import { DEVICE_TOKEN_CAP, OUTPUT_RESERVE } from '../src/prompts/fit.ts';
 import { answerJson, buildTriagePrompt, SYSTEM_PROMPT_TRIAGE } from '../src/prompts/prompt.ts';
@@ -31,6 +33,7 @@ async function run(
     cloudChunks?: string[];
   } = {},
 ) {
+  const clock = createVirtualClock();
   const events: TicketEvent[] = [];
   const calls: ModelRequest[] = [];
   const examples = createMemoryExampleStore();
@@ -119,14 +122,17 @@ async function run(
       answerer: 'model',
       route: 'device-first',
     } as const,
-    clock: { now: () => 0, sleep: async () => {} },
+    clock,
+    jobs: createSyncJobQueue(),
     rng: { next: () => 0 },
     hash: async () => 'a'.repeat(64),
     versionKeys: { triage: 'v1', urgency: 'v1', draft: 'v1' },
   };
-  const result = await createRouter(deps).triage(
-    { ticketId: 'target', text: options.text ?? 'Refund please', localOnly: false, online: true },
-    (e) => events.push(e),
+  const result = await clock.runUntil(
+    createRouter(deps).triage(
+      { ticketId: 'target', text: options.text ?? 'Refund please', localOnly: false, online: true },
+      (e) => events.push(e),
+    ),
   );
   return { result, events, calls };
 }
@@ -147,6 +153,28 @@ it('escalates a disagreeing category before device completion', async () => {
   const escalation = events.findIndex((e) => e.type === 'routed' && e.route === 'cloud');
   expect(escalation).toBeGreaterThan(events.findIndex((e) => e.type === 'device.field'));
   expect(escalation).toBeLessThan(events.findIndex((e) => e.type === 'device.done'));
+});
+
+it('ignores nested categories and streams the escaped top-level category without escalating', async () => {
+  const device = JSON.stringify({ extra: { category: 'shipping_delay' }, ...answer }).replace(
+    '"category":"refund_request"',
+    '"category":"refund_\\u0072equest"',
+  );
+  const { result, events, calls } = await run({
+    device,
+    chunks: [
+      '{"extra":{"category":"shipping_delay"},',
+      '"category":"refund_\\u0072equest",',
+      '"urgency":"medium","sentiment":"negative"}',
+    ],
+  });
+  expect(result).toMatchObject({ route: 'local', source: 'on_device', verified: true });
+  expect(calls.map((c) => c.tier)).toEqual(['device']);
+  expect(events.filter((e) => e.type === 'device.field' && e.key === 'category')).toEqual([
+    expect.objectContaining({ value: 'refund_request' }),
+  ]);
+  expect(events.filter((e) => e.type === 'gate' && e.gate === 2)).toHaveLength(1);
+  expect(events).toContainEqual(expect.objectContaining({ type: 'device.done', categoryMs: 1 }));
 });
 
 it('escalates a demoted category even when its vote agrees', async () => {

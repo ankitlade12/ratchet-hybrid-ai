@@ -39,6 +39,7 @@ import {
   type TriageInput,
   URGENCY_STATES,
 } from '../src/index.ts';
+import { createSyncJobQueue } from '../src/lab/sync-queue.ts';
 
 const POLICY_DEFAULTS: EffectivePolicy = {
   tau: POLICY.trust_tau.default,
@@ -153,7 +154,14 @@ function rig(
     events.push(event);
   };
   let now = 1000;
-  const clock: Clock = { now: () => now, sleep: async () => {} };
+  // These spine tests set event time directly and never advance to a deadline.
+  const clock: Clock = {
+    now: () => now,
+    sleep: (_ms, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }),
+  };
   const sendLog: SendLogEntry[] = [];
   const tickets: TicketStore = {
     async appendSend(entry) {
@@ -238,6 +246,7 @@ function rig(
     retriever,
     examples,
     tickets,
+    jobs: createSyncJobQueue(),
     trust: {
       async snapshot() {
         return { bound: 0.99, n: 100, agree: 100, demoted: [] };
@@ -669,7 +678,14 @@ describe('the spine: adapter failures', () => {
   it('turns a device RecordingMiss into error.bug and no device answer', async () => {
     const r = rig({ bank: BANK, device: { error: recordingMiss('device') } });
     const result = await r.router.triage(input(), r.sink);
-    expect(types(r.events).slice(4)).toEqual(['device.started', 'error.bug', 'answer']);
+    expect(types(r.events).slice(4)).toEqual([
+      'device.started',
+      'error.bug',
+      'routed',
+      'cloud.send',
+      'cloud.done',
+      'answer',
+    ]);
     expect(single(r.events, 'error.bug')).toMatchObject({
       error: {
         tier: 'device',
@@ -678,7 +694,12 @@ describe('the spine: adapter failures', () => {
       },
       where: 'device.generate',
     });
-    expect(result).toMatchObject({ route: 'local', source: 'none', verified: false, answer: null });
+    expect(result).toMatchObject({
+      route: 'cloud',
+      source: 'in_cloud',
+      verified: true,
+      answer: CLOUD_ANSWER,
+    });
   });
 
   it('turns a cloud RecordingMiss into error.bug and never answers from the cloud', async () => {
@@ -712,13 +733,20 @@ describe('the spine: adapter failures', () => {
     const captured = { tier: 'device', name: 'UnknownError', message: 'kErrorUnknown' } as const;
     const r = rig({ bank: BANK, device: { error: new ModelCallError(captured) } });
     const result = await r.router.triage(input(), r.sink);
-    expect(types(r.events).slice(4)).toEqual(['device.started', 'device.unavailable', 'answer']);
+    expect(types(r.events).slice(4)).toEqual([
+      'device.started',
+      'device.unavailable',
+      'routed',
+      'cloud.send',
+      'cloud.done',
+      'answer',
+    ]);
     expect(single(r.events, 'device.unavailable')).toMatchObject({
       reason: 'nano_unavailable',
       detail: 'error',
       error: captured,
     });
-    expect(result).toMatchObject({ source: 'none', answer: null });
+    expect(result).toMatchObject({ source: 'in_cloud', answer: CLOUD_ANSWER });
   });
 
   it('marks the cloud unavailable on a cloud ModelCallError and shows the device answer unverified', async () => {

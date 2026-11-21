@@ -8,6 +8,7 @@ import {
   createMemoryTicketStore,
   createMemoryTrustStore,
 } from '../src/lab/memory-stores.ts';
+import { createSyncJobQueue } from '../src/lab/sync-queue.ts';
 import { createVirtualClock } from '../src/lab/virtual-clock.ts';
 import { POLICY } from '../src/policy.ts';
 import type { BankEntry, FinalizeDecision, ModelAdapter, ModelRequest } from '../src/ports.ts';
@@ -136,6 +137,7 @@ async function setup(
     trust,
     retriever: examples.retriever(),
     tickets: createMemoryTicketStore(),
+    jobs: createSyncJobQueue(),
     clock,
     hash: async () => 'a'.repeat(64),
     rng: { next: () => 1 },

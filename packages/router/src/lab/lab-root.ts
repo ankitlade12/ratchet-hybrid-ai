@@ -24,6 +24,7 @@ import {
   createMemoryTrustStore,
 } from './memory-stores.ts';
 import { createRecordedAdapter } from './recorded-adapter.ts';
+import { createSyncJobQueue } from './sync-queue.ts';
 import { createVirtualClock, type VirtualClock } from './virtual-clock.ts';
 
 // The simulated agent's time between a ticket's triage settling and its decision. It is above the
@@ -78,6 +79,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
     retriever: examples.retriever(),
     examples,
     tickets: createMemoryTicketStore(),
+    jobs: createSyncJobQueue(),
     trust: createMemoryTrustStore({ window: LAB_POLICY.window }),
     policy: { snapshot: () => LAB_POLICY },
     config: options.config,
@@ -92,6 +94,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
   async function run(sink?: EventSink): Promise<TicketEvent[]> {
     const all: TicketEvent[] = [];
     for (const ticket of options.tickets) {
+      await clock.runUntil(router.laneIdle());
       const events: TicketEvent[] = [];
       const collect: EventSink = (event) => {
         events.push(event);
