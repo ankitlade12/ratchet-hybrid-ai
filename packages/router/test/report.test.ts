@@ -1,11 +1,23 @@
 // The replay report (plan 02-18, D-45, ROUTE-01): one TicketEvent stream becomes the learning-curve
 // series, per-group agreement with n and a 95% Wilson interval, shadow and cue checks, demotions and
-// latency by route. Every case below builds its events by hand, so each expectation is computed
-// here, independently of the builder.
-import { describe, expect, it } from 'vitest';
-import { buildReport, formatRate, type ReportInputMeta, wilson } from '../scripts/report.ts';
+// latency by route. The builder's cases build their events by hand, so each expectation is computed
+// here, independently of the builder. The chart and CLI cases replay the rig's synthetic recordings.
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { main, recordSetFor } from '../scripts/replay.ts';
+import {
+  buildReport,
+  formatRate,
+  type Report,
+  type ReportInputMeta,
+  wilson,
+} from '../scripts/report.ts';
+import { lineChart } from '../scripts/svg.ts';
 import type {
   Category,
+  PolicyName,
   Route,
   TicketEvent,
   TicketEventBody,
@@ -13,6 +25,16 @@ import type {
   Urgency,
   UrgencyState,
 } from '../src/index.ts';
+import {
+  RIG_CHROME,
+  RIG_FROZEN,
+  RIG_NANO,
+  RIG_SEED,
+  RIG_SHUFFLE_SEED,
+  RIG_SHUFFLED,
+  RIG_STREAM,
+  writeRigRecordings,
+} from './recordings-rig.ts';
 
 const META: ReportInputMeta = {
   policy: 'ratchet',
@@ -435,5 +457,252 @@ describe('buildReport', () => {
     expect([report.misses, report.bugs]).toEqual([0, 0]);
     expect(numbers(report).every(Number.isFinite)).toBe(true);
     expect(JSON.parse(JSON.stringify(report))).toEqual(report);
+  });
+});
+
+describe('lineChart', () => {
+  const series = [
+    {
+      name: 'local share',
+      points: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0.5 },
+        { x: 2, y: 1 },
+      ],
+    },
+    {
+      name: 'triage agreement',
+      points: [
+        { x: 1, y: 1, label: '1/1' },
+        { x: 2, y: 0.5, label: '1/2' },
+      ],
+      band: [
+        { x: 1, lo: 0.2, hi: 1 },
+        { x: 2, lo: 0.1, hi: 0.9 },
+      ],
+    },
+  ];
+  const spec = {
+    width: 640,
+    height: 320,
+    title: 'ratchet x stream',
+    xLabel: 'ticket',
+    yLabel: 'share',
+  };
+
+  it('draws one svg with a path per series, a polygon per band, axis labels and a legend', () => {
+    const svg = lineChart({ ...spec, series });
+    expect(svg.match(/<svg[\s>]/g)).toHaveLength(1);
+    expect(svg.match(/<path /g)).toHaveLength(2);
+    expect(svg.match(/<polygon /g)).toHaveLength(1);
+    expect(svg).toContain('>ticket</text>');
+    expect(svg).toContain('>share</text>');
+    const legend = /<g class="legend"[^>]*>(.*?)<\/g>/s.exec(svg)?.[1] ?? '';
+    for (const { name } of series) expect(legend).toContain(`>${name}</text>`);
+    expect(svg).not.toContain('NaN');
+  });
+
+  it('stays free of NaN with no points and escapes the text it prints', () => {
+    const svg = lineChart({
+      ...spec,
+      title: 'a <b> & "c"',
+      series: [{ name: '<script>', points: [] }],
+    });
+    expect(svg.match(/<path /g)).toHaveLength(1);
+    expect(svg).not.toContain('NaN');
+    expect(svg).not.toContain('<script>');
+    expect(svg).toContain('&lt;script&gt;');
+    expect(svg).toContain('a &lt;b&gt; &amp; &quot;c&quot;');
+  });
+});
+
+describe('recordSetFor', () => {
+  const both = { device: ['stream', 'frozen'], cloud: 'cloud' };
+  const zero = { device: ['zeroshot', 'frozen'], cloud: 'cloud' };
+  const cloudOnly = { device: [], cloud: 'cloud' };
+  const expected: Record<string, { device: string[]; cloud: string }> = {
+    'always-cloud x stream': cloudOnly,
+    'bank-no-gates x stream': { device: ['stream'], cloud: 'cloud' },
+    'vote-only x stream': cloudOnly,
+    'ratchet-no-shadow x stream': { device: ['stream'], cloud: 'cloud' },
+    'ratchet x stream': { device: ['stream'], cloud: 'cloud' },
+    'ratchet x shuffled': { device: ['shuffled'], cloud: 'cloud' },
+    'ratchet x stream-repeat': { device: ['stream-repeat'], cloud: 'cloud' },
+    'firebase-default x zeroshot': { device: ['zeroshot'], cloud: 'cloud' },
+    'cascade-no-learning x zeroshot': { device: ['zeroshot'], cloud: 'cloud' },
+    'inattentive x inattentive': { device: ['inattentive'], cloud: 'cloud' },
+    'ratchet x frozen': both,
+    'ratchet-no-shadow x frozen': both,
+    'bank-no-gates x frozen': both,
+    'vote-only x frozen': cloudOnly,
+    'firebase-default x frozen': zero,
+    'cascade-no-learning x frozen': zero,
+    'always-cloud x frozen': cloudOnly,
+  };
+
+  it('returns the record set plan 02-16 proved for each of the 17 coverage pairs', () => {
+    for (const [pair, set] of Object.entries(expected)) {
+      const [policy, run] = pair.split(' x ') as [PolicyName, string];
+      expect(recordSetFor(policy, run), pair).toEqual(set);
+    }
+  });
+
+  it('refuses a pair whose record set is not defined', () => {
+    expect(() => recordSetFor('inattentive', 'frozen')).toThrow(
+      'no record set for inattentive x frozen',
+    );
+    expect(() => recordSetFor('ratchet', 'cloud')).toThrow('no record set for ratchet x cloud');
+  });
+});
+
+describe('replay CLI', () => {
+  let base = '';
+  beforeAll(async () => {
+    base = mkdtempSync(join(tmpdir(), 'ratchet-rig-'));
+    await writeRigRecordings(base);
+  }, 60_000);
+
+  const scratch = (name: string) => mkdtempSync(join(tmpdir(), `ratchet-${name}-`));
+  function copy(): string {
+    const dir = scratch('rig-copy');
+    cpSync(base, dir, { recursive: true });
+    return dir;
+  }
+  function edit(path: string, change: (value: Record<string, unknown>) => void): void {
+    const value = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    change(value);
+    writeFileSync(path, JSON.stringify(value));
+  }
+  function lines(path: string): string[] {
+    return readFileSync(path, 'utf8').trimEnd().split('\n');
+  }
+  async function replay(args: string[]) {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(args, {
+      log: (line) => out.push(line),
+      error: (line) => err.push(line),
+    });
+    return { code, out, err, all: [...out, ...err].join('\n') };
+  }
+  const report = (dir: string, name: string) =>
+    JSON.parse(readFileSync(join(dir, name), 'utf8')) as Report;
+  const pair = (policy: string, run: string, recordings: string, out: string) => [
+    '--policy',
+    policy,
+    '--run',
+    run,
+    '--recordings',
+    recordings,
+    '--out',
+    out,
+  ];
+
+  it('writes the report and chart and names recorded outputs, the run, Chrome and Nano', async () => {
+    const out = scratch('out');
+    const result = await replay([...pair('ratchet', 'stream', base, out), '--limit', '3']);
+    expect(result.err).toEqual([]);
+    expect(result.code).toBe(0);
+    expect(result.out[0]).toContain('recorded outputs');
+    expect(result.out[0]).toContain('device run stream');
+    expect(result.out[0]).toContain(`Chrome ${RIG_CHROME}`);
+    expect(result.out[0]).toContain(`Nano ${RIG_NANO}`);
+    expect(result.out.some((line) => line.startsWith('triage agreement: '))).toBe(true);
+    const json = report(out, 'ratchet-stream.json');
+    expect(json.meta).toMatchObject({ policy: 'ratchet', run: 'stream', adapter: 'recorded' });
+    expect(json.series.map((point) => point.ticketId)).toEqual(RIG_STREAM.slice(0, 3));
+    const svg = readFileSync(join(out, 'ratchet-stream.svg'), 'utf8');
+    expect(svg).toMatch(/^<svg /);
+    expect(svg).not.toContain('NaN');
+  });
+
+  it('exits 1 and reports the miss when a requested record is missing, unless --allow-misses', async () => {
+    const dir = copy();
+    const path = join(dir, 'stream', 'records.jsonl');
+    const kept = lines(path);
+    const dropped = (JSON.parse(kept[2] ?? '{}') as { key: string }).key;
+    writeFileSync(path, `${kept.filter((_, index) => index !== 2).join('\n')}\n`);
+    const out = scratch('out');
+    const failed = await replay(pair('ratchet', 'stream', dir, out));
+    expect(failed.code).toBe(1);
+    expect(failed.all).toContain('1 miss');
+    expect(failed.all).toContain(dropped);
+    const allowed = await replay([...pair('ratchet', 'stream', dir, out), '--allow-misses']);
+    expect(allowed.code).toBe(0);
+    expect(report(out, 'ratchet-stream.json').misses).toBe(1);
+  });
+
+  it('replays with the progress seed and refuses one that is missing or not an integer', async () => {
+    const out = scratch('out');
+    expect((await replay(pair('ratchet', 'stream', base, out))).code).toBe(0);
+    expect(report(out, 'ratchet-stream.json').meta.seed).toBe(RIG_SEED);
+    for (const seed of [undefined, String(RIG_SEED), 1.5]) {
+      const dir = copy();
+      edit(join(dir, 'stream', 'progress.json'), (progress) => {
+        if (seed === undefined) delete progress.seed;
+        else progress.seed = seed;
+      });
+      const result = await replay(pair('ratchet', 'stream', dir, out));
+      expect(result.code).toBe(1);
+      expect(result.err.join('\n')).toContain('progress stream: seed missing or not an integer');
+    }
+  });
+
+  it("draws the inattentive agent from the progress seed, so another seed breaks the run's keys", async () => {
+    const out = scratch('out');
+    expect((await replay(pair('inattentive', 'inattentive', base, out))).code).toBe(0);
+    const dir = copy();
+    edit(join(dir, 'inattentive', 'progress.json'), (progress) => {
+      progress.seed = RIG_SEED + 1;
+    });
+    const result = await replay(pair('inattentive', 'inattentive', dir, out));
+    expect(result.code).toBe(1);
+    expect(result.all).toMatch(/miss|key order differs/);
+  });
+
+  it("replays in the progress order and reports the shuffled run's seed without deriving it", async () => {
+    const out = scratch('out');
+    const result = await replay(pair('ratchet', 'shuffled', base, out));
+    expect(result.all).not.toContain('FAILED');
+    expect(result.code).toBe(0);
+    const json = report(out, 'ratchet-shuffled.json');
+    expect(json.series.map((point) => point.ticketId)).toEqual(RIG_SHUFFLED);
+    expect(json.meta.shuffleSeed).toBe(RIG_SHUFFLE_SEED);
+  });
+
+  it('replays frozen as its stream-phase record set, then the frozen tickets on a fixed bank', async () => {
+    const dir = copy();
+    edit(join(dir, 'frozen', 'progress.json'), (progress) => {
+      progress.seed = 7;
+    });
+    const out = scratch('out');
+    for (const [policy, phase] of [
+      ['ratchet', 'stream'],
+      ['firebase-default', 'zeroshot'],
+    ] as const) {
+      const result = await replay(pair(policy, 'frozen', dir, out));
+      expect(result.all).not.toContain('FAILED');
+      expect(result.code).toBe(0);
+      const json = report(out, `${policy}-frozen.json`);
+      expect(json.meta.seed).toBe(7);
+      expect(json.meta.passes).toEqual([
+        { run: phase, tickets: RIG_STREAM.length, fixedBank: false },
+        { run: 'frozen', tickets: RIG_FROZEN.length, fixedBank: true },
+      ]);
+      expect(json.series.map((point) => point.ticketId)).toEqual([...RIG_STREAM, ...RIG_FROZEN]);
+      // A fixed bank finalizes nothing, so no trust outcome joins during the frozen pass.
+      const frozenN = json.series.slice(RIG_STREAM.length).map((point) => point.triageN);
+      expect(new Set(frozenN).size).toBe(1);
+    }
+  });
+
+  it("names the first index where a home pair's device key order differs from its file", async () => {
+    const dir = copy();
+    const path = join(dir, 'stream', 'records.jsonl');
+    const [first, second, third, ...rest] = lines(path);
+    writeFileSync(path, `${[first, third, second, ...rest].join('\n')}\n`);
+    const result = await replay(pair('ratchet', 'stream', dir, scratch('out')));
+    expect(result.code).toBe(1);
+    expect(result.all).toContain('device key order differs from the stream records at index 1');
   });
 });

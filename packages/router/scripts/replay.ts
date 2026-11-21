@@ -241,7 +241,16 @@ export async function smokeReplay(root: string): Promise<number> {
   return events.length;
 }
 
-async function main(args: readonly string[]): Promise<number> {
+export type RecordSet = { device: string[]; cloud: string | null };
+
+// Not implemented yet: plan 02-18 Task 2 writes the tests first.
+export function recordSetFor(_policy: string, _run: string): RecordSet {
+  return { device: [], cloud: null };
+}
+
+export type Output = { log(line: string): void; error(line: string): void };
+
+export async function main(args: readonly string[], io: Output = console): Promise<number> {
   if (args.length === 1 && args[0] === '--self-test') return selfTest();
   if (
     args[0] === '--smoke-replay' &&
@@ -261,7 +270,7 @@ async function main(args: readonly string[]): Promise<number> {
       return 1;
     }
   }
-  console.error('usage: node packages/router/scripts/replay.ts --self-test');
+  io.error('usage: node packages/router/scripts/replay.ts --self-test');
   return 2;
 }
 
