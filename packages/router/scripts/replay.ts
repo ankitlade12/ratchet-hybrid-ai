@@ -402,7 +402,7 @@ export type StampsFile = {
 
 function parseStamps(text: string): StampsFile {
   const value = JSON.parse(text) as Record<string, unknown> | null;
-  const text_ = (field: unknown) => (typeof field === 'string' && field !== '' ? field : null);
+  const nonEmpty = (field: unknown) => (typeof field === 'string' && field !== '' ? field : null);
   const manifests = Array.isArray(value?.nano) ? (value.nano as unknown[]) : [];
   const nano = manifests
     .map((manifest) => {
@@ -418,13 +418,13 @@ function parseStamps(text: string): StampsFile {
       return `${version}${base}`;
     })
     .filter((entry) => entry !== null);
-  const brand = text_(value?.brand);
-  const chrome = text_(value?.chrome);
+  const brand = nonEmpty(value?.brand);
+  const chrome = nonEmpty(value?.chrome);
   return {
     chrome: chrome === null ? null : brand === null ? chrome : `${brand} ${chrome}`,
     nano: nano.length === 0 ? null : nano.join(', '),
-    lockHash: text_(value?.lockHash),
-    datasetHash: text_(value?.datasetHash),
+    lockHash: nonEmpty(value?.lockHash),
+    datasetHash: nonEmpty(value?.datasetHash),
   };
 }
 
