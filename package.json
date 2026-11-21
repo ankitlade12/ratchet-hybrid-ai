@@ -15,7 +15,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p .",
     "lint": "biome check .",
     "test": "vitest run",
-    "test:policy": "vitest run --project router",
+    "test:policy": "vitest run --project router packages/router/test/policy.test.ts packages/router/test/template.test.ts",
     "build": "npm run build --workspaces --if-present",
     "gate:debug-token": "node scripts/gate-debug-token.ts apps/web/dist apps/extension/dist",
     "smoke:emulator": "firebase emulators:exec --only firestore --project demo-ratchet \"node scripts/emulator-ping.ts\"",

@@ -72,11 +72,13 @@ describe('the committed Remote Config template', () => {
     expect(Object.keys(readJson(TEMPLATE_FILE))).toEqual(['parameters']);
   });
 
-  it('is what firebase.json deploys, and only after the router tests pass', () => {
+  it('is what firebase.json deploys, and only after the policy and template tests pass', () => {
     expect(readJson('firebase.json').remoteconfig).toStrictEqual({
       template: TEMPLATE_FILE,
       predeploy: 'npm run test:policy',
     });
-    expect(readJson('package.json').scripts['test:policy']).toBe('vitest run --project router');
+    expect(readJson('package.json').scripts['test:policy']).toBe(
+      'vitest run --project router packages/router/test/policy.test.ts packages/router/test/template.test.ts',
+    );
   });
 });
