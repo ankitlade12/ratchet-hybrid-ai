@@ -15,6 +15,7 @@ import {
 import { GoogleAIBackend, getAI } from 'firebase/ai';
 import { createLiveModelAdapter } from '../adapters/live-model.ts';
 import { getFirebase } from '../platform/firebase.ts';
+import { loadLiveCheckTickets, runDeadlineCheck, runOverlapCheck } from './live-checks.ts';
 import { recordCloud } from './record-cloud.ts';
 import { createRecordingTee } from './recording-tee.ts';
 import {
@@ -537,7 +538,40 @@ async function startPage() {
   const status = (message: string) => {
     if (output) output.textContent = message;
   };
-  if (new URLSearchParams(location.search).get('autorun') !== '1') return;
+  const search = new URLSearchParams(location.search);
+  const check = search.get('check');
+  if (check !== null) {
+    const store = devStore();
+    status('Running live check…');
+    try {
+      if (check !== 'overlap' && check !== 'deadline') throw new Error('Unknown live check');
+      const options = {
+        tickets: await loadLiveCheckTickets(),
+        live: createLiveModelAdapter({
+          ai: getAI(getFirebase().app, { backend: new GoogleAIBackend() }),
+        }),
+        write: (name: string, result: unknown) => store.put('checks', name, result),
+      };
+      const result =
+        check === 'overlap' ? await runOverlapCheck(options) : await runDeadlineCheck(options);
+      status(`${check}: ${result.pass ? 'pass' : 'fail'} (${result.failures.length} failures)`);
+    } catch (error) {
+      // Redacted like every recording stop. Only the two known names ever name a result file.
+      const reason = `Live check could not start: ${failureStop(error)}`;
+      if (check === 'overlap' || check === 'deadline')
+        await store
+          .put('checks', check, {
+            at: new Date().toISOString(),
+            pass: false,
+            failures: [reason],
+            events: [],
+          })
+          .catch(() => {});
+      status(reason);
+    }
+    return;
+  }
+  if (search.get('autorun') !== '1') return;
   status('Checking recorder lock and dataset…');
   try {
     const selection = requestedRuns(new URLSearchParams(location.search));
