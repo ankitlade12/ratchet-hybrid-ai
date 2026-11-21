@@ -657,7 +657,9 @@ describe('replay CLI', () => {
     });
     const result = await replay(pair('inattentive', 'inattentive', dir, out));
     expect(result.code).toBe(1);
-    expect(result.all).toMatch(/miss|key order differs/);
+    expect(result.err.join('\n')).toMatch(
+      /^replay: FAILED: (\d+ miss|.*device key order differs)/m,
+    );
   });
 
   it("replays in the progress order and reports the shuffled run's seed without deriving it", async () => {

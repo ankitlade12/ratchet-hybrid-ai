@@ -139,16 +139,26 @@ type TicketFacts = {
   latency: { route: Route; ms: number } | null;
 };
 
+// The local share's rule: a verified answer on the local route from Nano or the example vote, so
+// the ticket's text stayed on the device.
+export function answeredLocally(answer: {
+  route: Route | null;
+  source: Source | 'vote' | 'none';
+  verified: boolean;
+}): boolean {
+  return (
+    answer.route === 'local' &&
+    answer.verified &&
+    (answer.source === 'on_device' || answer.source === 'vote')
+  );
+}
+
 function factsOf(ticketId: string, events: readonly TicketEvent[]): TicketFacts {
   const answers = events.filter((event): event is Of<'answer'> => event.type === 'answer');
   const last = answers.at(-1);
   const received = events.find((event): event is Of<'received'> => event.type === 'received');
   const shown = answers.find((event) => event.source !== 'none');
-  const local =
-    last !== undefined &&
-    last.route === 'local' &&
-    last.verified &&
-    (last.source === 'on_device' || last.source === 'vote');
+  const local = last !== undefined && answeredLocally(last);
   // The router samples only these (runtime/router.ts): an accepted on-device answer on the local
   // route for a ticket that is not local-only.
   const shadowEligible =
