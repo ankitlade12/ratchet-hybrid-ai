@@ -42,6 +42,22 @@ export function shouldReopen(
 ): boolean {
   return age !== null && age > 600_000 && !done && now - lastOpen >= 1_800_000;
 }
+/**
+ * `/usr/bin/open` arguments that re-open the record page. `open -a "Google Chrome" <url>` hands
+ * the URL to whichever running Chrome LaunchServices picks, which can be another instance with
+ * its own --user-data-dir. `-n` starts a Chrome process on the default user-data-dir instead:
+ * its process singleton forwards `--new-window <url>` to the user's running Chrome (the profile
+ * where Nano lives) and exits, or it becomes that Chrome when none is running.
+ */
+export function reopenArgs(): string[] {
+  return [
+    '-na',
+    'Google Chrome',
+    '--args',
+    '--new-window',
+    'http://localhost:5173/dev/record.html?autorun=1',
+  ];
+}
 function command(file: string, args: string[]): string {
   return execFileSync(file, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
@@ -87,11 +103,7 @@ async function main(args: string[]): Promise<number> {
     );
     if (lockTest) samples.push(current);
     else if (shouldReopen(age, existsSync('.recordings/night/done.json'), Date.now(), lastOpen)) {
-      command('/usr/bin/open', [
-        '-a',
-        'Google Chrome',
-        'http://localhost:5173/dev/record.html?autorun=1',
-      ]);
+      command('/usr/bin/open', reopenArgs());
       lastOpen = Date.now();
     }
     if (lockTest && Date.now() >= until) break;

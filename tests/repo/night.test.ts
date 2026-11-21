@@ -38,6 +38,20 @@ test('watch only reopens stale measured heartbeats with a thirty minute cooldown
   expect(shouldReopen(600_000, false, 2_000_000, 0)).toBe(false);
 });
 
+test('watch reopens the record page in the default-profile Chrome, not whichever instance open -a picks', async () => {
+  const { reopenArgs } = await import('../../scripts/night/night-watch.ts');
+  // `open -a "Google Chrome" <url>` can hand the URL to another running Chrome (a headless
+  // instance with its own --user-data-dir). A new default-profile process forwards
+  // `--new-window <url>` to the user's Chrome, where Nano lives, so the URL must follow --args.
+  expect(reopenArgs()).toEqual([
+    '-na',
+    'Google Chrome',
+    '--args',
+    '--new-window',
+    'http://localhost:5173/dev/record.html?autorun=1',
+  ]);
+});
+
 test('stamps copy the lock hash and discover every Nano manifest', async () => {
   const m = await import('../../scripts/night/stamps.ts');
   const root = mkdtempSync(join(tmpdir(), 'ratchet-night-'));
