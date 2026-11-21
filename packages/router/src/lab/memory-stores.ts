@@ -1,4 +1,4 @@
-import { shouldAutoExclude } from '../core/bank.ts';
+import { bankEntryFor, shouldAutoExclude } from '../core/bank.ts';
 import { applyOutcome, emptyTrustState, type TrustState, trustSnapshot } from '../core/trust.ts';
 // In-memory example and ticket stores for the lab (ARCHITECTURE §9: in memory for the Node replay).
 // They implement the ports plan 02-12's IndexedDB adapters implement and, like those, hand out
@@ -74,8 +74,20 @@ export function createMemoryExampleStore(): MemoryExampleStore {
     // own copy, which it no longer holds, so it is handed back as it is.
     async upsert(entry) {
       const previous = entries.get(entry.ticketId);
-      entries.set(entry.ticketId, copyEntry(entry));
-      reindex(entry);
+      const next = previous
+        ? bankEntryFor({
+            ticketId: entry.ticketId,
+            cleaned: entry.inputText,
+            label: entry.output,
+            source: entry.source,
+            version: entry.version,
+            flagged: entry.excluded,
+            at: entry.createdAt,
+            previous,
+          })
+        : copyEntry(entry);
+      entries.set(entry.ticketId, next);
+      reindex(next);
       return previous;
     },
     // No await inside this update: the ledger and counters change as one operation.

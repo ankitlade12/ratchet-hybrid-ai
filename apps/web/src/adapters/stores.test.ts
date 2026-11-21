@@ -31,10 +31,19 @@ function entry(ticketId: string, previous?: BankEntry, flagged = false): BankEnt
     ticketId,
     cleaned: `Refund coat ${ticketId}`,
     label: {
-      category: 'refund_request', urgency: 'low', sentiment: 'neutral',
-      order_id: '', product: 'coat', customer_name: '', amount: '',
+      category: 'refund_request',
+      urgency: 'low',
+      sentiment: 'neutral',
+      order_id: '',
+      product: 'coat',
+      customer_name: '',
+      amount: '',
     },
-    source: 'agent', version: 'v1', flagged, at: 10, previous,
+    source: 'agent',
+    version: 'v1',
+    flagged,
+    at: 10,
+    previous,
   });
 }
 
@@ -42,7 +51,14 @@ test('schema v1 creates exactly six keyed stores and usable indexes', async () =
   const db = await database();
   expect(DB_NAME).toBe('ratchet');
   expect(DB_VERSION).toBe(1);
-  expect([...db.objectStoreNames]).toEqual(['examples', 'jobs', 'meta', 'outbox', 'tickets', 'trust']);
+  expect([...db.objectStoreNames]).toEqual([
+    'examples',
+    'jobs',
+    'meta',
+    'outbox',
+    'tickets',
+    'trust',
+  ]);
   const tx = db.transaction([...db.objectStoreNames]);
   const examples = tx.objectStore('examples');
   expect(examples.keyPath).toBe('id');
@@ -61,7 +77,9 @@ test('schema v1 creates exactly six keyed stores and usable indexes', async () =
   expect(tx.objectStore('jobs').index('state_notBefore').keyPath).toEqual(['state', 'notBefore']);
   await tx.done;
   await db.put('examples', entry('T1'));
-  expect(await db.getAllFromIndex('examples', 'task_category', ['triage', 'refund_request'])).toHaveLength(1);
+  expect(
+    await db.getAllFromIndex('examples', 'task_category', ['triage', 'refund_request']),
+  ).toHaveLength(1);
 });
 
 test('upserts replace labels preserving bankEntryFor identity and caller isolation', async () => {
@@ -74,7 +92,10 @@ test('upserts replace labels preserving bankEntryFor identity and caller isolati
   expect(await store.upsert(revised)).toEqual(first);
   revised.output.category = 'login_issue';
   expect(await store.size()).toBe(1);
-  expect(await store.byTicketId('T1')).toEqual({ ...first, output: { ...first.output, category: 'damaged_item' } });
+  expect(await store.byTicketId('T1')).toEqual({
+    ...first,
+    output: { ...first.output, category: 'damaged_item' },
+  });
   expect(await store.byTicketId('missing')).toBeUndefined();
   const read = (await store.all())[0];
   if (read) read.output.category = 'login_issue';
@@ -101,21 +122,43 @@ async function sequence(examples: ExampleStore, trust: TrustStore) {
 
 test('memory and IDB sequences agree including duplicate, revised and removed contributions', async () => {
   const db = await database();
-  const actual = await sequence(createIdbExampleStore(db), createIdbTrustStore(db, { window: 200 }));
-  const expected = await sequence(createMemoryExampleStore(), createMemoryTrustStore({ window: 200 }));
+  const actual = await sequence(
+    createIdbExampleStore(db),
+    createIdbTrustStore(db, { window: 200 }),
+  );
+  const expected = await sequence(
+    createMemoryExampleStore(),
+    createMemoryTrustStore({ window: 200 }),
+  );
   expect(actual).toEqual(expected);
-  expect(actual.entries[0]).toMatchObject({ uses: 2, agreeCount: 0, disagreeCount: 2, excluded: true });
+  expect(actual.entries[0]).toMatchObject({
+    uses: 2,
+    agreeCount: 0,
+    disagreeCount: 2,
+    excluded: true,
+  });
   expect(actual.entries[1]).toMatchObject({ uses: 1, agreeCount: 1, disagreeCount: 0 });
   expect(actual.entries[2]?.excluded).toBe(true);
   expect(actual.snapshot).toMatchObject({ n: 2, agree: 1 });
 });
 
-test.each([[2, true], [4, false]] as const)('exclusion after %i agreements and three disagreements is %s', async (agreements, excluded) => {
-  const store = createIdbExampleStore(await database());
-  await store.upsert(entry('T1'));
-  for (let i = 0; i < agreements + 3; i++) await store.recordUse(['T1'], i < agreements, `C${i}`);
-  expect(await store.byTicketId('T1')).toMatchObject({ uses: agreements + 3, agreeCount: agreements, disagreeCount: 3, excluded });
-});
+test.each([
+  [2, true],
+  [4, false],
+] as const)(
+  'exclusion after %i agreements and three disagreements is %s',
+  async (agreements, excluded) => {
+    const store = createIdbExampleStore(await database());
+    await store.upsert(entry('T1'));
+    for (let i = 0; i < agreements + 3; i++) await store.recordUse(['T1'], i < agreements, `C${i}`);
+    expect(await store.byTicketId('T1')).toMatchObject({
+      uses: agreements + 3,
+      agreeCount: agreements,
+      disagreeCount: 3,
+      excluded,
+    });
+  },
+);
 
 test('cross-connection same-consumer updates serialize and persist after reopen', async () => {
   const first = await database();
@@ -129,13 +172,50 @@ test('cross-connection same-consumer updates serialize and persist after reopen'
   await Promise.all([a.recordUse(['T1'], false, 'C1'), b.recordUse(['T2'], true, 'C1')]);
   expect(await a.byTicketId('T1')).toMatchObject({ uses: 0, agreeCount: 0, disagreeCount: 0 });
   expect(await a.byTicketId('T2')).toMatchObject({ uses: 1, agreeCount: 1, disagreeCount: 0 });
-  first.close(); second.close();
+  first.close();
+  second.close();
   const reopened = createIdbExampleStore(await database(first.name));
   await reopened.recordUse(['T2'], false, 'C1');
-  expect(await reopened.byTicketId('T2')).toMatchObject({ uses: 1, agreeCount: 0, disagreeCount: 1 });
+  expect(await reopened.byTicketId('T2')).toMatchObject({
+    uses: 1,
+    agreeCount: 0,
+    disagreeCount: 1,
+  });
   await reopened.recordUse([], true, 'C1');
-  expect(await reopened.byTicketId('T2')).toMatchObject({ uses: 0, agreeCount: 0, disagreeCount: 0 });
+  expect(await reopened.byTicketId('T2')).toMatchObject({
+    uses: 0,
+    agreeCount: 0,
+    disagreeCount: 0,
+  });
 });
+
+test.each(['memory', 'idb'])(
+  '%s stale upsert preserves current counters, identity and exclusion',
+  async (kind) => {
+    const store =
+      kind === 'memory' ? createMemoryExampleStore() : createIdbExampleStore(await database());
+    await store.upsert({ ...entry('T1'), id: 'stable' });
+    for (let i = 0; i < 3; i++) await store.recordUse(['T1'], false, `C${i}`);
+    const stale = { ...entry('T1'), id: 'changed', createdAt: 99 };
+    stale.output.category = 'damaged_item';
+    await store.upsert(stale);
+    expect(await store.byTicketId('T1')).toMatchObject({
+      id: 'stable',
+      createdAt: 10,
+      uses: 3,
+      disagreeCount: 3,
+      excluded: true,
+      output: { category: 'damaged_item' },
+    });
+    await store.recordUse(['T1'], true, 'C1');
+    expect(await store.byTicketId('T1')).toMatchObject({
+      uses: 3,
+      agreeCount: 1,
+      disagreeCount: 2,
+      excluded: true,
+    });
+  },
+);
 
 test('cross-connection trust applies keep both outcomes and revisions after reopen', async () => {
   const first = await database();
@@ -145,11 +225,18 @@ test('cross-connection trust applies keep both outcomes and revisions after reop
   expect((await a.snapshot('triage', 'unknown')).bound).toBeCloseTo(0.1);
   expect((await a.snapshot('triage', 'unknown')).n).toBe(0);
   const outcome = { ticketId: 'T1', category: 'refund_request' as const, agree: true, at: 1 };
-  await Promise.all([a.apply('triage', 'v1', outcome), b.apply('triage', 'v1', { ...outcome, ticketId: 'T2' })]);
+  await Promise.all([
+    a.apply('triage', 'v1', outcome),
+    b.apply('triage', 'v1', { ...outcome, ticketId: 'T2' }),
+  ]);
   expect(await b.snapshot('triage', 'v1')).toMatchObject({ n: 2, agree: 2 });
-  first.close(); second.close();
+  first.close();
+  second.close();
   const c = createIdbTrustStore(await database(first.name), { window: 200 });
-  expect(await c.apply('triage', 'v1', { ...outcome, agree: false })).toMatchObject({ n: 2, agree: 1 });
+  expect(await c.apply('triage', 'v1', { ...outcome, agree: false })).toMatchObject({
+    n: 2,
+    agree: 1,
+  });
   expect(await c.snapshot('urgency', 'v1')).toMatchObject({ n: 0 });
 });
 

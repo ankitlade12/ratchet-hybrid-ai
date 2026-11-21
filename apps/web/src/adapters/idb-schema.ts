@@ -22,7 +22,13 @@ export interface RatchetDB extends DBSchema {
   };
   jobs: {
     key: string;
-    value: { id: string; ticketId: string; state: string; notBefore: number; [key: string]: unknown };
+    value: {
+      id: string;
+      ticketId: string;
+      state: string;
+      notBefore: number;
+      [key: string]: unknown;
+    };
     indexes: { state_notBefore: [string, number]; ticketId: string };
   };
   outbox: {
@@ -35,5 +41,22 @@ export function openRatchetDb(
   name = DB_NAME,
   handlers: { blocked?: () => void; blocking?: () => void } = {},
 ) {
-  return openDB<RatchetDB>(name, DB_VERSION, handlers);
+  return openDB<RatchetDB>(name, DB_VERSION, {
+    ...handlers,
+    upgrade(db) {
+      db.createObjectStore('meta', { keyPath: 'key' });
+      const examples = db.createObjectStore('examples', { keyPath: 'id' });
+      examples.createIndex('ticketId', 'ticketId', { unique: true });
+      examples.createIndex('task_category', ['task', 'output.category']);
+      // Booleans are not IDB keys: excluded entries are filtered by the retrieval index.
+      db.createObjectStore('trust', { keyPath: ['fieldGroup', 'versionKey'] });
+      const tickets = db.createObjectStore('tickets', { keyPath: 'id' });
+      tickets.createIndex('createdAt', 'createdAt');
+      tickets.createIndex('state', 'state');
+      const jobs = db.createObjectStore('jobs', { keyPath: 'id' });
+      jobs.createIndex('state_notBefore', ['state', 'notBefore']);
+      jobs.createIndex('ticketId', 'ticketId');
+      db.createObjectStore('outbox', { keyPath: ['teamId', 'hourKey'] });
+    },
+  });
 }
