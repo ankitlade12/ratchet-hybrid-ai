@@ -332,10 +332,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-// The expected keys in their order, then any unexpected ones, sorted.
+// The keys of `have` that `want` does not expect, sorted.
+function extraKeys(want: Record<string, unknown>, have: Record<string, unknown>): string[] {
+  return Object.keys(have)
+    .filter((key) => !Object.hasOwn(want, key))
+    .sort();
+}
+
+// The expected keys in their order, then any unexpected ones.
 function keysOf(want: Record<string, unknown>, have: Record<string, unknown>): string[] {
-  const extra = Object.keys(have).filter((key) => !Object.hasOwn(want, key));
-  return [...Object.keys(want), ...extra.sort()];
+  return [...Object.keys(want), ...extraKeys(want, have)];
 }
 
 // A group with no parts is unfrozen (the draft group until Phase 3).
@@ -352,9 +358,7 @@ export async function checkLock(lock: unknown, golden: Golden): Promise<string[]
   if (typeof lock.frozenAt !== 'string' || Number.isNaN(Date.parse(lock.frozenAt)))
     changed.push('frozenAt');
   const groups = isRecord(lock.groups) ? lock.groups : {};
-  changed.push(
-    ...keysOf(golden.groups, groups).filter((name) => !Object.hasOwn(golden.groups, name)),
-  );
+  changed.push(...extraKeys(golden.groups, groups));
   for (const name of GROUPS) {
     const want = golden.groups[name];
     const have = groups[name];
