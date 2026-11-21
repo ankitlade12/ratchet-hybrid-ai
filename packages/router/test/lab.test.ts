@@ -659,14 +659,14 @@ describe('createMemoryExampleStore', () => {
     // Excluded again, it stays out.
     await store.upsert(entry('B1', 'Refund for my trail boots', { excluded: true }));
     expect(store.retriever().topK('trail boots refund', 'Q1')).toEqual([]);
-    // Included again, it is indexed again.
+    // A stale revision cannot clear sticky exclusion.
     await store.upsert(entry('B2', 'Trail boots refund'));
     expect(
       store
         .retriever()
         .topK('trail boots refund', 'Q1')
         .map((e) => e.ticketId),
-    ).toEqual(['B2']);
+    ).toEqual([]);
   });
 
   it('counts every entry in size, excluded ones too', async () => {
@@ -712,7 +712,8 @@ describe('createMemoryExampleStore', () => {
     expect(listed?.output).toMatchObject({ category: 'refund_request', urgency: 'low' });
     const replaced = await store.upsert(entry('B1', 'Refund for my boots', { uses: 1 }));
     expect(replaced).toMatchObject({ inputText: 'Refund for my trail boots', uses: 0 });
-    await expect(store.byTicketId('B1')).resolves.toMatchObject({ uses: 1 });
+    // Counters belong to recordUse, not a caller's stale replacement entry.
+    await expect(store.byTicketId('B1')).resolves.toMatchObject({ uses: 0 });
     await expect(store.byTicketId('B9')).resolves.toBeUndefined();
   });
 
