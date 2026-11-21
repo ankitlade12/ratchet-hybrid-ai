@@ -44,6 +44,36 @@ test('prefer-device calls cloud only when Nano is unavailable', async () => {
   expect((await r.triage()).source).toBe('in_cloud');
   expect(r.requests.map((x) => x.tier)).toEqual(['cloud']);
 });
+
+test('unparseable device output escalates an ungated device-first policy', async () => {
+  const r = policyRig(POLICIES['bank-no-gates'].config, {
+    generate: async (request) => ({
+      text: request.tier === 'device' ? '{broken' : JSON.stringify(label),
+      source: request.tier === 'device' ? 'on_device' : 'in_cloud',
+      latencyMs: 1,
+      firstTextMs: 1,
+      finishReason: 'STOP',
+      usage: null,
+    }),
+  });
+  expect((await r.triage()).source).toBe('in_cloud');
+  expect(r.requests.map((request) => request.tier)).toEqual(['device', 'cloud']);
+});
+
+test('Firebase baseline retains schema bugs and never makes a device-error cloud fallback', async () => {
+  const r = policyRig(POLICIES['firebase-default'].config, {
+    generate: async () => {
+      throw new ModelCallError({
+        tier: 'device',
+        name: 'NotSupportedError',
+        message: 'not a supported json schema',
+      });
+    },
+  });
+  expect((await r.triage()).source).toBe('none');
+  expect(r.requests.map((request) => request.tier)).toEqual(['device']);
+  expect(r.events.some((event) => event.type === 'error.bug')).toBe(true);
+});
 test('prefer-device sends an over-cap prompt and treats input-too-large as unavailable', async () => {
   const r = policyRig(
     { ...ungated, route: 'prefer-device' },
@@ -266,10 +296,10 @@ test('labRngs keeps the canonical router stream independent of the salted agent 
   }
 });
 test('policy-name lab runs are reproducible and use the independent inattentive draws', async () => {
-  const tickets = Array.from({ length: 35 }, (_, i) => ({
+  const tickets = Array.from({ length: 65 }, (_, i) => ({
     ...ticket,
     id: `L${i}`,
-    gold: { ...label, category: 'shipping_delay' as const },
+    gold: i < 30 ? label : { ...label, category: 'shipping_delay' as const },
   }));
   const run = () =>
     createLabRun({
@@ -295,8 +325,17 @@ test('policy-name lab runs are reproducible and use the independent inattentive 
   expect(await run()).toEqual(events);
   const draws = labRngs(42).agent;
   expect(events.filter((e) => e.type === 'finalized').map((e) => e.reason)).toEqual(
-    tickets.map(() => (draws.next() < 0.7 ? 'corrected' : 'copied')),
+    tickets.map((_, i) => (i < 30 ? 'copied' : draws.next() < 0.7 ? 'corrected' : 'copied')),
   );
+  const shadowDraws = labRngs(42).router;
+  const accepted = events.filter(
+    (e) => e.type === 'answer' && e.route === 'local' && e.source === 'on_device' && e.verified,
+  );
+  expect(accepted.length).toBeGreaterThan(0);
+  const expectedShadows = accepted.filter(() => shadowDraws.next() < 0.2).map((e) => e.ticketId);
+  expect(
+    events.filter((e) => e.type === 'check.queued' && e.kind === 'shadow').map((e) => e.ticketId),
+  ).toEqual(expectedShadows);
 });
 test('real clock sleeps at least the requested wall time and aborts promptly', async () => {
   const clock = createRealClock();
@@ -309,4 +348,17 @@ test('real clock sleeps at least the requested wall time and aborts promptly', a
   controller.abort(reason);
   await expect(pending).rejects.toBe(reason);
   await expect(clock.sleep(10000, controller.signal)).rejects.toBe(reason);
+});
+
+test('real clock timestamps compare across page origins and reloads', () => {
+  try {
+    vi.stubGlobal('performance', { timeOrigin: 100000, now: () => 5000 });
+    const beforeReload = createRealClock().now();
+    vi.stubGlobal('performance', { timeOrigin: 104000, now: () => 1000 });
+    expect(createRealClock().now()).toBe(beforeReload);
+    vi.stubGlobal('performance', { timeOrigin: 106000, now: () => 1 });
+    expect(createRealClock().now()).toBeGreaterThan(beforeReload);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

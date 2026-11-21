@@ -2,7 +2,8 @@ import type { Clock } from '../ports.ts';
 
 export function createRealClock(): Clock {
   return {
-    now: () => performance.now(),
+    // Bank/trust timestamps and job deadlines persist across reloads and shared tab contexts.
+    now: () => performance.timeOrigin + performance.now(),
     sleep(ms, signal) {
       if (signal?.aborted) return Promise.reject(signal.reason);
       const end = performance.now() + (Number.isFinite(ms) && ms > 0 ? ms : 0);

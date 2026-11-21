@@ -26,4 +26,6 @@ export * from './recording.ts';
 export * from './remoteconfig-template.ts';
 export * from './retrieval/bm25.ts';
 export * from './runtime/lane.ts';
+export * from './runtime/policies.ts';
+export * from './runtime/real-clock.ts';
 export * from './runtime/router.ts';
