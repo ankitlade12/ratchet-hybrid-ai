@@ -47,6 +47,10 @@
                   {
                     "group": ["firebase/*", "@firebase/*"],
                     "message": "router and bridge stay Firebase-free"
+                  },
+                  {
+                    "group": ["preact/*", "@preact/*", "preact-iso"],
+                    "message": "router and bridge stay UI-free"
                   }
                 ]
               }
