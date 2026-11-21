@@ -326,6 +326,8 @@ export async function recordSession(options: {
       const ids = tickets.map((ticket) => ticket.id);
       // Frozen's recorded order includes both the few-shot and zero-shot passes.
       const ticketIds = name === 'frozen' ? [...ids, ...ids] : ids;
+      const saved = progress[name];
+      let canSaveProgress = Boolean(saved);
       const p = progress[name] ?? {
         run: name,
         policy: runSpec(name).policy,
@@ -348,6 +350,15 @@ export async function recordSession(options: {
       heartbeatFailure = undefined;
       sessionAbort = new AbortController();
       try {
+        if (await store.read(name, 'progress-failure', 'json'))
+          throw new Error(
+            'Persisted progress failure; restore original metadata or use an empty namespace',
+          );
+        if (!saved && (await store.read(name, 'records')).trim())
+          throw new Error(
+            'Existing recordings without progress; restore original metadata or use an empty namespace',
+          );
+        canSaveProgress = true;
         if (
           JSON.stringify(p.ticketIds) !== JSON.stringify(ticketIds) ||
           JSON.stringify(p.versionKeys) !== JSON.stringify(versions.versionKeys) ||
@@ -414,7 +425,11 @@ export async function recordSession(options: {
         if (runSpec(name).cloud === 'live') cloudStopped = true;
         options.status(`${name} stopped: ${reason}`);
         // Keep the stopped state in memory even when the dev writer is unavailable.
-        await save(p).catch(() => {});
+        if (canSaveProgress) await save(p).catch(() => {});
+        else
+          await store
+            .put(name, 'progress-failure', { complete: false, stopped: reason })
+            .catch(() => {});
         await store.append(name, 'bugs', { at: new Date().toISOString(), reason }).catch(() => {});
       }
     }

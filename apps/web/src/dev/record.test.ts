@@ -175,6 +175,26 @@ it('keeps repeat runs in distinct namespaces and writes the night completion inv
   });
 });
 
+it('refuses retained recordings without progress instead of assigning new provenance', async () => {
+  const f = await fixture();
+  await recordSession({ ...f.options, limit: 1 });
+  const records = structuredClone(f.logs.get('smoke/records'));
+  f.docs.delete('smoke/progress');
+  f.generate.mockClear();
+  const options = { ...f.options, limit: 1, env: { ...f.options.env, chromeMajor: '158' } };
+  await recordSession(options);
+  expect(f.generate).not.toHaveBeenCalled();
+  expect(f.docs.has('smoke/progress')).toBe(false);
+  expect(f.docs.get('smoke/progress-failure')).toMatchObject({
+    complete: false,
+    stopped: expect.stringContaining('recordings without progress'),
+  });
+  expect(f.logs.get('smoke/records')).toEqual(records);
+  await recordSession(options);
+  expect(f.generate).not.toHaveBeenCalled();
+  expect(f.docs.has('smoke/progress')).toBe(false);
+});
+
 it('stops a failed durable append and continues the next independent run', async () => {
   const f = await fixture();
   const original = f.store.append;
