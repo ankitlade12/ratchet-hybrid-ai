@@ -197,10 +197,13 @@ export const PROVENANCE = 'urgency relabeled blind by Claude, an AI model';
 export const CARD_LICENSE = 'Apache 2.0';
 
 export type ChangeCounts = { total: number; changed: number; rate: number };
+export const LABEL_SOURCES = ['batch 1', 'batch 2', 'third pass'] as const;
+export type LabelSource = (typeof LABEL_SOURCES)[number];
 export type RelabelLog = {
   labeler: string;
   rubric: 'V2';
-  changed: { id: string; spec: Urgency; relabel: Urgency; reason: string }[];
+  sources: Record<LabelSource, string[]>;
+  changed: { id: string; spec: Urgency; relabel: Urgency; reason: string; source: LabelSource }[];
   counts: ChangeCounts;
   bySet: { stream: ChangeCounts; frozen: ChangeCounts };
 };
@@ -238,7 +241,7 @@ const inStreamOrder = (tickets: readonly DatasetTicket[]): boolean =>
 // Every ticket whose released urgency differs from its spec is logged with both values, nothing
 // else is, and the counts are the data's.
 function logFailures(tickets: readonly DatasetTicket[], log: RelabelLog): string[] {
-  const failures: string[] = [];
+  const failures = sourceFailures(tickets, log);
   const logged = new Map(log.changed.map((entry) => [entry.id, entry]));
   for (const ticket of tickets) {
     const entry = logged.get(ticket.id);
@@ -273,6 +276,35 @@ function logFailures(tickets: readonly DatasetTicket[], log: RelabelLog): string
     const members = tickets.filter((ticket) => ticket.spec.set === set);
     if (!same(log.bySet?.[set], counts(members))) {
       failures.push(`relabel-log.json: ${set} counts do not match the data`);
+    }
+  }
+  return failures;
+}
+
+function sourceFailures(tickets: readonly DatasetTicket[], log: RelabelLog): string[] {
+  const failures: string[] = [];
+  const fail = (message: string) => failures.push(`relabel-log.json: ${message}`);
+  if (!log.sources || typeof log.sources !== 'object' || Array.isArray(log.sources)) {
+    return ['relabel-log.json: sources map is missing or invalid'];
+  }
+  const ids = new Set(tickets.map((t) => t.id));
+  const sourceOf = new Map<string, string>();
+  for (const [source, members] of Object.entries(log.sources)) {
+    if (!LABEL_SOURCES.some((s) => s === source)) fail(`unknown source: ${source}`);
+    if (!Array.isArray(members)) {
+      fail(`invalid source members: ${source}`);
+      continue;
+    }
+    for (const id of members) {
+      if (!ids.has(id)) fail(`${id} source is not a ticket`);
+      if (sourceOf.has(id)) fail(`${id} has multiple sources`);
+      sourceOf.set(id, source);
+    }
+  }
+  for (const id of ids) if (!sourceOf.has(id)) fail(`${id} has no source`);
+  for (const entry of log.changed) {
+    if (!LABEL_SOURCES.includes(entry.source) || entry.source !== sourceOf.get(entry.id)) {
+      fail(`${entry.id} changed source does not match sources`);
     }
   }
   return failures;

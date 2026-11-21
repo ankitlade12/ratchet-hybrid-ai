@@ -768,6 +768,71 @@ function passesOf(labels: readonly Label[], batch: readonly BatchRecord[]): [Pas
 }
 const PASSES = passesOf(LABELS, BATCH);
 
+const OVERLAY: Pass = {
+  batch: BATCH.filter((b) => ['R002', 'R100', 'R003'].includes(b.id)),
+  labels: ['R002', 'R100', 'R003'].map((id) => ({
+    id,
+    urgency: id === 'R002' ? specUrgencyOf(id) : OTHER[specUrgencyOf(id)],
+    reason: `third reason for ${id}`,
+  })),
+};
+
+describe('third blind pass', () => {
+  it('overrides only shown IDs, drops reverted changes, and replaces reasons and sources', () => {
+    const release = applyRelabel(PRE, PASSES, OVERLAY);
+    expect(release.log.changed.some((e) => e.id === 'R002')).toBe(false);
+    for (const id of ['R100', 'R003']) {
+      expect(release.log.changed.find((e) => e.id === id)).toMatchObject({
+        source: 'third pass',
+        reason: `third reason for ${id}`,
+      });
+    }
+    expect(release.log.sources['third pass']).toEqual(['R002', 'R003', 'R100']);
+    expect(Object.values(release.log.sources).flat().length).toBe(330);
+    expect(release.log.sources['batch 1']).toEqual(
+      BATCH.slice(0, SPLIT)
+        .map((b) => b.id)
+        .filter((id) => !OVERLAY.labels.some((l) => l.id === id)),
+    );
+    expect(release.log.sources['batch 2']).toEqual(BATCH.slice(SPLIT).map((b) => b.id));
+  });
+
+  it.each([
+    [
+      { ...OVERLAY, batch: OVERLAY.batch.map((b) => ({ ...b, text: 'stale' })) },
+      'stale relabel text',
+    ],
+    [{ ...OVERLAY, batch: [{ id: 'R999', text: 'unknown' }] }, 'unknown relabel text id'],
+    [{ ...OVERLAY, batch: [...OVERLAY.batch, ...OVERLAY.batch] }, 'duplicate relabel text'],
+    [{ ...OVERLAY, labels: [] }, 'missing label'],
+    [{ ...OVERLAY, labels: [...OVERLAY.labels, ...OVERLAY.labels] }, 'duplicate label'],
+    [{ ...OVERLAY, labels: LABELS }, 'no relabel text'],
+  ])('rejects invalid third pass %#', (pass, message) => {
+    expect(() => applyRelabel(PRE, PASSES, pass as Pass)).toThrow(`third pass: ${message}`);
+  });
+
+  it.each(['missing', 'omitted', 'duplicate', 'unknown source', 'unknown ticket', 'disagreement'])(
+    'rejects %s provenance',
+    (mutation) => {
+      const release = applyRelabel(PRE, PASSES, OVERLAY);
+      const log = JSON.parse(JSON.stringify(release.log));
+      if (mutation === 'missing') delete log.sources;
+      if (mutation === 'omitted') log.sources['batch 1'].shift();
+      if (mutation === 'duplicate') log.sources['batch 2'].push(log.sources['batch 1'][0]);
+      if (mutation === 'unknown source') log.sources.other = [];
+      if (mutation === 'unknown ticket') log.sources['third pass'].push('R999');
+      if (mutation === 'disagreement') log.changed[0].source = 'batch 2';
+      expect(
+        checkRelease({
+          files: [viewOf('stream', release.stream), viewOf('frozen', release.frozen)],
+          log,
+          card: CARD,
+        }).length,
+      ).toBeGreaterThan(0);
+    },
+  );
+});
+
 describe('applyRelabel', () => {
   it('keeps every pre-release field, sets gold.urgency to the label and leaves spec.urgency alone', () => {
     const { stream, frozen } = applyRelabel(PRE, PASSES);
@@ -843,6 +908,7 @@ describe('applyRelabel', () => {
         spec: specUrgencyOf(id),
         relabel: OTHER[specUrgencyOf(id)],
         reason: `reason for ${id}`,
+        source: IN_BATCH_1.has(id) ? 'batch 1' : 'batch 2',
       })),
     );
   });
@@ -988,6 +1054,56 @@ describe('the apply-relabel CLI and validate --release', () => {
   }
 
   const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
+
+  function overlayFiles(work: string, pass: Pass = OVERLAY) {
+    writeFileSync(join(work, 'overlay.json'), JSON.stringify(pass.batch));
+    writeFileSync(join(work, 'overlay.txt'), renderBatch(pass.batch));
+    writeFileSync(
+      join(work, 'overlay.jsonl'),
+      pass.labels.map((l) => JSON.stringify(l)).join('\n'),
+    );
+  }
+  const overlayArgs = ['--overlay-batch', 'overlay.json', '--overlay-labels', 'overlay.jsonl'];
+
+  it('applies the overlay reproducibly and passes release validation', () => {
+    const { work, out } = workFolder();
+    overlayFiles(work);
+    expect(run(APPLY_SCRIPT, '--work', work, '--out', out, ...overlayArgs).status).toBe(0);
+    expect(readJson(join(out, 'relabel-log.json'))).toEqual(applyRelabel(PRE, PASSES, OVERLAY).log);
+    const second = join(dir, 'second');
+    expect(run(APPLY_SCRIPT, '--work', work, '--out', second, ...overlayArgs).status).toBe(0);
+    for (const file of readdirSync(out))
+      expect(readFileSync(join(out, file))).toEqual(readFileSync(join(second, file)));
+    writeFileSync(join(out, 'DATASET.md'), CARD);
+    expect(run(VALIDATE_SCRIPT, out, '--release').status).toBe(0);
+  });
+
+  it.each(['stale', 'rendering', 'labels', 'lone batch', 'lone labels', 'extension'])(
+    'rejects overlay %s before writing',
+    (fault) => {
+      const { work, out } = workFolder();
+      overlayFiles(
+        work,
+        fault === 'stale'
+          ? { ...OVERLAY, batch: OVERLAY.batch.map((b) => ({ ...b, text: 'stale' })) }
+          : OVERLAY,
+      );
+      if (fault === 'rendering') writeFileSync(join(work, 'overlay.txt'), 'changed rendering');
+      if (fault === 'labels') writeFileSync(join(work, 'overlay.jsonl'), '');
+      const args =
+        fault === 'lone batch'
+          ? overlayArgs.slice(0, 2)
+          : fault === 'lone labels'
+            ? overlayArgs.slice(2)
+            : fault === 'extension'
+              ? ['--overlay-batch', 'overlay.txt', '--overlay-labels', 'overlay.jsonl']
+              : overlayArgs;
+      const result = run(APPLY_SCRIPT, '--work', work, '--out', out, ...args);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('third pass:');
+      expect(existsSync(out)).toBe(false);
+    },
+  );
 
   it('writes both release files and the relabel log, and prints a JSON summary with no ticket text', () => {
     const { work, out } = workFolder();

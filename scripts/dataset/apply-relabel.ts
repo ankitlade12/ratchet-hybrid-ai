@@ -8,13 +8,14 @@ import {
   type Urgency,
 } from '../../packages/router/src/prompts/taxonomy.ts';
 import { type BatchRecord, checkBatchRecords, checkLabels, renderBatch } from './relabel-check.ts';
-import type { ChangeCounts, DatasetTicket, RelabelLog } from './validate.ts';
+import type { ChangeCounts, DatasetTicket, LabelSource, RelabelLog } from './validate.ts';
 
 // Merges the two blind relabel batches (D-33) into the released dataset (D-34). A label counts only
 // if it was given the released text: every batch text must hash to its ticket's cleanedHash, and
 // each batch must still be what its labeler read. Any problem stops the run before a file is written.
 //
 //   node scripts/dataset/apply-relabel.ts [--work .work/dataset] [--out apps/web/public/datasets]
+// Release: node scripts/dataset/apply-relabel.ts --work .work/dataset --out apps/web/public/datasets --overlay-batch reconcile-batch.json --overlay-labels reconcile-output.jsonl
 
 export const LABELER = 'Claude (blind: ticket ID and cleaned text only, V2 rubric)';
 
@@ -52,29 +53,50 @@ const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8
 export function applyRelabel(
   pre: { stream: PreFile; frozen: PreFile },
   batches: readonly [Pass, Pass],
+  overlay?: Pass,
 ): Release {
   const byId = new Map(
     [...pre.stream.tickets, ...pre.frozen.tickets].map((ticket) => [ticket.id, ticket]),
   );
   // The two batches label every ticket once between them.
   const labelOf = new Map<string, Label>();
-  for (const pass of batches) {
+  const sourceOf = new Map<string, LabelSource>();
+  for (const [index, pass] of batches.entries()) {
     for (const label of passLabels(pass, byId)) {
       if (labelOf.has(label.id)) throw new Error(`duplicate relabel text: ${label.id}`);
       labelOf.set(label.id, label);
+      sourceOf.set(label.id, index === 0 ? 'batch 1' : 'batch 2');
     }
   }
+  for (const id of byId.keys()) {
+    if (!labelOf.has(id)) throw new Error(`no relabel text: ${id}`);
+  }
+  if (overlay) {
+    try {
+      for (const label of passLabels(overlay, byId)) {
+        labelOf.set(label.id, label);
+        sourceOf.set(label.id, 'third pass');
+      }
+    } catch (error) {
+      throw new Error(`third pass: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const sources: RelabelLog['sources'] = { 'batch 1': [], 'batch 2': [], 'third pass': [] };
   const relabeled = (file: PreFile): { tickets: PreTicket[]; changed: RelabelLog['changed'] } => {
     const changed: RelabelLog['changed'] = [];
     const tickets = file.tickets.map((ticket) => {
       const label = labelOf.get(ticket.id);
       if (label === undefined) throw new Error(`no relabel text: ${ticket.id}`);
+      const source = sourceOf.get(ticket.id);
+      if (source === undefined) throw new Error(`no label source: ${ticket.id}`);
+      sources[source].push(ticket.id);
       if (label.urgency !== ticket.spec.urgency) {
         changed.push({
           id: ticket.id,
           spec: ticket.spec.urgency,
           relabel: label.urgency,
           reason: label.reason,
+          source,
         });
       }
       return { ...ticket, gold: { ...ticket.gold, urgency: label.urgency } };
@@ -94,6 +116,7 @@ export function applyRelabel(
     log: {
       labeler: LABELER,
       rubric: 'V2',
+      sources,
       changed: [...stream.changed, ...frozen.changed],
       counts: counts(
         stream.tickets.length + frozen.tickets.length,
@@ -267,10 +290,42 @@ function main(argv: readonly string[]): number {
   const out = flag('--out', 'apps/web/public/datasets');
   const read = (name: string) => readFileSync(join(work, name), 'utf8');
   const failures: string[] = [];
+  const overlayBatch = flag('--overlay-batch', '');
+  const overlayLabels = flag('--overlay-labels', '');
+  const hasOverlay = argv.includes('--overlay-batch') || argv.includes('--overlay-labels');
+  if (
+    hasOverlay &&
+    (!overlayBatch ||
+      !overlayLabels ||
+      overlayBatch.startsWith('--') ||
+      overlayLabels.startsWith('--'))
+  ) {
+    return fail(['third pass: --overlay-batch and --overlay-labels are required together']);
+  }
+  if (
+    hasOverlay &&
+    (!overlayBatch.endsWith('.json') ||
+      [overlayBatch, overlayLabels].some((name) => name.includes('/') || name.includes('\\')))
+  ) {
+    return fail(['third pass: use work-folder filenames and a .json batch']);
+  }
   const batches: [Pass, Pass] = [
     readPass(read, batchFiles(1), failures),
     readPass(read, batchFiles(2), failures),
   ];
+  const overlayFailures: string[] = [];
+  const overlay = hasOverlay
+    ? readPass(
+        read,
+        {
+          batch: overlayBatch,
+          rendering: overlayBatch.replace(/\.json$/, '.txt'),
+          labels: overlayLabels,
+        },
+        overlayFailures,
+      )
+    : undefined;
+  failures.push(...overlayFailures.map((failure) => `third pass: ${failure}`));
   if (failures.length > 0) return fail(failures);
   const pre = {
     stream: JSON.parse(read('ratchet-tickets-300.pre.json')),
@@ -278,7 +333,7 @@ function main(argv: readonly string[]): number {
   };
   let release: Release;
   try {
-    release = applyRelabel(pre, batches);
+    release = applyRelabel(pre, batches, overlay);
   } catch (error) {
     return fail([error instanceof Error ? error.message : String(error)]);
   }
