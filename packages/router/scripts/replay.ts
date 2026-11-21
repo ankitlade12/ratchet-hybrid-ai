@@ -8,16 +8,26 @@
 // smoke:replay, because Vitest compiles TypeScript itself and would hide a syntax that plain Node
 // refuses (research Pitfall 7). Plan 02-16 adds --smoke-replay, and plan 02-18 --policy and --run.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 // The index loads every router module, so the smoke step proves all of them run under plain Node.
 import {
   attentiveAgent,
+  cleanTicket,
+  cloudTriageRequest,
+  cueCheckRequest,
+  cueFires,
   type FieldGroup,
+  LAB_POLICY,
   type LabRecords,
   type LabRunOptions,
   type LabTicket,
+  parseRecords,
   type RecordingRecord,
   type RouterConfig,
+  recordingKey,
+  sha256Hex,
   type TicketEvent,
+  ticketText,
 } from '../src/index.ts';
 import { createLabRun, type LabRun } from '../src/lab/lab-root.ts';
 
@@ -121,8 +131,133 @@ function byKey(records: readonly RecordingRecord[]): Map<string, RecordingRecord
   return new Map(records.map((record) => [record.key, record]));
 }
 
+export function progressSeed(progress: unknown, run: string): number {
+  const seed =
+    typeof progress === 'object' && progress !== null ? Reflect.get(progress, 'seed') : undefined;
+  if (typeof seed !== 'number' || !Number.isInteger(seed))
+    throw new Error(`progress ${run}: seed missing or not an integer`);
+  return seed;
+}
+
+type SmokeProgress = {
+  complete: boolean;
+  stopped: string | null;
+  seed: number;
+  ticketIds: string[];
+  versionKeys: Record<FieldGroup, string>;
+};
+
+function smokeProgress(root: string, run: string): SmokeProgress {
+  const progress = JSON.parse(
+    readFileSync(join(root, run, 'progress.json'), 'utf8'),
+  ) as SmokeProgress;
+  if (progress?.complete !== true || progress.stopped !== null)
+    throw new Error(`progress ${run}: incomplete or stopped`);
+  progressSeed(progress, run);
+  if (
+    !Array.isArray(progress.ticketIds) ||
+    progress.ticketIds.length !== 3 ||
+    new Set(progress.ticketIds).size !== 3 ||
+    !progress.ticketIds.every((id) => typeof id === 'string')
+  )
+    throw new Error(`progress ${run}: invalid smoke ticketIds`);
+  if (
+    !['triage', 'urgency', 'draft'].every(
+      (group) => typeof progress.versionKeys?.[group as FieldGroup] === 'string',
+    )
+  )
+    throw new Error(`progress ${run}: missing version keys`);
+  return progress;
+}
+
+export async function smokeReplay(root: string): Promise<number> {
+  const progress = smokeProgress(root, 'smoke');
+  const cloudProgress = smokeProgress(root, 'smoke-cloud');
+  if (
+    JSON.stringify(progress.ticketIds) !== JSON.stringify(cloudProgress.ticketIds) ||
+    progress.seed !== cloudProgress.seed
+  )
+    throw new Error('smoke-cloud: ticket order or seed differs');
+  const device = parseRecords(readFileSync(join(root, 'smoke', 'records.jsonl'), 'utf8'));
+  const cloud = parseRecords(readFileSync(join(root, 'smoke-cloud', 'records.jsonl'), 'utf8'));
+  const release = JSON.parse(
+    readFileSync(
+      new URL('../../../apps/web/public/datasets/ratchet-tickets-300.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { tickets: LabTicket[] };
+  const tickets = progress.ticketIds.map((id) => {
+    const ticket = release.tickets.find((ticket) => ticket.id === id);
+    if (!ticket) throw new Error('smoke: ticket missing from release dataset');
+    return ticket;
+  });
+  const expected = new Set<string>();
+  for (const ticket of tickets) {
+    const cleaned = cleanTicket(ticketText(ticket.subject, ticket.body));
+    expected.add(
+      await recordingKey(await cloudTriageRequest(ticket.id, cleaned, LAB_POLICY, sha256Hex)),
+    );
+    if (cueFires(cleaned))
+      expected.add(
+        await recordingKey(await cueCheckRequest(ticket.id, cleaned, LAB_POLICY, sha256Hex)),
+      );
+  }
+  if (
+    cloud.size !== expected.size ||
+    [...expected].some((key) => !cloud.has(key)) ||
+    [...cloud.values()].some((record) => record.tier !== 'cloud' || record.run !== 'smoke-cloud')
+  )
+    throw new Error('smoke-cloud: request keys differ from canonical builders');
+  if ([...device.values()].some((record) => record.tier !== 'device' || record.run !== 'smoke'))
+    throw new Error('smoke: unexpected recording tier or run');
+  const requested: string[] = [];
+  const lab = createLabRun({
+    tickets,
+    policy: 'ratchet',
+    records: { device, cloud },
+    seed: progressSeed(progress, 'smoke'),
+    versionKeys: progress.versionKeys,
+    makeAdapter: (clock, recorded) => ({
+      kind: 'recorded',
+      availability: () => recorded.availability(),
+      async generate(request, io) {
+        if (request.tier === 'device') {
+          const key = recordingKey(request);
+          clock.hold(key);
+          requested.push(await key);
+        }
+        return recorded.generate(request, io);
+      },
+    }),
+  });
+  const events = await lab.run();
+  if (events.some((event) => event.type === 'error.bug'))
+    throw new Error('smoke: error.bug or RecordingMiss');
+  if (JSON.stringify([...new Set(requested)]) !== JSON.stringify([...device.keys()]))
+    throw new Error('smoke: device request key order differs');
+  return events.length;
+}
+
 async function main(args: readonly string[]): Promise<number> {
   if (args.length === 1 && args[0] === '--self-test') return selfTest();
+  if (
+    args[0] === '--smoke-replay' &&
+    (args.length === 1 || (args.length === 3 && args[1] === '--recordings'))
+  ) {
+    try {
+      const count = await smokeReplay(args[2] ?? '.recordings');
+      console.log(`smoke-replay: ok ${count} events, 0 misses`);
+      return 0;
+    } catch (error) {
+      // Only our fixed assertions may print details; parser and filesystem errors may hold data.
+      const message =
+        error instanceof Error && /^(progress smoke|smoke:|smoke-cloud:)/.test(error.message)
+          ? error.message
+          : 'missing or invalid smoke files';
+      console.error(`smoke-replay: FAILED: ${message}`);
+      return 1;
+    }
+  }
   console.error('usage: node packages/router/scripts/replay.ts --self-test');
   return 2;
 }
