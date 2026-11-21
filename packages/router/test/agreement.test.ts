@@ -1,8 +1,22 @@
 import { expect, test } from 'vitest';
-import { draftAgrees, fieldF1, triageAgrees, urgencyAgrees, wordEditRatio } from '../src/core/agreement.ts';
+import {
+  draftAgrees,
+  fieldF1,
+  triageAgrees,
+  urgencyAgrees,
+  wordEditRatio,
+} from '../src/core/agreement.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
 
-const empty: TriageAnswer = { category: 'refund_request', urgency: 'low', sentiment: 'neutral', order_id: '', product: '', customer_name: '', amount: '' };
+const empty: TriageAnswer = {
+  category: 'refund_request',
+  urgency: 'low',
+  sentiment: 'neutral',
+  order_id: '',
+  product: '',
+  customer_name: '',
+  amount: '',
+};
 
 test('field F1 skips empty pairs and includes one-sided misses', () => {
   expect(fieldF1(empty, empty)).toBe(1);
@@ -22,8 +36,12 @@ test('normalized values match only under the same field', () => {
   expect(fieldF1({ ...gold, customer_name: 'coat', product: 'maya patel' }, gold)).toBe(0);
 });
 test.each([
-  ['low', 'low', true], ['medium', 'low', true], ['high', 'medium', true],
-  ['low', 'medium', false], ['low', 'high', false], ['high', 'low', false],
+  ['low', 'low', true],
+  ['medium', 'low', true],
+  ['high', 'medium', true],
+  ['low', 'medium', false],
+  ['low', 'high', false],
+  ['high', 'low', false],
 ] as const)('urgency %s against %s agrees: %s', (pred, gold, expected) => {
   expect(urgencyAgrees(pred, gold)).toBe(expected);
 });
@@ -37,7 +55,11 @@ test('word edit distance handles substitution insertion deletion and empty input
 });
 test('drafts agree only on copy with edits at or below the threshold', () => {
   const draft = 'a b c d e f g h i j';
-  expect(draftAgrees({ action: 'copied', draft, finalText: 'x y z d e f g h i j' }, 0.3)).toBe(true);
-  expect(draftAgrees({ action: 'copied', draft, finalText: 'x y z q e f g h i j' }, 0.3)).toBe(false);
+  expect(draftAgrees({ action: 'copied', draft, finalText: 'x y z d e f g h i j' }, 0.3)).toBe(
+    true,
+  );
+  expect(draftAgrees({ action: 'copied', draft, finalText: 'x y z q e f g h i j' }, 0.3)).toBe(
+    false,
+  );
   expect(draftAgrees({ action: 'regenerated', draft, finalText: draft }, 0.3)).toBe(false);
 });
