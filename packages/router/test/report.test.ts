@@ -159,6 +159,7 @@ describe('buildReport', () => {
     const report = buildReport([], META, new Set());
     expect(report.meta).toMatchObject({ ...META, adapter: 'recorded' });
     expect(report.meta.labConvention).toMatch(/device lane is idle/);
+    expect(report.meta.labConvention).toMatch(/arrival to its first shown answer/);
   });
 
   it('rolls the local share over the last 50 tickets, counting verified local answers only', () => {

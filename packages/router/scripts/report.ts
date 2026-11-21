@@ -25,7 +25,8 @@ export const WINDOW = 50;
 export const LAB_CONVENTION =
   'Recorded outputs replayed in virtual time, not live calls. The replay feeds the next ticket ' +
   'once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and ' +
-  `the simulated agent decides ${AGENT_THINK_MS / 1000} s after each ticket's triage settles.`;
+  `the simulated agent decides ${AGENT_THINK_MS / 1000} s after each ticket's triage settles. ` +
+  "Latency runs from a ticket's arrival to its first shown answer, under that answer's route.";
 
 export type Interval = [number, number];
 export type Proportion = { agree: number; n: number; rate: number | null; ci: Interval };
