@@ -176,6 +176,11 @@ describe('parse: shell facts the app receives from the panel page', () => {
     expect(fromShell(twenty)).toEqual(twenty);
   });
 
+  it('accepts the line count of a maximum-length selection of line breaks', () => {
+    const facts = withOpen({ lines: '\n'.repeat(20_000).split('\n').length });
+    expect(fromShell(facts)).toEqual(facts);
+  });
+
   it.each([
     ['an extensionId one character short', { extensionId: EXTENSION_ID.slice(1) }],
     ['an extensionId outside a to p', { extensionId: 'q'.repeat(32) }],
@@ -203,7 +208,7 @@ describe('parse: shell facts the app receives from the panel page', () => {
     ['an unknown via', { via: 'clipboard' }],
     ['a negative line count', { lines: -1 }],
     ['a fractional line count', { lines: 1.5 }],
-    ['a line count over 20 000', { lines: 20_001 }],
+    ['a line count over 20 001', { lines: 20_002 }],
     ['an unknown trigger', { trigger: 'toolbar' }],
     ['an error over 64 characters', { error: 'e'.repeat(65) }],
   ])('returns null for an open with %s', (_case, patch) => {

@@ -156,7 +156,7 @@ function readOpen(value: unknown): OpenOutcome | null {
   if (trigger !== 'menu' && trigger !== 'command') return null;
   if (typeof ok !== 'boolean' || typeof hostPermission !== 'boolean') return null;
   if (!isErrorCode(error) || !isFiniteNumber(at) || !isSelectionRead(via)) return null;
-  if (!isCount(lines) || lines > MAX_HANDOFF_TEXT) return null;
+  if (!isCount(lines) || lines > MAX_HANDOFF_TEXT + 1) return null;
   return { trigger, ok, error, at, hostPermission, via, lines };
 }
 
