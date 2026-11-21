@@ -18,6 +18,7 @@ import type { TriageAnswer, Urgency } from '../../packages/router/src/prompts/ta
 import {
   applyRelabel,
   type Label,
+  type Pass,
   type PreFile,
   type ReleaseFile,
 } from '../../scripts/dataset/apply-relabel.ts';
@@ -34,7 +35,7 @@ import {
   spendStopLine,
   usageUsd,
 } from '../../scripts/dataset/gen-tickets.ts';
-import { renderBatch } from '../../scripts/dataset/relabel-check.ts';
+import { type BatchRecord, renderBatch } from '../../scripts/dataset/relabel-check.ts';
 import {
   FIRST,
   FROZEN_COUNTS,
@@ -754,9 +755,22 @@ const LABELS: Label[] = PRE_TICKETS.map((t) => ({
   reason: `reason for ${t.id}`,
 }));
 
+// The two blind batches, split where the real ones were: batch 1 is R001–R197, batch 2 the rest.
+const SPLIT = BATCH.findIndex((b) => b.id === 'R198');
+const IN_BATCH_1 = new Set(BATCH.slice(0, SPLIT).map((b) => b.id));
+function passesOf(labels: readonly Label[], batch: readonly BatchRecord[]): [Pass, Pass] {
+  const first = (item: { id: string }) => IN_BATCH_1.has(item.id);
+  const second = (item: { id: string }) => !first(item);
+  return [
+    { batch: batch.filter(first), labels: labels.filter(first) },
+    { batch: batch.filter(second), labels: labels.filter(second) },
+  ];
+}
+const PASSES = passesOf(LABELS, BATCH);
+
 describe('applyRelabel', () => {
   it('keeps every pre-release field, sets gold.urgency to the label and leaves spec.urgency alone', () => {
-    const { stream, frozen } = applyRelabel(PRE, LABELS, BATCH);
+    const { stream, frozen } = applyRelabel(PRE, PASSES);
     expect(stream.tickets.map((t) => t.id)).toEqual(PRE.stream.tickets.map((t) => t.id));
     expect(frozen.tickets.map((t) => t.id)).toEqual(PRE.frozen.tickets.map((t) => t.id));
     const before = new Map(PRE_TICKETS.map((t) => [t.id, t]));
@@ -770,7 +784,7 @@ describe('applyRelabel', () => {
   });
 
   it('gives each file its name, version 1, Apache-2.0, the generation fields, relabeled and the labeler', () => {
-    const { stream, frozen } = applyRelabel(PRE, LABELS, BATCH);
+    const { stream, frozen } = applyRelabel(PRE, PASSES);
     const header = {
       version: 1,
       license: 'Apache-2.0',
@@ -799,26 +813,28 @@ describe('applyRelabel', () => {
 
   it('throws when a ticket has no label', () => {
     const labels = LABELS.filter((l) => l.id !== 'R150');
-    expect(() => applyRelabel(PRE, labels, BATCH)).toThrow('missing label: R150');
+    expect(() => applyRelabel(PRE, passesOf(labels, BATCH))).toThrow('missing label: R150');
   });
 
   it('throws when a label names a ticket the release does not have', () => {
     const extra: Label = { id: 'R301', urgency: 'low', reason: 'not a ticket' };
-    expect(() => applyRelabel(PRE, [...LABELS, extra], BATCH)).toThrow('unknown label id: R301');
+    expect(() => applyRelabel(PRE, passesOf([...LABELS, extra], BATCH))).toThrow(
+      'unknown label id: R301',
+    );
   });
 
   it('throws stale relabel text when a batch text does not hash to its ticket cleanedHash', () => {
     const stale = BATCH.map((b) => (b.id === 'R042' ? { ...b, text: `${b.text} regenerated` } : b));
-    expect(() => applyRelabel(PRE, LABELS, stale)).toThrow('stale relabel text: R042');
+    expect(() => applyRelabel(PRE, passesOf(LABELS, stale))).toThrow('stale relabel text: R042');
   });
 
   it('throws when a ticket has no batch text, since no label can be shown to match its text', () => {
     const batch = BATCH.filter((b) => b.id !== 'F07');
-    expect(() => applyRelabel(PRE, LABELS, batch)).toThrow('no relabel text: F07');
+    expect(() => applyRelabel(PRE, passesOf(LABELS, batch))).toThrow('no relabel text: F07');
   });
 
   it('logs exactly the tickets whose label differs from spec.urgency, with id, spec, relabel and reason', () => {
-    const { log } = applyRelabel(PRE, LABELS, BATCH);
+    const { log } = applyRelabel(PRE, PASSES);
     expect(log.labeler).toBe(LABELER_LINE);
     expect(log.rubric).toBe('V2');
     expect(log.changed).toEqual(
@@ -832,7 +848,7 @@ describe('applyRelabel', () => {
   });
 
   it('reports the change rate as changed / total, overall and per set', () => {
-    const { log } = applyRelabel(PRE, LABELS, BATCH);
+    const { log } = applyRelabel(PRE, PASSES);
     expect(log.counts).toEqual({ total: 330, changed: 5, rate: 5 / 330 });
     expect(log.bySet).toEqual({
       stream: { total: 300, changed: 4, rate: 4 / 300 },
@@ -858,7 +874,7 @@ const viewOf = (file: string, release: ReleaseFile): FileView => ({
 });
 
 function releaseViews(): { stream: FileView; frozen: FileView; log: ReleaseParts['log'] } {
-  const { stream, frozen, log } = applyRelabel(PRE, LABELS, BATCH);
+  const { stream, frozen, log } = applyRelabel(PRE, PASSES);
   return {
     stream: viewOf('ratchet-tickets-300.json', stream),
     frozen: viewOf('frozen-30.json', frozen),
@@ -960,14 +976,13 @@ describe('the apply-relabel CLI and validate --release', () => {
     const write = (name: string, text: string) => writeFileSync(join(work, name), text);
     write('ratchet-tickets-300.pre.json', JSON.stringify(PRE.stream));
     write('frozen-30.pre.json', JSON.stringify(PRE.frozen));
-    const split = BATCH.findIndex((b) => b.id === 'R198');
-    const batches = [BATCH.slice(0, split), BATCH.slice(split)];
-    for (const [i, batch] of batches.entries()) {
-      const ids = new Set(batch.map((b) => b.id));
-      const lines = LABELS.filter((l) => ids.has(l.id)).map((l) => JSON.stringify(l));
+    for (const [i, { batch, labels }] of PASSES.entries()) {
       write(`relabel-batch-${i + 1}.json`, JSON.stringify(batch));
       write(`relabel-batch-${i + 1}.txt`, renderBatch(batch));
-      write(`relabel-output-${i + 1}.jsonl`, `${lines.join('\n')}\n`);
+      write(
+        `relabel-output-${i + 1}.jsonl`,
+        `${labels.map((l) => JSON.stringify(l)).join('\n')}\n`,
+      );
     }
     return { work, out: join(dir, 'out') };
   }
@@ -983,7 +998,7 @@ describe('the apply-relabel CLI and validate --release', () => {
       'ratchet-tickets-300.json',
       'relabel-log.json',
     ]);
-    const expected = applyRelabel(PRE, LABELS, BATCH);
+    const expected = applyRelabel(PRE, PASSES);
     expect(readJson(join(out, 'ratchet-tickets-300.json'))).toEqual(expected.stream);
     expect(readJson(join(out, 'frozen-30.json'))).toEqual(expected.frozen);
     expect(readJson(join(out, 'relabel-log.json'))).toEqual(expected.log);

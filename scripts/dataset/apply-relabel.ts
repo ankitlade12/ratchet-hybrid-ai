@@ -31,6 +31,8 @@ export type PreFile = {
   tickets: PreTicket[];
 };
 export type Label = { id: string; urgency: Urgency; reason: string };
+/** One blind labeling pass: the texts its labeler was shown and the labels it gave. */
+export type Pass = { batch: readonly BatchRecord[]; labels: readonly Label[] };
 export type ReleaseFile = {
   name: string;
   version: 1;
@@ -49,32 +51,24 @@ const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8
 
 export function applyRelabel(
   pre: { stream: PreFile; frozen: PreFile },
-  labels: readonly Label[],
-  batches: readonly BatchRecord[],
+  batches: readonly [Pass, Pass],
 ): Release {
   const byId = new Map(
     [...pre.stream.tickets, ...pre.frozen.tickets].map((ticket) => [ticket.id, ticket]),
   );
-  const shown = new Set<string>();
-  for (const { id, text } of batches) {
-    const ticket = byId.get(id);
-    if (ticket === undefined) throw new Error(`unknown relabel text id: ${id}`);
-    if (shown.has(id)) throw new Error(`duplicate relabel text: ${id}`);
-    if (sha256(text) !== ticket.cleanedHash) throw new Error(`stale relabel text: ${id}`);
-    shown.add(id);
-  }
+  // The two batches label every ticket once between them.
   const labelOf = new Map<string, Label>();
-  for (const label of labels) {
-    if (!byId.has(label.id)) throw new Error(`unknown label id: ${label.id}`);
-    if (labelOf.has(label.id)) throw new Error(`duplicate label: ${label.id}`);
-    labelOf.set(label.id, label);
+  for (const pass of batches) {
+    for (const label of passLabels(pass, byId)) {
+      if (labelOf.has(label.id)) throw new Error(`duplicate relabel text: ${label.id}`);
+      labelOf.set(label.id, label);
+    }
   }
   const relabeled = (file: PreFile): { tickets: PreTicket[]; changed: RelabelLog['changed'] } => {
     const changed: RelabelLog['changed'] = [];
     const tickets = file.tickets.map((ticket) => {
-      if (!shown.has(ticket.id)) throw new Error(`no relabel text: ${ticket.id}`);
       const label = labelOf.get(ticket.id);
-      if (label === undefined) throw new Error(`missing label: ${ticket.id}`);
+      if (label === undefined) throw new Error(`no relabel text: ${ticket.id}`);
       if (label.urgency !== ticket.spec.urgency) {
         changed.push({
           id: ticket.id,
@@ -111,6 +105,30 @@ export function applyRelabel(
       },
     },
   };
+}
+
+// A pass's labels, each for a text the pass showed that is still its ticket's released text, one
+// label per text.
+function passLabels(pass: Pass, byId: ReadonlyMap<string, PreTicket>): Label[] {
+  const shown = new Set<string>();
+  for (const { id, text } of pass.batch) {
+    const ticket = byId.get(id);
+    if (ticket === undefined) throw new Error(`unknown relabel text id: ${id}`);
+    if (shown.has(id)) throw new Error(`duplicate relabel text: ${id}`);
+    if (sha256(text) !== ticket.cleanedHash) throw new Error(`stale relabel text: ${id}`);
+    shown.add(id);
+  }
+  const labelOf = new Map<string, Label>();
+  for (const label of pass.labels) {
+    if (!byId.has(label.id)) throw new Error(`unknown label id: ${label.id}`);
+    if (!shown.has(label.id)) throw new Error(`no relabel text: ${label.id}`);
+    if (labelOf.has(label.id)) throw new Error(`duplicate label: ${label.id}`);
+    labelOf.set(label.id, label);
+  }
+  for (const id of shown) {
+    if (!labelOf.has(id)) throw new Error(`missing label: ${id}`);
+  }
+  return [...labelOf.values()];
 }
 
 function releaseFile(name: string, file: PreFile, tickets: PreTicket[]): ReleaseFile {
@@ -197,7 +215,14 @@ export function releaseSummary({ stream, frozen, log }: Release) {
 
 // --- the CLI ---
 
-const BATCHES = [1, 2] as const;
+// A pass's files in the work folder: its batch, the rendering its labeler read, and its labels.
+type PassFiles = { batch: string; rendering: string; labels: string };
+
+const batchFiles = (n: 1 | 2): PassFiles => ({
+  batch: `relabel-batch-${n}.json`,
+  rendering: `relabel-batch-${n}.txt`,
+  labels: `relabel-output-${n}.jsonl`,
+});
 
 function isBatch(value: unknown): value is BatchRecord[] {
   return checkBatchRecords(value).length === 0;
@@ -208,6 +233,25 @@ function isBatch(value: unknown): value is BatchRecord[] {
 function toLabel(line: string): Label {
   const { id, urgency, reason } = JSON.parse(line);
   return { id, urgency, reason };
+}
+
+// A pass as its labeler left it. Every problem goes into failures, and a pass with any problem is
+// never applied.
+function readPass(read: (name: string) => string, files: PassFiles, failures: string[]): Pass {
+  const raw: unknown = JSON.parse(read(files.batch));
+  if (!isBatch(raw)) {
+    failures.push(...checkBatchRecords(raw).map((issue) => `${files.batch}: ${issue}`));
+    return { batch: [], labels: [] };
+  }
+  // The labeler read this rendering. A batch rewritten since then holds texts no label was given.
+  if (read(files.rendering) !== renderBatch(raw)) {
+    failures.push(`${files.rendering} is not the rendering of ${files.batch}`);
+  }
+  const lines = read(files.labels).split(/\r?\n/);
+  const issues = checkLabels(raw, lines);
+  failures.push(...issues.map((issue) => `${files.labels}: ${issue}`));
+  const labels = issues.length === 0 ? lines.filter((line) => line.trim() !== '').map(toLabel) : [];
+  return { batch: raw, labels };
 }
 
 function writeJson(path: string, value: unknown): void {
@@ -223,27 +267,10 @@ function main(argv: readonly string[]): number {
   const out = flag('--out', 'apps/web/public/datasets');
   const read = (name: string) => readFileSync(join(work, name), 'utf8');
   const failures: string[] = [];
-  const records: BatchRecord[] = [];
-  const labels: Label[] = [];
-  for (const n of BATCHES) {
-    const batchName = `relabel-batch-${n}.json`;
-    const raw: unknown = JSON.parse(read(batchName));
-    if (!isBatch(raw)) {
-      failures.push(...checkBatchRecords(raw).map((issue) => `${batchName}: ${issue}`));
-      continue;
-    }
-    // The labeler read this rendering. A batch rewritten since then holds texts no label was given.
-    if (read(`relabel-batch-${n}.txt`) !== renderBatch(raw)) {
-      failures.push(`relabel-batch-${n}.txt is not the rendering of ${batchName}`);
-    }
-    const labelName = `relabel-output-${n}.jsonl`;
-    const lines = read(labelName).split(/\r?\n/);
-    const issues = checkLabels(raw, lines);
-    failures.push(...issues.map((issue) => `${labelName}: ${issue}`));
-    records.push(...raw);
-    if (issues.length === 0)
-      labels.push(...lines.filter((line) => line.trim() !== '').map(toLabel));
-  }
+  const batches: [Pass, Pass] = [
+    readPass(read, batchFiles(1), failures),
+    readPass(read, batchFiles(2), failures),
+  ];
   if (failures.length > 0) return fail(failures);
   const pre = {
     stream: JSON.parse(read('ratchet-tickets-300.pre.json')),
@@ -251,7 +278,7 @@ function main(argv: readonly string[]): number {
   };
   let release: Release;
   try {
-    release = applyRelabel(pre, labels, records);
+    release = applyRelabel(pre, batches);
   } catch (error) {
     return fail([error instanceof Error ? error.message : String(error)]);
   }
