@@ -18,7 +18,11 @@ import { ticketText } from '../prompts/clean.ts';
 import { sha256Hex } from '../recording.ts';
 import { createRouter } from '../runtime/router.ts';
 import type { Agent, LabTicket } from './agents.ts';
-import { createMemoryExampleStore, createMemoryTicketStore } from './memory-stores.ts';
+import {
+  createMemoryExampleStore,
+  createMemoryTicketStore,
+  createMemoryTrustStore,
+} from './memory-stores.ts';
 import { createRecordedAdapter } from './recorded-adapter.ts';
 import { createVirtualClock, type VirtualClock } from './virtual-clock.ts';
 
@@ -74,6 +78,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
     retriever: examples.retriever(),
     examples,
     tickets: createMemoryTicketStore(),
+    trust: createMemoryTrustStore({ window: LAB_POLICY.window }),
     policy: { snapshot: () => LAB_POLICY },
     config: options.config,
     clock,

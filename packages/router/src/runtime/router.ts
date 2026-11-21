@@ -1,8 +1,17 @@
-// The router's spine (D-02, D-05, D-16, D-19; ROUTE-01, ROUTE-05): the flow of one ticket behind the
-// ports. It emits received, retrieved, Gate 1 and routed; runs the device call on every route, with
-// the cloud call alongside it on a cloud route; shows one answer with its route label; and finalizes
-// the agent's label into the bank. Plans 02-09 to 02-14 add the vote and Gates 2 and 3, learning,
-// the device lane and deadlines, the checks and the policies to this flow.
+// Ticket routing through trust, example vote and grounded validity gates. Model streams emit
+// provisional enums; a failed local gate starts the cloud call immediately. Learning, deadlines
+// and background checks build on the retained per-ticket results in later plans.
+import {
+  completedEnumFields,
+  exampleVote,
+  type Gate2Result,
+  type Gate3Result,
+  type GateResult,
+  gate1,
+  gate2,
+  gate3,
+  parseTriage,
+} from '../core/gates.ts';
 import { permitCloud } from '../core/privacy.ts';
 import {
   createEmitter,
@@ -12,7 +21,6 @@ import {
   type TicketEventBody,
 } from '../events.ts';
 import {
-  type Availability,
   type CapturedError,
   type Clock,
   DEVICE_MODEL_ID,
@@ -25,7 +33,6 @@ import {
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
-  type ModelResult,
   type PolicySource,
   type Retriever,
   type Rng,
@@ -35,8 +42,11 @@ import {
   type Tier,
   type TriageInput,
   type TriageResult,
+  type TrustStore,
 } from '../ports.ts';
 import { cleanTicket } from '../prompts/clean.ts';
+import { capExample, type DeviceFit, fitDevicePrompt } from '../prompts/fit.ts';
+import { detectInjection } from '../prompts/injection.ts';
 import {
   buildCloudTriagePrompt,
   buildTriagePrompt,
@@ -47,14 +57,17 @@ import {
   CLOUD_MAX_OUTPUT_TOKENS,
   CLOUD_SCHEMA_BRANCH,
   SCHEMA_VERSIONS,
+  schemaText,
+  TRIAGE_SCHEMA,
 } from '../prompts/schema.ts';
-import { CATEGORY_KEYS, SENTIMENTS, type TriageAnswer, URGENCY_KEYS } from '../prompts/taxonomy.ts';
+import type { TriageAnswer } from '../prompts/taxonomy.ts';
 
 export type RouterDeps = {
   adapter: ModelAdapter;
   retriever: Retriever;
   examples: ExampleStore;
   tickets: TicketStore;
+  trust: TrustStore;
   policy: PolicySource;
   config: RouterConfig;
   clock: Clock;
@@ -75,7 +88,17 @@ const RECORDING_MISS = 'RecordingMiss';
 
 // One emitter per ticket for the router's lifetime, so seq rises by exactly 1 per ticket across
 // triage and finalize even when each call hands over a new sink.
-type TicketState = { sink: EventSink; emit: Emit; cleaned: string };
+type TicketState = {
+  sink: EventSink;
+  emit: Emit;
+  cleaned: string;
+  flagged: boolean;
+  exampleIds: string[];
+  gate1: GateResult | null;
+  gate2: Gate2Result | null;
+  gate3: Gate3Result | null;
+  deviceAnswer: TriageAnswer | null;
+};
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
@@ -92,6 +115,12 @@ export function createRouter(deps: RouterDeps): Router {
     const state: TicketState = {
       sink,
       cleaned,
+      flagged: false,
+      exampleIds: [],
+      gate1: null,
+      gate2: null,
+      gate3: null,
+      deviceAnswer: null,
       emit: createEmitter(ticketId, deps.clock, (event) => state.sink(event)),
     };
     states.set(ticketId, state);
@@ -100,7 +129,8 @@ export function createRouter(deps: RouterDeps): Router {
 
   async function triage(input: TriageInput, sink: EventSink): Promise<TriageResult> {
     const cleaned = cleanTicket(input.text);
-    const { emit } = open(input.ticketId, sink, cleaned);
+    const state = open(input.ticketId, sink, cleaned);
+    const { emit } = state;
     const policy = deps.policy.snapshot();
     emit({
       type: 'received',
@@ -108,56 +138,105 @@ export function createRouter(deps: RouterDeps): Router {
       online: input.online,
       chars: input.text.length,
     });
+    const injection = detectInjection(input.text);
+    state.flagged = injection.flagged;
+    if (injection.flagged) emit({ type: 'flagged', patterns: injection.patterns });
     const examples = deps.config.retrieval ? deps.retriever.topK(cleaned, input.ticketId) : [];
-    if (deps.config.retrieval) {
-      emit({
-        type: 'retrieved',
-        exampleIds: examples.map((example) => example.ticketId),
-        vote: null,
-      });
-    }
-
+    const vote = exampleVote(examples.map((example) => example.output.category));
+    state.exampleIds = examples.map((example) => example.ticketId);
+    if (deps.config.retrieval) emit({ type: 'retrieved', exampleIds: state.exampleIds, vote });
+    const fit = await devicePrompt(cleaned, examples, deps.hash);
     const availability = await deps.adapter.availability();
-    const gate = gateOne(policy, availability, await deps.examples.size());
-    emit({ type: 'gate', gate: 1, pass: gate.pass, reasons: gate.reasons });
+    const trust = await deps.trust.snapshot('triage', deps.versionKeys.triage);
+    const first = gate1({
+      killSwitch: policy.killSwitch,
+      availability,
+      zombie: false,
+      tooLong: !fit.ok,
+      bankSize: await deps.examples.size(),
+      bankMin: policy.bankMinSize,
+      trust,
+      tau: policy.tau,
+      config: deps.config,
+    });
+    state.gate1 = first;
+    emit({ type: 'gate', gate: 1, ...first });
     const overrides = routeOverrides(input);
-    const route: Route = overrides.length > 0 || gate.pass ? 'local' : 'cloud';
-    emit({ type: 'routed', route, reasons: overrides.length > 0 ? overrides : gate.reasons });
-
-    // Both requests are built before either call starts, so the device call is under way before
-    // the cloud send is logged, and nothing but the write-ahead entry sits between the two calls.
+    let route: Route = overrides.length > 0 || first.pass ? 'local' : 'cloud';
+    emit({ type: 'routed', route, reasons: overrides.length ? overrides : first.reasons });
+    const cloudRequest = await cloudTriageRequest(input.ticketId, cleaned, policy, deps.hash);
+    let cloud: Promise<TriageAnswer | null> | null = null;
+    const startCloud = () => {
+      cloud ??= callCloud(input, cloudRequest, emit);
+    };
+    const escalate = (reasons: ReasonCode[]) => {
+      if (route !== 'local' || overrides.length > 0) return;
+      route = 'cloud';
+      emit({ type: 'routed', route, reasons });
+      startCloud();
+    };
+    const checkCategory = (category: TriageAnswer['category']) => {
+      if (state.gate2 !== null) return;
+      const second = gate2({ category, vote, demoted: trust.demoted, config: deps.config });
+      state.gate2 = second; // voteAgreed ignores demotion, preserving recovery eligibility.
+      emit({ type: 'gate', gate: 2, pass: second.pass, reasons: second.reasons });
+      if (!second.pass) escalate(second.reasons);
+    };
     const deviceRequest =
-      availability === 'available'
-        ? await deviceTriageRequest(
-            input.ticketId,
-            await devicePrompt(cleaned, examples, deps.hash),
-            deps.hash,
-          )
+      availability === 'available' && fit.ok
+        ? await deviceTriageRequest(input.ticketId, fit.prompt, deps.hash)
         : null;
-    const cloudRequest =
-      route === 'cloud'
-        ? await cloudTriageRequest(input.ticketId, cleaned, policy, deps.hash)
-        : null;
-
-    // D-16: one device call per ticket on every route; on a cloud route it is the trust sample.
-    let device: Promise<TriageAnswer | null> = Promise.resolve(null);
-    if (deviceRequest === null) {
-      emit({ type: 'device.unavailable', reason: 'nano_missing', detail: 'missing', error: null });
-    } else {
-      device = callDevice(deviceRequest, examples.length, emit);
-    }
-    const cloud = cloudRequest === null ? null : callCloud(input, cloudRequest, emit);
-
-    // A cloud route shows the cloud answer as soon as it arrives, without waiting for the device
-    // sample; with no cloud answer, the device answer is shown, verified only when Gate 1 passed and
-    // no override applied (D-05).
+    const runDevice = async (): Promise<TriageAnswer | null> => {
+      if (availability !== 'available') {
+        emit({
+          type: 'device.unavailable',
+          reason: 'nano_missing',
+          detail: 'missing',
+          error: null,
+        });
+        return null;
+      }
+      if (!fit.ok || deviceRequest === null) return null;
+      const request = deviceRequest;
+      emit({ type: 'device.started', promptHash: request.promptHash, examples: fit.used });
+      let categoryMs: number | null = null;
+      const onText = fieldStream('device', emit, (category, atMs) => {
+        categoryMs = atMs;
+        checkCategory(category);
+      });
+      const outcome = await attempt(() => deps.adapter.generate(request, { onText }));
+      if (!outcome.ok) {
+        emit(failureEvent('device', outcome.error));
+        return null;
+      }
+      emit({
+        type: 'device.done',
+        latencyMs: outcome.value.latencyMs,
+        firstTextMs: outcome.value.firstTextMs,
+        categoryMs,
+      });
+      const third = gate3(outcome.value.text, cleaned, deps.config);
+      // Adapters may return an aggregate without streaming any deltas.
+      if (third.answer !== null) checkCategory(third.answer.category);
+      state.gate3 = third;
+      state.deviceAnswer = third.answer;
+      emit({ type: 'gate', gate: 3, pass: third.pass, reasons: third.reasons });
+      if (!third.pass) escalate(third.reasons);
+      return third.answer;
+    };
+    // Build the device request before starting either call to keep device-first ordering.
+    const device = runDevice();
+    if (route === 'cloud') startCloud();
+    // On a local route an escalation wakes the cloud call immediately through the stream callback.
+    // A primary cloud route can show its answer before the sample finishes.
+    if (cloud === null) await device;
     const cloudAnswer = cloud === null ? null : await cloud;
+    const verified = first.pass && state.gate2?.pass === true && state.gate3?.pass === true;
     const shown: Shown =
       cloudAnswer === null
-        ? deviceShown(await device, gate.pass && overrides.length === 0)
+        ? deviceShown(await device, verified)
         : { source: 'in_cloud', verified: true, answer: cloudAnswer };
     const answered = emit({ type: 'answer', ...shown, route, urgencyState: 'as_answered' });
-    // The ticket settles only after its device sample has, so its events are complete when it does.
     await device;
     return {
       ticketId: input.ticketId,
@@ -166,27 +245,6 @@ export function createRouter(deps: RouterDeps): Router {
       urgencyState: 'as_answered',
       answerAt: answered.at,
     };
-  }
-
-  async function callDevice(
-    request: ModelRequest,
-    examples: number,
-    emit: Emit,
-  ): Promise<TriageAnswer | null> {
-    emit({ type: 'device.started', promptHash: request.promptHash, examples });
-    const outcome = await attempt(() => deps.adapter.generate(request, {}));
-    if (!outcome.ok) {
-      emit(failureEvent('device', outcome.error));
-      return null;
-    }
-    emit({
-      type: 'device.done',
-      latencyMs: outcome.value.latencyMs,
-      firstTextMs: outcome.value.firstTextMs,
-      // The streaming category scanner arrives in plan 02-09.
-      categoryMs: null,
-    });
-    return parseAnswer(outcome.value);
   }
 
   async function callCloud(
@@ -205,13 +263,16 @@ export function createRouter(deps: RouterDeps): Router {
       promptHash: request.promptHash,
     });
     emit({ type: 'cloud.send', kind: 'triage', promptHash: request.promptHash });
-    const outcome = await attempt(() => deps.adapter.generate(request, { permit }));
+    const outcome = await attempt(() =>
+      deps.adapter.generate(request, { permit, onText: fieldStream('cloud', emit) }),
+    );
     if (!outcome.ok) {
       emit(failureEvent('cloud', outcome.error));
       return null;
     }
     emit({ type: 'cloud.done', kind: 'triage', latencyMs: outcome.value.latencyMs });
-    return parseAnswer(outcome.value);
+    const parsed = parseTriage(outcome.value.text);
+    return parsed.ok ? parsed.answer : null;
   }
 
   async function finalize(
@@ -303,35 +364,49 @@ async function systemId(hash: Hasher): Promise<string> {
 }
 
 // The few-shot prompt over the cleaned ticket and the retrieved examples' stored labels (D-22).
-// Plan 02-09 caps the examples and fits the prompt to the device budget. The nonces are digested
+// Caps the examples and fits the prompt to the device budget. The nonces are digested
 // through the injected hasher, so a replay's virtual clock can hold them (plan 02-08).
 async function devicePrompt(
   cleaned: string,
   examples: readonly Example[],
   hash: Hasher,
-): Promise<string> {
+): Promise<DeviceFit> {
   const target = { text: cleaned, nonce: await nonceOf(cleaned, hash) };
   const shots = await Promise.all(
-    examples.map(async (example) => ({
-      ticket: { text: example.inputText, nonce: await nonceOf(example.inputText, hash) },
-      label: example.output,
-    })),
+    examples.map(async (example) => {
+      const text = capExample(example.inputText);
+      return { ticket: { text, nonce: await nonceOf(text, hash) }, label: example.output };
+    }),
   );
-  return buildTriagePrompt(target, shots);
+  const counts =
+    shots.length === 0 ? [0] : Array.from({ length: shots.length }, (_, i) => shots.length - i);
+  return fitDevicePrompt(
+    SYSTEM_PROMPT_TRIAGE,
+    schemaText(TRIAGE_SCHEMA),
+    counts.map((used) => ({ used, prompt: buildTriagePrompt(target, shots.slice(0, used)) })),
+  );
 }
 
-// Gate 1 for the spine (D-05): the bank minimum, the kill switch and Nano available, re-checked on
-// every ticket. Reasons come in D-03 order. Plan 02-09's gate1 adds trust_low and the config.
-function gateOne(
-  policy: EffectivePolicy,
-  availability: Availability,
-  bankSize: number,
-): { pass: boolean; reasons: ReasonCode[] } {
-  const reasons: ReasonCode[] = [];
-  if (bankSize < policy.bankMinSize) reasons.push('bank_too_small');
-  if (policy.killSwitch) reasons.push('kill_switch');
-  if (availability !== 'available') reasons.push('nano_missing');
-  return { pass: reasons.length === 0, reasons };
+function fieldStream(
+  tier: Tier,
+  emit: Emit,
+  onCategory?: (category: TriageAnswer['category'], atMs: number) => void,
+): (delta: string, atMs: number) => void {
+  let buffer = '';
+  const sent = new Set<string>();
+  return (delta, atMs) => {
+    buffer += delta;
+    const fields = completedEnumFields(buffer);
+    // Preserve category-first display even for an out-of-order model response.
+    if (fields.category === undefined) return;
+    for (const key of ['category', 'urgency', 'sentiment'] as const) {
+      const value = fields[key];
+      if (value === undefined || sent.has(key)) continue;
+      sent.add(key);
+      emit({ type: tier === 'device' ? 'device.field' : 'cloud.field', key, value });
+      if (key === 'category') onCategory?.(fields.category, atMs);
+    }
+  };
 }
 
 // Local-only and offline are route overrides, not gate failures (D-05): the ticket stays on the
@@ -380,27 +455,4 @@ function captureError(tier: Tier, error: unknown): CapturedError {
   if (error instanceof ModelCallError) return error.captured;
   if (error instanceof Error) return { tier, name: error.name, message: error.message };
   return { tier, name: 'NonError', message: String(error) };
-}
-
-// JSON.parse plus the taxonomy enums and the four string fields; anything else is no answer.
-// Plan 02-09 replaces this with Gate 3.
-function parseAnswer(result: ModelResult): TriageAnswer | null {
-  let value: unknown;
-  try {
-    value = JSON.parse(result.text);
-  } catch {
-    return null;
-  }
-  if (typeof value !== 'object' || value === null) return null;
-  const { category, urgency, sentiment, order_id, product, customer_name, amount } =
-    value as Record<string, unknown>;
-  if (!isOneOf(CATEGORY_KEYS, category) || !isOneOf(URGENCY_KEYS, urgency)) return null;
-  if (!isOneOf(SENTIMENTS, sentiment)) return null;
-  if (typeof order_id !== 'string' || typeof product !== 'string') return null;
-  if (typeof customer_name !== 'string' || typeof amount !== 'string') return null;
-  return { category, urgency, sentiment, order_id, product, customer_name, amount };
-}
-
-function isOneOf<T extends string>(allowed: readonly T[], value: unknown): value is T {
-  return typeof value === 'string' && (allowed as readonly string[]).includes(value);
 }

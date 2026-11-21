@@ -238,6 +238,14 @@ function rig(
     retriever,
     examples,
     tickets,
+    trust: {
+      async snapshot() {
+        return { bound: 0.99, n: 100, agree: 100, demoted: [] };
+      },
+      async apply() {
+        throw new Error('spine does not finalize trust');
+      },
+    },
     policy: { snapshot: () => policy },
     config: CONFIG,
     clock,
@@ -261,7 +269,8 @@ function single<K extends TicketEvent['type']>(
   type: K,
 ): Extract<TicketEvent, { type: K }> {
   const found = events.filter(
-    (event): event is Extract<TicketEvent, { type: K }> => event.type === type,
+    (event): event is Extract<TicketEvent, { type: K }> =>
+      event.type === type && (event.type !== 'gate' || event.gate === 1),
   );
   const [event] = found;
   if (found.length !== 1 || event === undefined) {
@@ -390,6 +399,8 @@ describe('the spine: routing one ticket', () => {
       'device.started',
       'cloud.send',
       'device.done',
+      'gate',
+      'gate',
       'cloud.done',
       'answer',
     ]);
@@ -438,6 +449,8 @@ describe('the spine: routing one ticket', () => {
       'cloud.done',
       'answer',
       'device.done',
+      'gate',
+      'gate',
     ]);
     expect(result).toMatchObject({ source: 'in_cloud', answer: CLOUD_ANSWER, answerAt: 1300 });
   });
@@ -460,7 +473,7 @@ describe('the spine: routing one ticket', () => {
     expect(device.permit).toBeUndefined();
   });
 
-  it('keeps a local-only ticket on the device: no cloud request, no send entry, unverified', async () => {
+  it('keeps a local-only ticket on the device: no cloud request, no send entry, verified when all gates pass', async () => {
     const r = rig({ bank: BANK });
     const result = await r.router.triage(input({ localOnly: true }), r.sink);
     expect(single(r.events, 'gate')).toMatchObject({ pass: true, reasons: [] });
@@ -470,11 +483,11 @@ describe('the spine: routing one ticket', () => {
     expect(types(r.events)).not.toContain('cloud.send');
     expect(single(r.events, 'answer')).toMatchObject({
       source: 'on_device',
-      verified: false,
+      verified: true,
       route: 'local',
       answer: DEVICE_ANSWER,
     });
-    expect(result).toMatchObject({ route: 'local', source: 'on_device', verified: false });
+    expect(result).toMatchObject({ route: 'local', source: 'on_device', verified: true });
   });
 
   it('keeps a local-only ticket that fails Gate 1 local too: the override wins over the gate', async () => {
@@ -482,7 +495,7 @@ describe('the spine: routing one ticket', () => {
     await r.router.triage(input({ localOnly: true }), r.sink);
     expect(single(r.events, 'gate')).toMatchObject({
       pass: false,
-      reasons: ['bank_too_small', 'kill_switch'],
+      reasons: ['kill_switch', 'bank_too_small'],
     });
     expect(single(r.events, 'routed')).toMatchObject({ route: 'local', reasons: ['local_only'] });
     expect(r.calls.map((call) => call.request.tier)).toEqual(['device']);
@@ -499,6 +512,8 @@ describe('the spine: routing one ticket', () => {
       'routed',
       'device.started',
       'device.done',
+      'gate',
+      'gate',
       'answer',
     ]);
     expect(single(r.events, 'retrieved')).toMatchObject({ exampleIds: ['B1', 'B2', 'B3'] });
@@ -549,7 +564,7 @@ describe('the spine: routing one ticket', () => {
         'answer',
       ]);
       expect(single(r.events, 'gate')).toMatchObject({
-        reasons: ['bank_too_small', 'nano_missing'],
+        reasons: ['nano_missing', 'bank_too_small'],
       });
       expect(single(r.events, 'device.unavailable')).toMatchObject({
         reason: 'nano_missing',
@@ -565,9 +580,9 @@ describe('the spine: routing one ticket', () => {
     const r = rig({ availability: 'unavailable', killSwitch: true });
     await r.router.triage(input(), r.sink);
     expect(single(r.events, 'gate').reasons).toEqual([
-      'bank_too_small',
       'kill_switch',
       'nano_missing',
+      'bank_too_small',
     ]);
   });
 
@@ -597,8 +612,8 @@ describe('the spine: routing one ticket', () => {
   ])('never shows a device answer with %s', async (_case, text) => {
     const r = rig({ bank: BANK, device: { text } });
     const result = await r.router.triage(input(), r.sink);
-    expect(single(r.events, 'answer')).toMatchObject({ source: 'none', answer: null });
-    expect(result).toMatchObject({ source: 'none', verified: false, answer: null });
+    expect(single(r.events, 'answer')).toMatchObject({ source: 'in_cloud', answer: CLOUD_ANSWER });
+    expect(result).toMatchObject({ source: 'in_cloud', verified: true, answer: CLOUD_ANSWER });
   });
 });
 
@@ -610,7 +625,7 @@ describe('the spine: the event stream', () => {
       r.events.map((_, index) => [1, 'T1', index]),
     );
     expect(r.events.map((event) => event.at)).toEqual([
-      1000, 1000, 1000, 1000, 1000, 1000, 1400, 1600, 1600,
+      1000, 1000, 1000, 1000, 1000, 1000, 1400, 1400, 1400, 1600, 1600,
     ]);
   });
 
@@ -627,7 +642,7 @@ describe('the spine: the event stream', () => {
     expect(ids.indexOf('TB')).toBeLessThan(ids.lastIndexOf('TA'));
     for (const ticketId of ['TA', 'TB']) {
       const own = r.events.filter((event) => event.ticketId === ticketId);
-      expect(own).toHaveLength(9);
+      expect(own).toHaveLength(11);
       expect(own.map((event) => event.seq)).toEqual(own.map((_, index) => index));
     }
   });
@@ -644,8 +659,8 @@ describe('the spine: the event stream', () => {
       },
     );
     expect(later.map((event) => [event.type, event.seq])).toEqual([
-      ['finalized', 9],
-      ['bank.changed', 10],
+      ['finalized', 11],
+      ['bank.changed', 12],
     ]);
   });
 });
@@ -677,6 +692,8 @@ describe('the spine: adapter failures', () => {
       'cloud.send',
       'error.bug',
       'device.done',
+      'gate',
+      'gate',
       'answer',
     ]);
     expect(single(r.events, 'error.bug')).toMatchObject({

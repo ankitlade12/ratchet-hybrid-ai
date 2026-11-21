@@ -920,9 +920,17 @@ const TICKET_TYPES = [
   'routed',
   'device.started',
   'cloud.send',
+  'cloud.field',
+  'cloud.field',
+  'cloud.field',
   'cloud.done',
   'answer',
+  'device.field',
+  'gate',
+  'device.field',
+  'device.field',
   'device.done',
+  'gate',
   'finalized',
   'bank.changed',
 ];
@@ -934,7 +942,9 @@ function only<K extends TicketEvent['type']>(
 ): Extract<TicketEvent, { type: K }> {
   const found = events.filter(
     (event): event is Extract<TicketEvent, { type: K }> =>
-      event.ticketId === ticketId && event.type === type,
+      event.ticketId === ticketId &&
+      event.type === type &&
+      (event.type !== 'gate' || event.gate === 1),
   );
   const [event] = found;
   if (found.length !== 1 || event === undefined) {
@@ -969,7 +979,10 @@ describe('createLabRun', () => {
     expect(only(events, 'T2', 'retrieved').exampleIds).toEqual(['T1']);
     // Phase 1's defaults: a bank under 3 entries fails Gate 1, with nothing else failing.
     for (const id of ['T1', 'T2']) {
-      expect(only(events, id, 'gate')).toMatchObject({ pass: false, reasons: ['bank_too_small'] });
+      expect(only(events, id, 'gate')).toMatchObject({
+        pass: false,
+        reasons: ['bank_too_small', 'trust_low'],
+      });
     }
     expect(only(events, 'T1', 'finalized')).toMatchObject({ reason: 'confirmed', label: T1.gold });
     expect(only(events, 'T2', 'finalized')).toMatchObject({ reason: 'corrected', label: T2.gold });
@@ -994,8 +1007,8 @@ describe('createLabRun', () => {
     }).run();
     // The agent sees its own ticket's triage events and decides at the clock's time of finalizing.
     expect(asked).toEqual([
-      { ticketId: 'T1', types: TICKET_TYPES.slice(0, 9), at: 4700 + AGENT_THINK_MS },
-      { ticketId: 'T2', types: TICKET_TYPES.slice(0, 9), at: 2 * (4700 + AGENT_THINK_MS) },
+      { ticketId: 'T1', types: TICKET_TYPES.slice(0, -2), at: 4700 + AGENT_THINK_MS },
+      { ticketId: 'T2', types: TICKET_TYPES.slice(0, -2), at: 2 * (4700 + AGENT_THINK_MS) },
     ]);
     expect(AGENT_THINK_MS).toBeGreaterThan(5000);
     expect(only(events, 'T1', 'received').at).toBe(0);
@@ -1092,8 +1105,8 @@ describe('createLabRun', () => {
       }),
     }).run();
     expect(pending).toBeDefined();
-    const start = 4700 + AGENT_THINK_MS;
-    expect(only(events, 'T2', 'device.started').at).toBe(start);
+    const start = 2000 + AGENT_THINK_MS;
+    expect(events.some((event) => event.type === 'device.started')).toBe(false);
     expect(only(events, 'T2', 'cloud.send').at).toBe(start);
     expect(only(events, 'T2', 'answer').at).toBe(start + 2000);
     expect(events.filter((event) => event.type === 'error.bug')).toEqual([]);

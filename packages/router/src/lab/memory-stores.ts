@@ -1,3 +1,4 @@
+import { applyOutcome, emptyTrustState, type TrustState, trustSnapshot } from '../core/trust.ts';
 // In-memory example and ticket stores for the lab (ARCHITECTURE §9: in memory for the Node replay).
 // They implement the ports plan 02-12's IndexedDB adapters implement and, like those, hand out
 // copies, so a caller that changes an entry it was given never changes the store.
@@ -12,6 +13,7 @@ import type {
   Retriever,
   SendLogEntry,
   TicketStore,
+  TrustStore,
 } from '../ports.ts';
 import { createIndex, removeDoc, top3, upsertDoc } from '../retrieval/bm25.ts';
 
@@ -100,4 +102,20 @@ export function createMemoryTicketStore(): TicketStore {
 
 function copyEntry(entry: BankEntry): BankEntry {
   return { ...entry, output: { ...entry.output } };
+}
+
+export function createMemoryTrustStore({ window }: { window: number }): TrustStore {
+  const states = new Map<string, TrustState>();
+  const key = (group: string, version: string) => JSON.stringify([group, version]);
+  return {
+    async snapshot(group, version) {
+      return trustSnapshot(states.get(key(group, version)) ?? emptyTrustState(), window);
+    },
+    async apply(group, version, outcome) {
+      const id = key(group, version);
+      const next = applyOutcome(states.get(id) ?? emptyTrustState(), { ...outcome });
+      states.set(id, next);
+      return trustSnapshot(next, window);
+    },
+  };
 }
