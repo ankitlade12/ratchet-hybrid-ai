@@ -5,7 +5,7 @@ import { cueFires, isUncheckedDowngrade, needsCueCheck, sortsAsHigh } from '../s
 import { URGENCY_STATES } from '../src/events.ts';
 import { cleanTicket, ticketText } from '../src/prompts/clean.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
-import { cueCheckRequest } from '../src/runtime/router.ts';
+import { cloudTriageRequest, cueCheckRequest } from '../src/runtime/router.ts';
 import { checkRig, label } from './check-rig.ts';
 
 const fixture = (name: string) =>
@@ -248,13 +248,19 @@ test('duplicate job deliveries send and count once, including concurrent calls',
   expect(r.events.filter((e) => e.type === 'check.done')).toHaveLength(1);
 });
 
-test('retriage invalidates old queued text and has a fail-safe returned state', async () => {
+test('retriage invalidates old queued text: only the current revision is checked, from a fail-safe state', async () => {
   const r = checkRig();
   await r.triage({ text: 'Wedding tomorrow' });
   const shown = await r.triage({ text: 'Unsafe new text' });
-  expect(shown.urgencyState).toBe('high_unverified');
+  // The current revision queues its own check (WR-05); until it returns, the chip sorts as high.
+  expect(shown.urgencyState).toBe('high_check_pending');
+  expect(sortsAsHigh(shown.urgencyState, shown.answer?.urgency ?? 'low')).toBe(true);
   await r.drain();
-  expect(await r.tickets.sends('T')).toHaveLength(0);
+  // The old revision's token never sends its text: the one check sent is the new text's.
+  expect(r.requests.filter((q) => q.tier === 'cloud')).toEqual([
+    await cueCheckRequest('T', 'Unsafe new text', r.policy, r.hash),
+  ]);
+  expect(await r.tickets.sends('T')).toHaveLength(1);
 });
 
 test.each(['confirmed', 'corrected', 'copied'] as const)(
@@ -296,6 +302,26 @@ test('deferred primary triage runs through the same guarded cloud transport', as
   });
   expect(await r.tickets.sends('T')).toHaveLength(2);
   expect(r.events.filter((e) => e.type === 'trust.updated')).toHaveLength(0);
+});
+
+test('a retriaged ticket that defers again gets its own deferral, sent with its new text', async () => {
+  const options = { local: false, deviceText: '{}', cloudMs: 8000 };
+  const r = checkRig(options);
+  expect((await r.triage({ text: 'Refund please' })).route).toBe('deferred');
+  // The customer adds a line before the queue runs, and the cloud is still slow.
+  const text = 'Refund please, it has been two weeks';
+  expect((await r.triage({ text })).route).toBe('deferred');
+  expect(r.events.filter((e) => e.type === 'check.queued')).toHaveLength(2);
+  options.cloudMs = 1;
+  await r.drain();
+  const sent = r.requests.filter((q) => q.tier === 'cloud');
+  expect(sent).toHaveLength(3);
+  expect(sent.at(-1)).toEqual(await cloudTriageRequest('T', text, r.policy, r.hash));
+  expect(r.events.filter((e) => e.type === 'answer').at(-1)).toMatchObject({
+    source: 'in_cloud',
+    verified: true,
+    route: 'cloud',
+  });
 });
 
 test('device_sample is an explicit Phase 2 bug and sends nothing', async () => {

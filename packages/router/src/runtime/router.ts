@@ -526,11 +526,14 @@ export function createRouter(deps: RouterDeps): Router {
     if (!current(state)) return false;
     const id = `${state.input.ticketId}:${kind}`;
     const previous = pending.get(id);
-    if (previous !== undefined) {
-      // A queue token belongs to one triage revision. Never reinterpret an old token as new text.
+    if (previous !== undefined && current(previous.state)) {
+      // This revision already holds a token for this work; a second one would run it twice.
       if (kind === 'cue') setUrgency(state, 'high_unverified');
       return false;
     }
+    // An older revision's token can no longer run anything (runJob drops an inactive state), so
+    // the current revision takes over the ticket's slot for this kind and queues its own token.
+    // Delivering the old token later finds the new entry's notBefore and leaves it alone (WR-05).
     const job = { id, ticketId: state.input.ticketId, kind, notBefore: deps.clock.now() };
     pending.set(id, { state, job });
     await deps.jobs.enqueue(job);
