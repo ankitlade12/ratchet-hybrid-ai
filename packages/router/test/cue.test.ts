@@ -3,9 +3,9 @@ import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { cueFires, isUncheckedDowngrade, needsCueCheck, sortsAsHigh } from '../src/core/cue.ts';
 import { URGENCY_STATES } from '../src/events.ts';
+import type { CapturedError } from '../src/ports.ts';
 import { cleanTicket, ticketText } from '../src/prompts/clean.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
-import type { CapturedError } from '../src/ports.ts';
 import {
   CLOUD_LONG_BACKOFF_MS,
   CLOUD_SHORT_BACKOFF_MS,
