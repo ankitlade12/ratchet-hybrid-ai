@@ -277,17 +277,22 @@ export function createRouter(deps: RouterDeps): Router {
       usesDevice && availability === 'available' && fit.ok
         ? await deviceTriageRequest(input.ticketId, fit.prompt, deps.hash)
         : null;
+    // A zombie holds the lane: the device is unavailable to this ticket, which escalates like any
+    // other device failure (a no-op on cloud, prefer-device or override routes).
+    const zombieHolds = (): null => {
+      emit({
+        type: 'device.unavailable',
+        reason: 'nano_unavailable',
+        detail: 'zombie',
+        error: null,
+      });
+      escalate(['nano_unavailable']);
+      return null;
+    };
     const runDevice = async (): Promise<TriageAnswer | null> => {
       if (!usesDevice) return null;
-      if (lane.zombie()) {
-        emit({
-          type: 'device.unavailable',
-          reason: 'nano_unavailable',
-          detail: 'zombie',
-          error: null,
-        });
-        return null;
-      }
+      // Gate 1 read the lane before several awaits, so a zombie can appear after it (WR-02).
+      if (lane.zombie()) return zombieHolds();
       if (availability !== 'available') {
         emit({
           type: 'device.unavailable',
@@ -300,19 +305,10 @@ export function createRouter(deps: RouterDeps): Router {
       if (!fit.ok || deviceRequest === null) return null;
       const request = deviceRequest;
       const release = await lane.acquire('foreground');
-      if (release === null) {
-        // The call ahead of this ticket turned zombie while it waited (WR-01). Waiting behind a live
-        // call never counts against a ticket, since its watchdog starts at acquisition (D-41), but
-        // a zombie's settle has no bound, so the ticket leaves the lane as one arriving now would.
-        emit({
-          type: 'device.unavailable',
-          reason: 'nano_unavailable',
-          detail: 'zombie',
-          error: null,
-        });
-        escalate(['nano_unavailable']);
-        return null;
-      }
+      // The call ahead of this ticket turned zombie while it waited (WR-01). Waiting behind a live
+      // call never counts against a ticket, since its watchdog starts at acquisition (D-41), but a
+      // zombie's settle has no bound, so the ticket leaves the lane as one arriving now would.
+      if (release === null) return zombieHolds();
       let abandoned = false;
       const timer = new AbortController();
       const timeout = deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(

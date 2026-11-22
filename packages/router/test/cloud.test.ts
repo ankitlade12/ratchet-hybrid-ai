@@ -15,6 +15,7 @@ import {
   ModelCallError,
   type TriageInput,
 } from '../src/ports.ts';
+import { SYSTEM_PROMPT_TRIAGE } from '../src/prompts/prompt.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
 import { createRouter } from '../src/runtime/router.ts';
 
@@ -48,6 +49,8 @@ function rig(
     lateReject?: boolean;
     local?: boolean;
     deadline?: number;
+    // Virtual milliseconds a digest of this text takes, as a real crypto.subtle digest may.
+    hashMs?: (text: string) => number;
   } = {},
 ) {
   const clock = createVirtualClock();
@@ -114,7 +117,11 @@ function rig(
       },
     },
     clock,
-    hash: async () => 'a'.repeat(64),
+    hash: async (text: string) => {
+      const ms = options.hashMs?.(text) ?? 0;
+      if (ms > 0) await clock.sleep(ms);
+      return 'a'.repeat(64);
+    },
     rng: { next: () => 1 },
     versionKeys: { triage: 'v', urgency: 'v', draft: 'v' },
     config: {
@@ -230,6 +237,39 @@ test.each([25000, Number.POSITIVE_INFINITY])(
     ]);
   },
 );
+
+test('a zombie that appears between Gate 1 and the device run still sends a local ticket to the cloud', async () => {
+  // B passes Gate 1 at 19,999 ms, while A's call is still live. Its next digest takes 1 ms, so B
+  // reaches its device run after A's watchdog has made A a zombie.
+  let slow = false;
+  const r = rig({
+    local: true,
+    deviceMsFor: { A: 25000 },
+    hashMs: (text) => (slow && text === SYSTEM_PROMPT_TRIAGE ? 1 : 0),
+  });
+  const b = r.clock.sleep(19999).then(() => {
+    slow = true;
+    return r.triage(input('B'));
+  });
+  await r.clock.runUntil(Promise.all([r.triage(), b]));
+  const of = (id: string) => r.events.filter((e) => e.ticketId === id);
+  expect(of('B')).toContainEqual(
+    expect.objectContaining({ type: 'gate', gate: 1, pass: true, at: 19999 }),
+  );
+  expect(of('B')).toContainEqual(
+    expect.objectContaining({ type: 'routed', route: 'local', at: 19999 }),
+  );
+  expect(of('B')).toContainEqual(
+    expect.objectContaining({ type: 'device.unavailable', detail: 'zombie', at: 20001 }),
+  );
+  expect(of('B')).toContainEqual(
+    expect.objectContaining({ type: 'routed', route: 'cloud', reasons: ['nano_unavailable'] }),
+  );
+  expect(r.calls.filter((c) => c.ticketId === 'B').map((c) => c.tier)).toEqual(['cloud']);
+  expect(of('B').filter((e) => e.type === 'answer')).toEqual([
+    expect.objectContaining({ source: 'in_cloud', route: 'cloud', verified: true }),
+  ]);
+});
 
 test('queued device calls start on acquisition and category latency excludes queue time', async () => {
   const r = rig({ deviceMs: 15000, local: true });
