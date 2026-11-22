@@ -534,7 +534,16 @@ export function createRouter(deps: RouterDeps): Router {
     // An older revision's token can no longer run anything (runJob drops an inactive state), so
     // the current revision takes over the ticket's slot for this kind and queues its own token.
     // Delivering the old token later finds the new entry's notBefore and leaves it alone (WR-05).
-    const job = { id, ticketId: state.input.ticketId, kind, notBefore: deps.clock.now() };
+    // A token is due when the job can first succeed: after the router's own backoff, when one is
+    // open and will close (WR-06). A 402's lasting block leaves it due now, to fail at once.
+    const now = deps.clock.now();
+    const until = cloudHealth.blockedUntil;
+    const job = {
+      id,
+      ticketId: state.input.ticketId,
+      kind,
+      notBefore: Number.isFinite(until) ? Math.max(now, until) : now,
+    };
     pending.set(id, { state, job });
     await deps.jobs.enqueue(job);
     if (current(state)) state.emit({ type: 'check.queued', kind });
@@ -770,6 +779,16 @@ export function createRouter(deps: RouterDeps): Router {
     state.sink = sink;
     if (job.notBefore > deps.clock.now()) await deps.clock.sleep(job.notBefore - deps.clock.now());
     if (!active()) return;
+    // A backoff that will close only delays the job, even one opened after the job was queued or
+    // extended while it waited: it waits for the window to end instead of failing inside it
+    // (WR-06). Local-only, offline and a 402's lasting block still fail it below.
+    while (
+      unavailableReason(state) === 'cloud_unavailable' &&
+      Number.isFinite(cloudHealth.blockedUntil)
+    ) {
+      await deps.clock.sleep(cloudHealth.blockedUntil - deps.clock.now());
+      if (!active()) return;
+    }
     const { emit, policy, input } = state;
     const reason = unavailableReason(state);
     const failed = (why: ReasonCode) => {

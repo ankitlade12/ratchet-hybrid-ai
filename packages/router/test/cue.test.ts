@@ -5,7 +5,13 @@ import { cueFires, isUncheckedDowngrade, needsCueCheck, sortsAsHigh } from '../s
 import { URGENCY_STATES } from '../src/events.ts';
 import { cleanTicket, ticketText } from '../src/prompts/clean.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
-import { cloudTriageRequest, cueCheckRequest } from '../src/runtime/router.ts';
+import type { CapturedError } from '../src/ports.ts';
+import {
+  CLOUD_LONG_BACKOFF_MS,
+  CLOUD_SHORT_BACKOFF_MS,
+  cloudTriageRequest,
+  cueCheckRequest,
+} from '../src/runtime/router.ts';
 import { checkRig, label } from './check-rig.ts';
 
 const fixture = (name: string) =>
@@ -217,23 +223,85 @@ test.each([7999, 8000, 8001])(
   },
 );
 
-test.each([401, 403, 429, 402])(
-  'cloud window %i keeps later cue tickets unverified without sends',
-  async (status) => {
+test.each([
+  [401, CLOUD_LONG_BACKOFF_MS],
+  [403, CLOUD_LONG_BACKOFF_MS],
+  [429, CLOUD_SHORT_BACKOFF_MS],
+  [402, Number.POSITIVE_INFINITY],
+])(
+  'cloud window %i keeps a later cue ticket unverified and sends nothing for it until the window closes',
+  async (status, window) => {
     const r = checkRig({
       error: { tier: 'cloud', name: 'Error', code: 'fetch-error', status, message: 'unavailable' },
     });
     await r.triage({ text: 'Wedding tomorrow' });
+    // T's check fails at 1 ms, which opens the window.
     await r.drain();
     const shown = await r.triage({ ticketId: 'later', text: 'Wedding tomorrow' });
     await r.drain();
     expect(shown.urgencyState).toBe('high_unverified');
-    expect(await r.tickets.sends('later')).toHaveLength(0);
+    // The preserved check waits out a window that closes, then goes (WR-06); a 402's never does.
+    expect(
+      r.events.filter((e) => e.ticketId === 'later' && e.type === 'cloud.send').map((e) => e.at),
+    ).toEqual(Number.isFinite(window) ? [1 + window] : []);
+    // The cloud is still failing, so the ticket stays unverified.
     expect(
       r.events.filter((e) => e.ticketId === 'later' && e.type === 'urgency.state').at(-1),
     ).toMatchObject({ state: 'high_unverified' });
   },
 );
+
+test.each([
+  [500, CLOUD_SHORT_BACKOFF_MS],
+  [429, CLOUD_SHORT_BACKOFF_MS],
+  [401, CLOUD_LONG_BACKOFF_MS],
+  [403, CLOUD_LONG_BACKOFF_MS],
+])(
+  'a ticket deferred by a cloud %i is queued for when the backoff ends, and answered then',
+  async (status, window) => {
+    const options: NonNullable<Parameters<typeof checkRig>[0]> = {
+      local: false,
+      deviceText: '{}',
+      error: { tier: 'cloud', name: 'FirebaseError', code: 'fetch-error', status, message: 'x' },
+    };
+    const r = checkRig(options);
+    expect((await r.triage()).route).toBe('deferred');
+    // The failure returned at 1 ms; a token due inside the window could only fail there.
+    const [job, ...rest] = r.jobs.take();
+    expect(rest).toEqual([]);
+    expect(job).toMatchObject({ kind: 'cloud_triage', notBefore: 1 + window });
+    if (job === undefined) throw new Error('expected the deferral token');
+    options.error = undefined;
+    await r.clock.runUntil(r.router.runJob(job, r.sink));
+    expect(r.events.filter((e) => e.type === 'answer').at(-1)).toMatchObject({
+      source: 'in_cloud',
+      verified: true,
+      route: 'cloud',
+      at: 2 + window,
+    });
+    expect(r.events.some((e) => e.type === 'check.failed')).toBe(false);
+    expect(await r.tickets.sends('T')).toHaveLength(2);
+  },
+);
+
+test('a check queued before a backoff opened waits for the window to close instead of failing', async () => {
+  const options: { error?: CapturedError } = {
+    error: { tier: 'cloud', name: 'FirebaseError', code: 'fetch-error', status: 500, message: 'x' },
+  };
+  const r = checkRig(options);
+  await r.triage({ text: 'Wedding tomorrow' });
+  await r.triage({ ticketId: 'U', text: 'Wedding tomorrow' });
+  const [first, second] = r.jobs.take();
+  if (first === undefined || second === undefined) throw new Error('expected two cue tokens');
+  // T's check fails at 1 ms and opens a 30 s window; then the cloud recovers.
+  await r.clock.runUntil(r.router.runJob(first, r.sink));
+  options.error = undefined;
+  await r.clock.runUntil(r.router.runJob(second, r.sink));
+  const of = (type: string) => r.events.filter((e) => e.ticketId === 'U' && e.type === type);
+  expect(of('cloud.send').map((e) => e.at)).toEqual([1 + CLOUD_SHORT_BACKOFF_MS]);
+  expect(of('check.done')).toHaveLength(1);
+  expect(of('check.failed')).toEqual([]);
+});
 
 test('duplicate job deliveries send and count once, including concurrent calls', async () => {
   const r = checkRig();

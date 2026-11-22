@@ -1051,11 +1051,16 @@ describe('createLabRun', () => {
     const bugs = events.filter(
       (event): event is Extract<TicketEvent, { type: 'error.bug' }> => event.type === 'error.bug',
     );
+    // The cloud miss opens the router's short backoff and defers the ticket; its cloud_triage job
+    // waits for that window to close (WR-06), asks again and misses again.
     expect(bugs.map((bug) => [bug.where, bug.error.name])).toEqual([
       ['device.generate', 'RecordingMiss'],
       ['cloud.generate', 'RecordingMiss'],
+      ['cloud.generate', 'RecordingMiss'],
     ]);
-    expect(only(events, 'T1', 'answer')).toMatchObject({ source: 'none', answer: null });
+    expect(events.filter((event) => event.type === 'answer')).toEqual([
+      expect.objectContaining({ source: 'none', answer: null, route: 'deferred' }),
+    ]);
   });
 
   it('lets makeAdapter replace the recorded adapter it is handed', async () => {
