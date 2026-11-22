@@ -1,0 +1,105 @@
+/* Changed after review (UI-SPEC W15), tokens only: urgency raises lead in critical ink, double-check
+   differences follow in caution ink; each item is a short stack of sm lines under a hairline. */
+
+.changed-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.changed-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.changed-count {
+  margin-inline-start: var(--space-1);
+  font-weight: var(--weight-regular);
+  color: var(--color-ink-secondary);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.changed-empty {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.changed-items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changed-item {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-top: var(--rule-hair);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  overflow-wrap: anywhere;
+}
+
+.changed-item:first-child {
+  border-top: 0;
+  padding-block-start: 0;
+}
+
+.changed-item p {
+  margin: 0;
+}
+
+.changed-item-title {
+  font-weight: var(--weight-strong);
+}
+
+.changed-item.is-raise .changed-item-title,
+.changed-item-copied {
+  color: var(--color-critical-ink);
+}
+
+.changed-item.is-raise .changed-item-copied {
+  font-weight: var(--weight-strong);
+}
+
+.changed-item.is-difference .changed-item-title {
+  color: var(--color-caution-ink);
+}
+
+.changed-item.is-difference .changed-item-copied {
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+}
+
+.changed-item-meta {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.changed-item-detail {
+  color: var(--color-ink-secondary);
+}
+
+.changed-parts {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changed-arrow {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-inline: var(--space-1);
+}
+
+.changed-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-block-start: var(--space-1);
+}

@@ -55,13 +55,14 @@ function checkDone(
   return { ...body, v: 1, ticketId, seq, at };
 }
 
-const RAISE = checkDone({
+const RAISE_BODY = {
   type: 'check.done',
   kind: 'cue',
   result: 'changed',
   answer: null,
   urgency: 'high',
-});
+} as const;
+const RAISE = checkDone(RAISE_BODY);
 
 describe('an item from a check that came back changed', () => {
   test('a cue check that says high is an urgency raise from the old urgency to High', () => {
@@ -154,7 +155,7 @@ describe('an item from a check that came back changed', () => {
   });
 
   test('an event for another ticket, or a ticket with no answer shown, gives no item', () => {
-    expect(reviewItemFromEvent(checkDone(RAISE, 7, 9_000, 't-2'), shown(), false)).toBeNull();
+    expect(reviewItemFromEvent(checkDone(RAISE_BODY, 7, 9_000, 't-2'), shown(), false)).toBeNull();
     const streaming = initView({
       id: 't-1',
       text: TEXT,
