@@ -1,6 +1,6 @@
-/* The tracer surfaces on the trial-record tokens (UI-SPEC §6 to §9, W4, W6, W7, W19), tokens only.
-   Plans 03-03 (record card), 03-04 (receipt) and 03-05 (Workspace shell) move their parts into each
-   component's own file; the shared primitives below stay. */
+/* The tracer surfaces on the trial-record tokens (UI-SPEC §6 to §9, W4, W7, W19), tokens only.
+   The record card's part now lives in workspace/record-card.css (03-03); plans 03-04 (receipt) and
+   03-05 (Workspace shell) move theirs into each component's own file; the shared primitives stay. */
 
 ::selection {
   background: var(--color-rule);
@@ -192,6 +192,38 @@
   color: var(--color-ink-secondary);
 }
 
+/* §9.1 text button: no fill, ink text at 400, a 1px underline offset 2px; 2px on hover. */
+.text-button {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  font-size: inherit;
+  font-weight: var(--weight-regular);
+  color: var(--color-ink);
+  text-decoration: underline 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.text-button:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* §9.6 tags: a label, not a control. */
+.tag {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 var(--space-2);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  line-height: 1;
+  color: var(--color-ink);
+}
+
 /* W4: the paste well. */
 .field-label {
   font-size: var(--text-sm);
@@ -230,167 +262,6 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
-}
-
-/* W6: the record card. */
-.record-card {
-  gap: var(--space-3);
-}
-
-.record-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-}
-
-.record-title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
-  color: var(--color-ink-secondary);
-}
-
-.record-state {
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-.record-chips {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-}
-
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.chip-group {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
-}
-
-/* §9.2: chips are printed marks, outlined while provisional and solid when final. */
-.chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius);
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-}
-
-.chip-category {
-  min-height: 40px;
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
-}
-
-.chip.is-skeleton {
-  box-sizing: border-box;
-  width: 96px;
-  border: var(--rule-hair);
-}
-
-.chip-category.is-skeleton {
-  width: 160px;
-}
-
-.chip.is-provisional,
-.chip.is-retracted {
-  background: var(--color-surface);
-  border: var(--rule-outline);
-  color: var(--color-ink-secondary);
-}
-
-.chip.is-retracted {
-  text-decoration: line-through;
-}
-
-.chip.is-final,
-.chip.is-edited {
-  background: var(--color-ink);
-  border: 1px solid var(--color-ink);
-  color: var(--color-surface);
-}
-
-.chip-caption {
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  color: var(--color-ink-secondary);
-}
-
-/* §9.4: sentiment is shown, never used, so it reads as a tag and invites no editing. */
-.sentiment-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: 32px;
-  padding: 0 var(--space-2);
-  border: var(--rule-hair);
-  border-radius: var(--radius);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-}
-
-.sentiment-tag-label {
-  color: var(--color-ink-secondary);
-}
-
-.sentiment-tag.is-provisional .sentiment-tag-value {
-  color: var(--color-ink-secondary);
-}
-
-.sentiment-tag.is-skeleton {
-  box-sizing: border-box;
-  width: 96px;
-}
-
-/* §9.5: field rows. */
-.record-fields {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: var(--space-1) var(--space-2);
-  margin: 0;
-}
-
-@media (min-width: 900px) {
-  .record-fields {
-    grid-template-columns: 120px minmax(0, 1fr);
-  }
-}
-
-.field-row {
-  display: contents;
-}
-
-.field-row dt {
-  font-size: var(--text-sm);
-  line-height: var(--leading-md);
-  color: var(--color-ink-secondary);
-}
-
-.field-row dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.field-empty {
-  color: var(--color-ink-secondary);
-}
-
-.skeleton-bar {
-  display: inline-block;
-  width: 60%;
-  height: 13px;
-  background: var(--color-ground);
-  vertical-align: middle;
 }
 
 /* W7: the route receipt, three facts under a hairline. */
@@ -436,10 +307,4 @@
 
 .receipt-who.is-cloud .receipt-dot {
   background: var(--color-cloud);
-}
-
-.confirm-row {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
 }

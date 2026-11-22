@@ -1,8 +1,15 @@
-// The ticket region's single-key shortcuts (UI-SPEC §15.1; WCAG 2.1.4). They act only with focus in
-// the ticket region (the ticket view, the record card and the draft card), never inside a text
-// field, and only once an answer is shown. Hints come from platform/keyboard.ts. Pure and
-// fixture-safe: no imports.
-export type TicketKeyAction = 'change-category';
+// The ticket region's shortcuts (UI-SPEC §15.1; WCAG 2.1.4). Letter keys act only with focus in the
+// ticket region (the ticket view, the record card and the draft card) and never inside a text
+// field: C, U and F once an answer is shown, E and N whenever there is a ticket. Alt+Enter confirms
+// from anywhere in the Workspace while an answer is shown. Hints come from platform/keyboard.ts.
+// Pure and fixture-safe: no imports.
+export type TicketKeyAction =
+  | 'change-category'
+  | 'change-urgency'
+  | 'edit-fields'
+  | 'toggle-explainer'
+  | 'new-ticket'
+  | 'confirm';
 
 // The parts of a KeyboardEvent the map reads.
 export type KeyLike = {
@@ -10,6 +17,7 @@ export type KeyLike = {
   altKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
+  shiftKey?: boolean;
   repeat?: boolean;
   isComposing?: boolean;
 };
@@ -23,11 +31,26 @@ export type TicketKeyContext = {
   answered: boolean;
 };
 
+const LETTERS: Readonly<Record<string, { action: TicketKeyAction; needsAnswer: boolean }>> = {
+  c: { action: 'change-category', needsAnswer: true },
+  u: { action: 'change-urgency', needsAnswer: true },
+  f: { action: 'edit-fields', needsAnswer: true },
+  e: { action: 'toggle-explainer', needsAnswer: false },
+  n: { action: 'new-ticket', needsAnswer: false },
+};
+
 export function ticketKeyAction(event: KeyLike, context: TicketKeyContext): TicketKeyAction | null {
-  if (event.isComposing === true || context.inTextField || !context.hasTicket) return null;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat === true) return null;
-  if (context.focus !== 'ticket' || !context.answered) return null;
-  return event.key.toLowerCase() === 'c' ? 'change-category' : null;
+  if (event.isComposing === true || event.repeat === true) return null;
+  if (context.inTextField || !context.hasTicket || context.focus === 'outside') return null;
+  if (event.ctrlKey || event.metaKey) return null;
+  if (event.altKey) {
+    return event.key === 'Enter' && event.shiftKey !== true && context.answered ? 'confirm' : null;
+  }
+  const letter = Object.hasOwn(LETTERS, event.key.toLowerCase())
+    ? LETTERS[event.key.toLowerCase()]
+    : undefined;
+  if (letter === undefined || context.focus !== 'ticket') return null;
+  return letter.needsAnswer && !context.answered ? null : letter.action;
 }
 
 // The input types where a letter key types text instead of acting.

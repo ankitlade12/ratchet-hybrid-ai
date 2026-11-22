@@ -163,6 +163,18 @@ describe('before the answer', () => {
     ).toBeNull();
     expect(copyDecision(streaming, at, MIN_DWELL_MS)).toBeNull();
   });
+
+  test('a reviewed ticket triaged again has nothing to correct until its new answer', () => {
+    const t = ticket();
+    t.push({ type: 'finalized', reason: 'confirmed', label: NANO }, ANSWER_AT + 500);
+    t.push(
+      { type: 'received', localOnly: false, online: true, chars: TEXT.length },
+      ANSWER_AT + 900,
+    );
+    const at = ANSWER_AT + MIN_DWELL_MS + 1000;
+    expect(correctionDecision(t.view(), { key: 'category', value: 'damaged_item' }, at)).toBeNull();
+    expect(copyDecision(t.view(), at, MIN_DWELL_MS)).toBeNull();
+  });
 });
 
 describe('a field edit', () => {

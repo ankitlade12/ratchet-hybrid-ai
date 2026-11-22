@@ -24,7 +24,7 @@ const NANO: TriageAnswer = {
   amount: '$42.00',
 };
 const TEXT =
-  'Charged twice\nHi, I was charged twice for order NW-31877 ($42.00). Please refund one.';
+  'Refund one of two payments\nHi, I was charged twice for order NW-31877 ($42.00). Please refund one.';
 
 type Step = TicketEventBody | Exclude<ViewInput, TicketEvent>;
 
@@ -64,7 +64,7 @@ function answer(urgencyState: UrgencyState, answer: TriageAnswer | null = NANO):
   };
 }
 
-const UNAVAILABLE_ERROR: CapturedError = { tier: 'cloud', name: 'FirebaseError' };
+const UNAVAILABLE_ERROR: CapturedError = { tier: 'cloud', name: 'FirebaseError', message: '' };
 
 function answeredIn(state: (typeof URGENCY_STATES)[number], extra: Step[] = []): WorkspaceView {
   return view([
@@ -368,6 +368,15 @@ describe('the no-answer blocks (W6)', () => {
       action: { label: 'Triage again', does: 'retriage', style: 'button' },
       tone: 'neutral',
     });
+  });
+
+  test('an internal error shows no block: the ticket note says what to do instead', () => {
+    const failed = view([
+      received(),
+      { kind: 'failed', where: 'triage', name: 'InvalidStateError' },
+    ]);
+    expect(failed.status).toBe('no-answer');
+    expect(noAnswerBlock(failed)).toBeNull();
   });
 
   test('streaming and answered tickets show their chips, not a block', () => {
