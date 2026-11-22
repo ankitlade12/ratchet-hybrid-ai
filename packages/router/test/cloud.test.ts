@@ -399,6 +399,52 @@ test.each([
   },
 );
 
+test('a superseded revision shows no late answer and queues no check', async () => {
+  // Trust is cold, so revision 1 goes to the cloud, which takes 7 s. At 200 ms the agent marks the
+  // ticket local-only, and revision 2 answers on the device at 300 ms.
+  const r = rig({ cloudMs: 7000 });
+  const text = 'Refund please, before my wedding';
+  const first = r.triage(input('T', { text }));
+  const second = r.clock.sleep(200).then(() => r.triage(input('T', { text, localOnly: true })));
+  const [old, current] = await r.clock.runUntil(Promise.all([first, second]));
+  expect(r.events.filter((e) => e.type === 'answer')).toEqual([
+    expect.objectContaining({
+      route: 'local',
+      source: 'on_device',
+      urgencyState: 'high_unverified',
+      at: 300,
+    }),
+  ]);
+  expect(current).toMatchObject({ route: 'local', source: 'on_device' });
+  // Revision 1's cloud call returned at 7 s into a ticket it no longer owns: nothing follows.
+  expect(old).toMatchObject({ source: 'none', answer: null, answerAt: null });
+  expect(r.events.filter((e) => e.at > 300)).toEqual([]);
+  expect(r.events.some((e) => e.type === 'check.queued')).toBe(false);
+  expect(r.jobs).toEqual([]);
+});
+
+test("a superseded revision's device call in flight emits nothing into the current revision's stream", async () => {
+  // Revision 1's device sample holds the lane until 5 s; revision 2 waits for it, then runs.
+  const r = rig({ cloudMs: 7000, deviceMs: 5000 });
+  const first = r.triage(input('T'));
+  const second = r.clock.sleep(200).then(() => r.triage(input('T', { localOnly: true })));
+  await r.clock.runUntil(Promise.all([first, second]));
+  expect(r.calls.filter((c) => c.tier === 'device').map((c) => [c.start, c.end])).toEqual([
+    [0, 5000],
+    [5000, 10000],
+  ]);
+  const current = r.events.slice(r.events.findLastIndex((e) => e.type === 'received'));
+  expect(current.filter((e) => e.type === 'device.done').map((e) => e.at)).toEqual([10000]);
+  expect(current.filter((e) => e.type === 'gate').map((e) => [e.gate, e.at])).toEqual([
+    [1, 200],
+    [2, 10000],
+    [3, 10000],
+  ]);
+  expect(current.filter((e) => e.type === 'answer')).toEqual([
+    expect.objectContaining({ route: 'local', source: 'on_device', at: 10000 }),
+  ]);
+});
+
 test('privacy overrides prevent all cloud calls and deferral sends', async () => {
   for (const extra of [{ localOnly: true }, { online: false }]) {
     const r = rig({ deviceMs: 20000 });

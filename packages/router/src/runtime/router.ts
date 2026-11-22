@@ -23,6 +23,7 @@ import {
   type Emit,
   type EventSink,
   type ReasonCode,
+  type TicketEvent,
   type TicketEventBody,
   type UrgencyState,
 } from '../events.ts';
@@ -125,6 +126,8 @@ type TicketState = {
   finalized: boolean;
 };
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
+// An emit whose event the caller does not read; a superseded revision's emit drops it (WR-04).
+type Send = (body: TicketEventBody) => unknown;
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
 type CloudAnswer<T = TriageAnswer> = {
   answer: T | null;
@@ -190,7 +193,10 @@ export function createRouter(deps: RouterDeps): Router {
     const cleaned = cleanTicket(input.text);
     const state = open(input, sink, cleaned);
     input = state.input;
-    const { emit } = state;
+    // A newer triage of the ticket supersedes this one. Its calls run on, but it emits nothing more
+    // into the ticket's one stream, where a late event would read as the current revision's (WR-04).
+    const live = () => current(state);
+    const emit = (body: TicketEventBody): TicketEvent | null => (live() ? state.emit(body) : null);
     const policy = state.policy;
     emit({
       type: 'received',
@@ -261,13 +267,7 @@ export function createRouter(deps: RouterDeps): Router {
     const cloudRequest = await cloudTriageRequest(input.ticketId, cleaned, policy, deps.hash);
     const cloud: { pending: Promise<CloudAnswer> | null } = { pending: null };
     const startCloud = () => {
-      cloud.pending ??= callCloud(
-        input,
-        cloudRequest,
-        policy,
-        emit,
-        () => states.get(input.ticketId) === state,
-      );
+      cloud.pending ??= callCloud(input, cloudRequest, policy, emit, live);
     };
     const escalate = (reasons: ReasonCode[]) => {
       if (route !== 'local' || overrides.length > 0 || deps.config.route === 'prefer-device')
@@ -462,6 +462,20 @@ export function createRouter(deps: RouterDeps): Router {
         ? 'high_check_pending'
         : 'high_unverified';
     const answered = emit({ type: 'answer', ...shown, route, urgencyState });
+    if (answered === null) {
+      // Superseded before it could answer: the current revision answers the ticket, and this one
+      // shows nothing and queues nothing.
+      await device;
+      return {
+        ticketId: input.ticketId,
+        route,
+        source: 'none',
+        verified: false,
+        answer: null,
+        urgencyState: 'as_answered',
+        answerAt: null,
+      };
+    }
     state.urgencyState = urgencyState;
     if (cue) {
       if (reason !== null) emit({ type: 'check.skipped', kind: 'cue', reason });
@@ -491,6 +505,11 @@ export function createRouter(deps: RouterDeps): Router {
     };
   }
 
+  // Whether this state is still the ticket's latest triage revision.
+  function current(state: TicketState): boolean {
+    return states.get(state.input.ticketId) === state;
+  }
+
   function unavailableReason(state: TicketState): ReasonCode | null {
     if (state.input.localOnly) return 'local_only';
     if (!state.input.online) return 'offline';
@@ -503,6 +522,8 @@ export function createRouter(deps: RouterDeps): Router {
   }
 
   async function enqueue(state: TicketState, kind: JobSpec['kind']): Promise<boolean> {
+    // Work belongs to the ticket's current revision; a superseded one queues nothing (WR-04).
+    if (!current(state)) return false;
     const id = `${state.input.ticketId}:${kind}`;
     const previous = pending.get(id);
     if (previous !== undefined) {
@@ -513,7 +534,7 @@ export function createRouter(deps: RouterDeps): Router {
     const job = { id, ticketId: state.input.ticketId, kind, notBefore: deps.clock.now() };
     pending.set(id, { state, job });
     await deps.jobs.enqueue(job);
-    state.emit({ type: 'check.queued', kind });
+    if (current(state)) state.emit({ type: 'check.queued', kind });
     return true;
   }
 
@@ -521,7 +542,7 @@ export function createRouter(deps: RouterDeps): Router {
     ticket: TriageInput,
     request: ModelRequest,
     policy: EffectivePolicy,
-    emit: Emit,
+    emit: Send,
     active: () => boolean,
   ): Promise<CloudAnswer> {
     return requestCloud(ticket, request, policy, emit, 'triage', false, parseCloudTriage, active);
@@ -531,7 +552,7 @@ export function createRouter(deps: RouterDeps): Router {
     ticket: TriageInput,
     request: ModelRequest,
     policy: EffectivePolicy,
-    emit: Emit,
+    emit: Send,
     kind: SendKind,
     forCheck: boolean,
     parse: (text: string) => T | null,
@@ -958,7 +979,7 @@ async function devicePrompt(
 
 function fieldStream(
   tier: Tier,
-  emit: Emit,
+  emit: Send,
   onCategory?: (category: TriageAnswer['category'], atMs: number) => void,
 ): (delta: string, atMs: number) => void {
   let buffer = '';
