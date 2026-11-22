@@ -1,0 +1,144 @@
+{
+  "at": "2026-11-22T02:24:26.350Z",
+  "check": "Phase 2 success criterion 3, live in Chrome after the recording night",
+  "adapter": "live",
+  "note": "Live runs, not recordings: the record page runs the real router with the live firebase/ai adapter (Gemini Nano ONLY_ON_DEVICE through the single ratchet:nano lane, cloud ONLY_IN_CLOUD) on spike dev tickets T045 and T004. The deadline check holds the cloud request 9 s, past the 8 s deadline.",
+  "page": "http://localhost:5176/dev/record.html?check=<overlap|deadline>",
+  "chrome": "157.0.8103.79",
+  "nano": [
+    "2025.8.8.1141"
+  ],
+  "lockHash": "a9199719ff894a41d4911ee447e5dd5a926491433bd457d3c98c55281fcbeec3",
+  "stampsEndAt": "2026-11-22T02:08:12.796Z",
+  "overlap": {
+    "at": "2026-11-22T02:23:37.185Z",
+    "pass": true,
+    "failures": [],
+    "summary": {
+      "timeBasis": "ms after the first ticket was received, on the page clock (performance.timeOrigin + performance.now)",
+      "tickets": [
+        "T045",
+        "T004"
+      ],
+      "deviceStartedPerTicket": {
+        "T045": 1,
+        "T004": 1
+      },
+      "deviceCallOrder": [
+        {
+          "order": 1,
+          "ticketId": "T045",
+          "startedMs": 6.6,
+          "doneMs": 15529.1,
+          "settledMs": 15527.8,
+          "categoryMs": 13482.6,
+          "latencyMs": 15492.9
+        },
+        {
+          "order": 2,
+          "ticketId": "T004",
+          "startedMs": 15530.9,
+          "doneMs": 19248.4,
+          "settledMs": 19248.3,
+          "categoryMs": 2053.9,
+          "latencyMs": 3710.9
+        }
+      ],
+      "deviceUnavailable": [],
+      "cloudTimeout": [],
+      "cloud": [
+        {
+          "ticketId": "T045",
+          "sendMs": 7,
+          "doneMs": 2881.8,
+          "latencyMs": 2874.3
+        },
+        {
+          "ticketId": "T004",
+          "sendMs": 10.2,
+          "doneMs": 3389.8,
+          "latencyMs": 3379.5
+        }
+      ],
+      "answers": [
+        {
+          "ticketId": "T045",
+          "route": "cloud",
+          "source": "in_cloud",
+          "verified": true,
+          "answered": true,
+          "atMs": 2881.8
+        },
+        {
+          "ticketId": "T004",
+          "route": "cloud",
+          "source": "in_cloud",
+          "verified": true,
+          "answered": true,
+          "atMs": 3389.9
+        }
+      ],
+      "bugs": 0
+    }
+  },
+  "deadline": {
+    "at": "2026-11-22T02:24:02.767Z",
+    "pass": true,
+    "failures": [],
+    "summary": {
+      "timeBasis": "ms after the first ticket was received, on the page clock (performance.timeOrigin + performance.now)",
+      "tickets": [
+        "T045"
+      ],
+      "deviceStartedPerTicket": {
+        "T045": 1
+      },
+      "deviceCallOrder": [
+        {
+          "order": 1,
+          "ticketId": "T045",
+          "startedMs": 11.9,
+          "doneMs": 4297.9,
+          "settledMs": null,
+          "categoryMs": 2340.7,
+          "latencyMs": 4278.7
+        }
+      ],
+      "deviceUnavailable": [],
+      "cloudTimeout": [
+        {
+          "ticketId": "T045",
+          "kind": "triage",
+          "deadlineMs": 8000,
+          "atMs": 8016.9,
+          "at": "2026-11-22T02:24:02.766Z"
+        }
+      ],
+      "cloud": [
+        {
+          "ticketId": "T045",
+          "sendMs": 12,
+          "doneMs": null,
+          "latencyMs": null
+        }
+      ],
+      "answers": [
+        {
+          "ticketId": "T045",
+          "route": "cloud",
+          "source": "on_device",
+          "verified": false,
+          "answered": true,
+          "atMs": 8017.3
+        }
+      ],
+      "bugs": 0,
+      "sendLoggedBeforeRequest": {
+        "cloudSendMs": 12,
+        "requestStartedMs": 33.9,
+        "holdMs": 9000,
+        "holds": true
+      }
+    }
+  }
+}
