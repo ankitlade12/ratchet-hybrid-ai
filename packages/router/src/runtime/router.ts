@@ -27,6 +27,7 @@ import {
   type UrgencyState,
 } from '../events.ts';
 import {
+  type Availability,
   type CapturedError,
   type Clock,
   DEVICE_MODEL_ID,
@@ -211,7 +212,17 @@ export function createRouter(deps: RouterDeps): Router {
       deps.hash,
       deps.config.route === 'prefer-device',
     );
-    const availability = usesDevice ? await deps.adapter.availability() : 'unavailable';
+    // A rejected probe leaves Nano unusable for this ticket, but the cloud may still answer it: the
+    // triage goes on as with Nano unavailable, and the device's skip carries the probe's error (WR-03).
+    let availability: Availability = 'unavailable';
+    let probeError: CapturedError | null = null;
+    if (usesDevice) {
+      try {
+        availability = await deps.adapter.availability();
+      } catch (error) {
+        probeError = captureError('device', error);
+      }
+    }
     const trust = await deps.trust.snapshot('triage', deps.versionKeys.triage);
     const first: GateResult =
       deps.config.route === 'cloud-only'
@@ -298,7 +309,7 @@ export function createRouter(deps: RouterDeps): Router {
           type: 'device.unavailable',
           reason: 'nano_missing',
           detail: 'missing',
-          error: null,
+          error: probeError,
         });
         return null;
       }

@@ -51,6 +51,8 @@ function rig(
     deadline?: number;
     // Virtual milliseconds a digest of this text takes, as a real crypto.subtle digest may.
     hashMs?: (text: string) => number;
+    // What LanguageModel.availability() rejects with, as the live adapter rethrows it.
+    availabilityError?: CapturedError;
   } = {},
 ) {
   const clock = createVirtualClock();
@@ -62,7 +64,10 @@ function rig(
   const tickets = createMemoryTicketStore();
   const adapter: ModelAdapter = {
     kind: 'recorded',
-    availability: async () => 'available',
+    availability: async () => {
+      if (options.availabilityError) throw new ModelCallError(options.availabilityError);
+      return 'available';
+    },
     async generate(request, io) {
       const call = {
         ticketId: request.ticketId,
@@ -365,6 +370,34 @@ test.each([
   expect(r.events.some((e) => e.type === 'trust.updated')).toBe(false);
   expect(r.jobs.some((j) => j.kind === 'device_sample')).toBe(false);
 });
+
+test.each([
+  { tier: 'device', name: 'NotAllowedError', message: 'not allowed in this embedding context' },
+  { tier: 'device', name: 'InvalidStateError', message: 'the document is not fully active' },
+] as const)(
+  'a rejected Nano availability probe reads as unavailable, so the ticket still gets its cloud answer (%o)',
+  async (availabilityError) => {
+    const r = rig({ local: true, availabilityError });
+    expect(await r.clock.runUntil(r.triage())).toMatchObject({
+      route: 'cloud',
+      source: 'in_cloud',
+      verified: true,
+    });
+    expect(r.events).toContainEqual(
+      expect.objectContaining({ type: 'gate', gate: 1, pass: false, reasons: ['nano_missing'] }),
+    );
+    // The answer says why the device was skipped, with the probe's own error.
+    expect(r.events).toContainEqual(
+      expect.objectContaining({
+        type: 'device.unavailable',
+        reason: 'nano_missing',
+        detail: 'missing',
+        error: availabilityError,
+      }),
+    );
+    expect(r.calls.map((c) => c.tier)).toEqual(['cloud']);
+  },
+);
 
 test('privacy overrides prevent all cloud calls and deferral sends', async () => {
   for (const extra of [{ localOnly: true }, { online: false }]) {
