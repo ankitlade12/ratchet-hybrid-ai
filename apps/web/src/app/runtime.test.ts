@@ -1,0 +1,245 @@
+import {
+  type Availability,
+  bankEntryFor,
+  createRealClock,
+  type ModelAdapter,
+  ModelCallError,
+  type ModelRequest,
+  sha256Hex,
+  type TriageAnswer,
+} from '@ratchet/router';
+import { deleteDB, type IDBPDatabase } from 'idb';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createIdbExampleStore } from '../adapters/examples-store.ts';
+import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
+import { bundledPolicy } from '../platform/policy-source.ts';
+import { bundledVersionKeys } from '../platform/version-keys.ts';
+import type { ChipState, WorkspaceView } from '../workspace/view-model.ts';
+import { createWorkspaceRuntime, type WorkspaceRuntime } from './runtime.ts';
+
+const connections: IDBPDatabase<RatchetDB>[] = [];
+const names = new Set<string>();
+afterEach(async () => {
+  for (const db of connections.splice(0)) db.close();
+  for (const name of names) await deleteDB(name);
+  names.clear();
+  vi.restoreAllMocks();
+});
+
+async function database() {
+  const name = `runtime-${crypto.randomUUID()}`;
+  names.add(name);
+  const db = await openRatchetDb(name);
+  connections.push(db);
+  return db;
+}
+
+const DAMAGED: TriageAnswer = {
+  category: 'damaged_item',
+  urgency: 'medium',
+  sentiment: 'negative',
+  order_id: '',
+  product: '',
+  customer_name: '',
+  amount: '',
+};
+const SEEDS = [
+  ['seed-lamp', 'Lamp arrived broken. The glass shade of my desk lamp arrived cracked in the box.'],
+  ['seed-mugs', 'Mug set arrived damaged. Two of the four mugs arrived chipped and cracked.'],
+  ['seed-tent', 'Tent pole arrived broken. The tent arrived with a cracked pole and a torn bag.'],
+] as const;
+const TICKET =
+  'Kettle arrived broken\nHello, my kettle arrived cracked and the lid is broken. Order NW-20417.';
+// Valid and grounded: every field value is in the ticket text. Nano says low urgency and the
+// cloud says medium, so a chip that ever reads low came from Nano's practice stream.
+const DEVICE: TriageAnswer = {
+  ...DAMAGED,
+  urgency: 'low',
+  order_id: 'NW-20417',
+  product: 'kettle',
+};
+const CLOUD: TriageAnswer = { ...DAMAGED, order_id: 'NW-20417', product: 'kettle' };
+
+// A model adapter that streams each tier's answer in pieces, a macrotask apart, so field events
+// land before the answer; a cloud call without a permit for its ticket throws, as the live adapter's.
+function streamingAdapter(availability: Availability) {
+  const calls: ModelRequest[] = [];
+  const adapter: ModelAdapter = {
+    kind: 'live',
+    async availability() {
+      return availability;
+    },
+    async generate(request, io) {
+      calls.push(request);
+      if (request.tier === 'cloud' && io.permit?.ticketId !== request.ticketId) {
+        throw new ModelCallError({
+          tier: 'cloud',
+          name: 'CloudPermitMissing',
+          message: 'Cloud call requires a permit for this ticket',
+        });
+      }
+      const text = JSON.stringify(request.tier === 'device' ? DEVICE : CLOUD);
+      const pieces = text.match(/.{1,10}/gs) ?? [text];
+      for (const [index, piece] of pieces.entries()) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        io.onText?.(piece, index + 1);
+      }
+      return {
+        text,
+        source: request.tier === 'device' ? 'on_device' : 'in_cloud',
+        latencyMs: pieces.length,
+        firstTextMs: 1,
+        finishReason: 'STOP',
+        usage: null,
+      };
+    },
+  };
+  return { adapter, calls };
+}
+
+async function runtimeWith(availability: Availability, seeds = SEEDS.length) {
+  const db = await database();
+  const examples = createIdbExampleStore(db);
+  for (const [ticketId, cleaned] of SEEDS.slice(0, seeds)) {
+    await examples.upsert(
+      bankEntryFor({
+        ticketId,
+        cleaned,
+        label: DAMAGED,
+        source: 'agent',
+        version: 'seed',
+        flagged: false,
+        at: 1,
+      }),
+    );
+  }
+  const { adapter, calls } = streamingAdapter(availability);
+  const policy = bundledPolicy();
+  const browser = { chromeMajor: '157', browserBrand: 'Google Chrome' };
+  const teacherModelId = policy.snapshot().cloudModelId;
+  const { promptVersion, versionKeys } = bundledVersionKeys({ teacherModelId, ...browser });
+  const runtime = await createWorkspaceRuntime({
+    db,
+    adapter,
+    policy,
+    clock: createRealClock(),
+    // Above the 0.20 double-check rate, so no shadow check is drawn.
+    rng: { next: () => 0.99 },
+    hash: sha256Hex,
+    versionKeys,
+    versionParts: { teacherModelId, ...browser, promptVersion },
+    online: () => true,
+    adapterKind: 'live',
+  });
+  return { runtime, calls, db };
+}
+
+function shown(runtime: WorkspaceRuntime): WorkspaceView {
+  const view = runtime.view.value;
+  if (view === null) throw new Error('no current ticket');
+  return view;
+}
+
+async function confirm(runtime: WorkspaceRuntime) {
+  const label = shown(runtime).shown;
+  if (label === null) throw new Error('no answer to confirm');
+  await runtime.finalize({
+    label,
+    reason: 'confirmed',
+    at: runtime.clock.now(),
+    urgencyChanged: false,
+  });
+}
+
+test('a cloud-routed ticket streams its category, names the cloud and the ledger, and Confirm teaches the bank and trust', async () => {
+  const { runtime, calls } = await runtimeWith('available');
+  expect(runtime.bankIndex.size()).toBe(3);
+  const categories: ChipState[] = [];
+  const urgencies: (string | null)[] = [];
+  const stop = runtime.view.subscribe((view) => {
+    if (view === null) return;
+    categories.push(view.chips.category);
+    urgencies.push(view.chips.urgency.value);
+  });
+  await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+  stop();
+
+  // With bundled defaults the trust gate sends it to the cloud; Nano still practiced on it.
+  const view = shown(runtime);
+  expect(view.route).toBe('cloud');
+  expect(view.routeReasons).toEqual(['trust_low']);
+  expect(view.trustAtRouting?.n).toBe(0);
+  expect(calls.map((call) => call.tier).sort()).toEqual(['cloud', 'device']);
+  // The category chip turned provisional from the cloud stream before the answer made it final.
+  const provisional = categories.findIndex((chip) => chip.status === 'provisional');
+  const final = categories.findIndex((chip) => chip.status === 'final');
+  expect(provisional).toBeGreaterThan(-1);
+  expect(final).toBeGreaterThan(provisional);
+  expect(categories[provisional]).toEqual({ value: 'damaged_item', status: 'provisional' });
+  expect(view.chips.category).toEqual({ value: 'damaged_item', status: 'final' });
+  expect(view.chipsFrom).toBe('cloud');
+  expect(urgencies).not.toContain('low');
+  // Receipt data: who answered, from the answer event, and where the text went, from the ledger.
+  expect(view.status).toBe('answered');
+  expect(view.answer?.source).toBe('in_cloud');
+  await vi.waitFor(() =>
+    expect(shown(runtime).ledger.map((entry) => entry.kind)).toEqual(['triage']),
+  );
+
+  await confirm(runtime);
+  expect(await runtime.stores.examples.size()).toBe(4);
+  await vi.waitFor(() => expect(runtime.bankIndex.size()).toBe(4));
+  // The device sample completed and the 3 similar past tickets agreed with Nano's category.
+  const trust = await runtime.stores.trust.snapshot('triage', runtime.versionKeys.triage);
+  expect(trust.n).toBe(1);
+  expect(shown(runtime).finalized?.reason).toBe('confirmed');
+  expect(shown(runtime).trust.triage?.n).toBe(1);
+  expect(shown(runtime).bank).toEqual({ inBank: true, excluded: false });
+});
+
+test('a browser without Nano gets the cloud answer, the cloud reason and Confirm, and teaches no trust', async () => {
+  const { runtime, calls } = await runtimeWith('unavailable');
+  await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+  const view = shown(runtime);
+  expect(calls.map((call) => call.tier)).toEqual(['cloud']);
+  expect(view.routeReasons[0]).toBe('nano_missing');
+  expect(view.answer?.source).toBe('in_cloud');
+  expect(view.chips.category).toEqual({ value: 'damaged_item', status: 'final' });
+
+  await confirm(runtime);
+  expect(await runtime.stores.examples.size()).toBe(4);
+  const trust = await runtime.stores.trust.snapshot('triage', runtime.versionKeys.triage);
+  expect(trust.n).toBe(0);
+});
+
+test('a triage whose IndexedDB reads fail ends its streaming state and logs only the error name', async () => {
+  const { runtime, db } = await runtimeWith('available');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  db.close();
+  await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+  const view = shown(runtime);
+  expect(view.status).toBe('no-answer');
+  expect(view.bugs).toEqual([{ where: 'triage', name: 'InvalidStateError' }]);
+  const lines = logged.mock.calls.map((call) => call.join(' '));
+  expect(lines).toContain('Ratchet: triage failed (InvalidStateError)');
+  expect(lines.join('\n')).not.toContain('kettle');
+});
+
+test('a new ticket replaces the view, and the earlier ticket never changes it again', async () => {
+  const { runtime } = await runtimeWith('available');
+  const first = await runtime.startTicket({
+    text: TICKET,
+    source: { kind: 'paste' },
+    localOnly: false,
+  });
+  runtime.newTicket();
+  expect(runtime.view.value).toBeNull();
+  const second = await runtime.startTicket({
+    text: TICKET,
+    source: { kind: 'sample', id: 'kettle' },
+    localOnly: false,
+  });
+  expect(second).not.toBe(first);
+  expect(shown(runtime).ticketId).toBe(second);
+  expect(shown(runtime).source).toEqual({ kind: 'sample', id: 'kettle' });
+});

@@ -13,7 +13,13 @@ export const BANK_USE_PREFIX = 'bank-use:';
 export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): ExampleStore {
   return {
     all: () => db.getAll('examples'),
-    size: () => db.count('examples'),
+    // The router awaits this count in triage before any route label (WR-03's limit), so it observes
+    // its transaction as the writes do: a failed read rejects once, with no stray abort rejection.
+    async size() {
+      const tx = db.transaction('examples', 'readonly');
+      void tx.done.catch(() => {});
+      return tx.store.count();
+    },
     byTicketId: (ticketId) => db.getFromIndex('examples', 'ticketId', ticketId),
     async upsert(entry) {
       const tx = db.transaction(['examples', 'meta'], 'readwrite');

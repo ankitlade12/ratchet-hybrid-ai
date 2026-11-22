@@ -8,22 +8,34 @@ import {
 } from 'firebase/auth';
 import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.ts';
 
-export type FirebaseServices = { app: FirebaseApp; appCheck: AppCheck; auth: Auth };
+export type CoreServices = { app: FirebaseApp; appCheck: AppCheck };
+export type FirebaseServices = CoreServices & { auth: Auth };
 
+let core: CoreServices | undefined;
 let services: FirebaseServices | undefined;
 
-// Initializes Firebase once, on first use: the app, then App Check, then Auth (C-12 to C-14).
-// Only the diagnostics run path calls it, so / and probe mode never spend a reCAPTCHA assessment
-// (10K a month). Nothing here sets the App Check debug token; under vite dev, /local-secrets.js
-// provides it before this module runs (D-11, D-23).
-export function getFirebase(): FirebaseServices {
-  if (services === undefined) {
+// The app, then App Check, once per page (C-12, D-28). App Check comes first because AI captures it
+// when getAI runs (research P7), so the Workspace calls this before getAI and Remote Config. Only
+// the Workspace and the diagnostics run path call it, so / never spends a reCAPTCHA assessment (10K
+// a month). Nothing here sets the App Check debug token; under vite dev, /local-secrets.js provides
+// it before this module runs (D-11, D-23).
+export function getCore(): CoreServices {
+  if (core === undefined) {
     const app = initializeApp(firebaseConfig);
     // 12 h tokens with auto-refresh, never limited-use tokens.
     const appCheck = initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
       isTokenAutoRefreshEnabled: true,
     });
+    core = { app, appCheck };
+  }
+  return core;
+}
+
+// The core services plus Auth, for /diagnostics (C-12 to C-14). The Workspace never calls it.
+export function getFirebase(): FirebaseServices {
+  if (services === undefined) {
+    const { app, appCheck } = getCore();
     const auth = initializeAuth(app, {
       persistence: indexedDBLocalPersistence,
       popupRedirectResolver: browserPopupRedirectResolver,

@@ -7,8 +7,12 @@ export function createIdbTrustStore(
   options: { window: number },
 ): TrustStore {
   return {
+    // The router awaits this read in triage before any route label (WR-03's limit), so it observes
+    // its transaction as the writes do: a failed read rejects once, with no stray abort rejection.
     async snapshot(group, versionKey) {
-      const record = await db.get('trust', [group, versionKey]);
+      const tx = db.transaction('trust', 'readonly');
+      void tx.done.catch(() => {});
+      const record = await tx.store.get([group, versionKey]);
       return trustSnapshot(record?.state ?? emptyTrustState(), options.window);
     },
     async apply(group, versionKey, outcome) {
