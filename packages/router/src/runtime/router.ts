@@ -300,6 +300,19 @@ export function createRouter(deps: RouterDeps): Router {
       if (!fit.ok || deviceRequest === null) return null;
       const request = deviceRequest;
       const release = await lane.acquire('foreground');
+      if (release === null) {
+        // The call ahead of this ticket turned zombie while it waited (WR-01). Waiting behind a live
+        // call never counts against a ticket, since its watchdog starts at acquisition (D-41), but
+        // a zombie's settle has no bound, so the ticket leaves the lane as one arriving now would.
+        emit({
+          type: 'device.unavailable',
+          reason: 'nano_unavailable',
+          detail: 'zombie',
+          error: null,
+        });
+        escalate(['nano_unavailable']);
+        return null;
+      }
       let abandoned = false;
       const timer = new AbortController();
       const timeout = deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(
@@ -693,8 +706,9 @@ export function createRouter(deps: RouterDeps): Router {
 
   async function laneIdle(): Promise<void> {
     if (!lane.busy()) return;
+    // A background request is never refused, so this waits for the lane's true settlement.
     const release = await lane.acquire('background');
-    release();
+    release?.();
   }
   async function runJob(job: JobSpec, sink: EventSink): Promise<void> {
     const current = states.get(job.ticketId);

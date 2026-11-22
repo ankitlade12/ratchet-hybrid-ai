@@ -6,6 +6,7 @@ test('foreground precedes background queued in the same turn, with FIFO within e
   const order: string[] = [];
   const run = async (name: string, cls: 'foreground' | 'background') => {
     const release = await lane.acquire(cls);
+    if (release === null) throw new Error(`${name} was refused with no zombie`);
     order.push(name);
     expect(lane.busy()).toBe(true);
     release();
@@ -28,13 +29,14 @@ test.each(['resolve', 'reject'] as const)(
   async (settlement) => {
     const lane = createDeviceLane();
     const release = await lane.acquire('foreground');
+    if (release === null) throw new Error('an idle lane refused a request');
     const call = Promise.withResolvers<void>();
     const settled = call.promise.then(release, release);
     lane.markZombie(call.promise);
     let next = false;
     const waiter = lane.acquire('foreground').then((done) => {
       next = true;
-      done();
+      done?.();
     });
     await Promise.resolve();
     expect(lane.zombie()).toBe(true);
@@ -49,3 +51,31 @@ test.each(['resolve', 'reject'] as const)(
     expect(lane.busy()).toBe(false);
   },
 );
+
+test('a call turning zombie refuses the foreground requests queued behind it, while background ones wait for its settle', async () => {
+  const lane = createDeviceLane();
+  const release = await lane.acquire('foreground');
+  if (release === null) throw new Error('an idle lane refused a request');
+  const call = Promise.withResolvers<void>();
+  const settled = call.promise.then(release, release);
+  const queued = lane.acquire('foreground');
+  let idle = false;
+  const background = lane.acquire('background').then((done) => {
+    idle = true;
+    done?.();
+  });
+  await Promise.resolve();
+  lane.markZombie(call.promise);
+  // The queued ticket is told at once, so it never waits on a call with no bound on its settle.
+  expect(await queued).toBeNull();
+  expect(lane.zombie()).toBe(true);
+  expect(lane.busy()).toBe(true);
+  // laneIdle() relies on a background request waiting for the true settlement.
+  expect(idle).toBe(false);
+  call.resolve();
+  await settled;
+  await background;
+  expect(idle).toBe(true);
+  expect(lane.zombie()).toBe(false);
+  expect(lane.busy()).toBe(false);
+});

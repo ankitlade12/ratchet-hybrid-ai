@@ -37,6 +37,8 @@ const input = (ticketId = 'A', extra: Partial<TriageInput> = {}): TriageInput =>
 function rig(
   options: {
     deviceMs?: number;
+    // Per-ticket device latency; Infinity is a call that never settles.
+    deviceMsFor?: Record<string, number>;
     cloudMs?: number;
     deviceText?: string;
     cloudText?: string;
@@ -74,11 +76,15 @@ function rig(
         );
         if (io.signal) signals.push(io.signal);
       }
-      const ms = request.tier === 'device' ? (options.deviceMs ?? 100) : (options.cloudMs ?? 50);
+      const ms =
+        request.tier === 'device'
+          ? (options.deviceMsFor?.[request.ticketId] ?? options.deviceMs ?? 100)
+          : (options.cloudMs ?? 50);
       const text =
         request.tier === 'device'
           ? (options.deviceText ?? JSON.stringify(label))
           : (options.cloudText ?? JSON.stringify(label));
+      if (!Number.isFinite(ms)) await new Promise<never>(() => {});
       // Deliberately ignores abort: late chunks and late rejections must still be harmless.
       await clock.sleep(ms);
       io.onText?.(text, ms);
@@ -188,6 +194,42 @@ test('watchdog abandons output but keeps the zombie lane until true settlement',
   );
   expect(r.events.some((e) => e.ticketId === 'A' && e.type === 'trust.updated')).toBe(false);
 });
+
+test.each([25000, Number.POSITIVE_INFINITY])(
+  'a ticket queued behind a call that turns zombie escalates at the watchdog, not at that call settling (at %s ms)',
+  async (settle) => {
+    const r = rig({ local: true, deviceMsFor: { A: settle } });
+    await r.clock.runUntil(Promise.all([r.triage(), r.triage(input('B'))]));
+    const of = (id: string) => r.events.filter((e) => e.ticketId === id);
+    expect(of('A')).toContainEqual(
+      expect.objectContaining({ type: 'device.unavailable', detail: 'watchdog', at: 20000 }),
+    );
+    // B waited behind A's live call, which never counted against B (D-41). Once A is abandoned,
+    // A's settle has no bound, so the zombie refuses B and B leaves the lane for the cloud.
+    expect(of('B')).toContainEqual(
+      expect.objectContaining({
+        type: 'device.unavailable',
+        reason: 'nano_unavailable',
+        detail: 'zombie',
+        at: 20000,
+      }),
+    );
+    expect(of('B')).toContainEqual(
+      expect.objectContaining({
+        type: 'routed',
+        route: 'cloud',
+        reasons: ['nano_unavailable'],
+        at: 20000,
+      }),
+    );
+    expect(r.calls.filter((c) => c.ticketId === 'B').map((c) => [c.tier, c.start])).toEqual([
+      ['cloud', 20000],
+    ]);
+    expect(of('B').filter((e) => e.type === 'answer')).toEqual([
+      expect.objectContaining({ source: 'in_cloud', route: 'cloud', verified: true, at: 20050 }),
+    ]);
+  },
+);
 
 test('queued device calls start on acquisition and category latency excludes queue time', async () => {
   const r = rig({ deviceMs: 15000, local: true });
