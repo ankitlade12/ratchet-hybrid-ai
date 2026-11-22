@@ -27,7 +27,7 @@ describe('buildTemplate', () => {
     });
     expect(parameters.prompt_version).toMatchObject({
       valueType: 'STRING',
-      defaultValue: { value: 'day0' },
+      defaultValue: { value: 'p2-2026-11-16' },
     });
     expect(parameters.local_routing_kill_switch).toMatchObject({
       valueType: 'BOOLEAN',

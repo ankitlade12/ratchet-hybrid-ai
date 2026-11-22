@@ -58,10 +58,10 @@
     },
     "prompt_version": {
       "defaultValue": {
-        "value": "day0"
+        "value": "p2-2026-11-16"
       },
       "valueType": "STRING",
-      "description": "Prompt set version. Default day0. Allowed: day0; the app uses the default for any other value."
+      "description": "Prompt set version. Default p2-2026-11-16. Allowed: day0, p2-2026-11-16; the app uses the default for any other value."
     },
     "local_routing_kill_switch": {
       "defaultValue": {
