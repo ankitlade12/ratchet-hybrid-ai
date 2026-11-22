@@ -54,3 +54,15 @@ export function bundledPolicy(): ClampedPolicySource {
   const { policy, sources } = resolvePolicy(() => undefined);
   return { snapshot: () => policy, sources: () => ({ ...sources }) };
 }
+
+// RED stub (plan 03-02 Task 2): the Remote Config source arrives in GREEN.
+export type RemoteConfigSeams = {
+  getValue(key: PolicyKey): { asString(): string; getSource(): string };
+  ensureInitialized(): Promise<void>;
+  fetchAndActivate(): Promise<boolean>;
+};
+export async function createRemoteConfigPolicy(
+  _seams: RemoteConfigSeams,
+): Promise<ClampedPolicySource & { refreshed: Promise<void> }> {
+  return { ...bundledPolicy(), refreshed: Promise.resolve() };
+}
