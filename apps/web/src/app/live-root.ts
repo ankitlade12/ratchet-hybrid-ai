@@ -1,11 +1,17 @@
-import { createRealClock, type Rng, sha256Hex } from '@ratchet/router';
+import { createRealClock, POLICY, POLICY_KEYS, type Rng, sha256Hex } from '@ratchet/router';
 import { GoogleAIBackend, getAI } from 'firebase/ai';
-import { getRemoteConfig } from 'firebase/remote-config';
+import {
+  ensureInitialized,
+  fetchAndActivate,
+  getRemoteConfig,
+  getValue,
+  type RemoteConfig,
+} from 'firebase/remote-config';
 import { openRatchetDb } from '../adapters/idb-schema.ts';
 import { createLiveModelAdapter } from '../adapters/live-model.ts';
 import { isOnline } from '../platform/connectivity.ts';
 import { getCore } from '../platform/firebase.ts';
-import { bundledPolicy } from '../platform/policy-source.ts';
+import { createRemoteConfigPolicy } from '../platform/policy-source.ts';
 import { browserParts, bundledVersionKeys } from '../platform/version-keys.ts';
 import { createWorkspaceRuntime, type WorkspaceRuntime } from './runtime.ts';
 
@@ -27,17 +33,37 @@ export class StorageUnavailable extends Error {
   }
 }
 
+// Remote Config with the bundled POLICY defaults (D-04, research P6): a 10 s fetch timeout, and the
+// production 12 h fetch interval except under vite dev, where a minute keeps edits visible.
+function remoteConfig(rc: RemoteConfig) {
+  rc.defaultConfig = Object.fromEntries(
+    POLICY_KEYS.map((key) => [key, String(POLICY[key].default)]),
+  );
+  rc.settings.fetchTimeoutMillis = 10_000;
+  if (import.meta.env.MODE === 'development') rc.settings.minimumFetchIntervalMillis = 60_000;
+  return createRemoteConfigPolicy({
+    getValue: (key) => getValue(rc, key),
+    ensureInitialized: () => ensureInitialized(rc),
+    fetchAndActivate: () => fetchAndActivate(rc),
+  });
+}
+
 async function boot(): Promise<WorkspaceRuntime> {
   const { app } = getCore();
   const ai = getAI(app, { backend: new GoogleAIBackend() });
-  // Registered after App Check, as D-04 orders it; the policy source reads it from Task 2 on.
-  getRemoteConfig(app);
-  // The clamped bundled defaults, which Remote Config falls back to.
-  const policy = bundledPolicy();
+  const rc = getRemoteConfig(app);
+  // The policy waits at most 2 s for Remote Config's cached values; IndexedDB opens meanwhile.
+  const [policy, db] = await Promise.all([
+    remoteConfig(rc),
+    openRatchetDb().catch(() => {
+      throw new StorageUnavailable();
+    }),
+  ]);
+  // vite dev only, so the live spec can see the fetch land: source tags, never values.
+  if (import.meta.env.DEV) {
+    Object.assign(globalThis, { __ratchetDebug: { policySources: () => policy.sources() } });
+  }
   const adapter = createLiveModelAdapter({ ai });
-  const db = await openRatchetDb().catch(() => {
-    throw new StorageUnavailable();
-  });
   const browser = browserParts(navigator);
   const teacherModelId = policy.snapshot().cloudModelId;
   const { promptVersion, versionKeys } = bundledVersionKeys({ teacherModelId, ...browser });

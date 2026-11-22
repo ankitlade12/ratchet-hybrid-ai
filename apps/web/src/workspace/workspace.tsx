@@ -3,7 +3,8 @@
 // on-device availability is probed once it is up.
 import { useEffect, useId, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
-import { errorCode, type WorkspaceRuntime } from '../app/runtime.ts';
+import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { errorCode } from '../platform/errors.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { RecordCard } from './record-card.tsx';
 

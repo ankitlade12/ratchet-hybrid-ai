@@ -7,6 +7,7 @@ import {
   type PolicySource,
   type PolicyValue,
 } from '@ratchet/router';
+import { reportFailure } from './errors.ts';
 
 // A policy source that also says where each value came from: set remotely, clamped to its bounds,
 // or the bundled default (D-04). Settings shows the tags; the router reads only snapshot().
@@ -55,14 +56,71 @@ export function bundledPolicy(): ClampedPolicySource {
   return { snapshot: () => policy, sources: () => ({ ...sources }) };
 }
 
-// RED stub (plan 03-02 Task 2): the Remote Config source arrives in GREEN.
+// The narrow Remote Config calls the policy source needs (firebase/remote-config's getValue,
+// ensureInitialized and fetchAndActivate on one instance), so it is tested without Firebase.
 export type RemoteConfigSeams = {
   getValue(key: PolicyKey): { asString(): string; getSource(): string };
   ensureInitialized(): Promise<void>;
   fetchAndActivate(): Promise<boolean>;
 };
+export type RemoteConfigPolicyOptions = {
+  // How long boot waits for Remote Config to load its cached values (default 2 s).
+  initTimeoutMs?: number;
+  onError?: (error: unknown) => void;
+};
+export type RemoteConfigPolicy = ClampedPolicySource & {
+  // Settles when the background fetch has, after any re-resolve it caused.
+  refreshed: Promise<void>;
+};
+
+// Remote Config in front of the bundled defaults (D-04, research P6). Every key goes through
+// clampParam, and a value whose source is not remote reads as missing, so a bundled default is
+// never tagged as set remotely. Boot waits at most 2 s for the cached values, then resolves; a
+// background fetchAndActivate re-resolves when it reports a change. Failures keep the current
+// values and log the error's code only.
 export async function createRemoteConfigPolicy(
-  _seams: RemoteConfigSeams,
-): Promise<ClampedPolicySource & { refreshed: Promise<void> }> {
-  return { ...bundledPolicy(), refreshed: Promise.resolve() };
+  seams: RemoteConfigSeams,
+  options: RemoteConfigPolicyOptions = {},
+): Promise<RemoteConfigPolicy> {
+  const onError = options.onError ?? ((error: unknown) => reportFailure('Remote Config', error));
+  const read = (): ResolvedPolicy =>
+    resolvePolicy((key) => {
+      const value = seams.getValue(key);
+      return value.getSource() === 'remote' ? value.asString() : undefined;
+    });
+  let initialized = false;
+  const init = Promise.resolve()
+    .then(() => seams.ensureInitialized())
+    .then(
+      () => {
+        initialized = true;
+      },
+      (error: unknown) => {
+        initialized = true;
+        onError(error);
+      },
+    );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, options.initTimeoutMs ?? 2000);
+  });
+  await Promise.race([init, timeout]);
+  clearTimeout(timer);
+  let current = read();
+  // Cached values that loaded after the wait still apply once they arrive.
+  if (!initialized) {
+    void init.then(() => {
+      current = read();
+    });
+  }
+  const refreshed = Promise.resolve()
+    .then(() => seams.fetchAndActivate())
+    .then((changed) => {
+      if (changed) current = read();
+    }, onError);
+  return {
+    snapshot: () => current.policy,
+    sources: () => ({ ...current.sources }),
+    refreshed,
+  };
 }

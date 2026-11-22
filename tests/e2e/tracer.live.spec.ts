@@ -140,9 +140,26 @@ test('@live a pasted ticket streams its category, shows its receipt, and Confirm
     await expect(card.getByText(/^Why the cloud: /)).toBeVisible();
     timings.push(await categoryChipMs(page));
     await card.getByRole('button', { name: 'Confirm triage' }).click();
-    await expect(card.getByText('Confirmed', { exact: true })).toBeVisible();
+    await expect(card.getByText(/^Confirmed \d{1,2}:\d{2} [AP]M$/)).toBeVisible();
     await expect.poll(() => bankSize(page)).toBe(index + 1);
   }
+
+  // Remote Config's background fetch landed: trust_tau now reads as set remotely (research A4).
+  // The dev-only debug global exposes source tags, never values.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as {
+                __ratchetDebug?: { policySources(): Record<string, string> };
+              }
+            ).__ratchetDebug?.policySources().trust_tau,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe('remote');
 
   const triage = (await trustRecords(page)).filter((record) => record.group === 'triage');
   expect(triage).toHaveLength(1);

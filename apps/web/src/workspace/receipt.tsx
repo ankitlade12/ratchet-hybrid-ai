@@ -6,6 +6,7 @@
 import type { ReasonCode, SendKind } from '@ratchet/router';
 import { POLICY } from '../../../../packages/router/src/policy.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { formatCount, formatNeeded, formatSeconds, percentFloor } from './format.ts';
 import { CATEGORY_LABELS } from './labels.ts';
 import type { WorkspaceView } from './view-model.ts';
 
@@ -115,7 +116,7 @@ function shortReason(reason: ReasonCode, view: WorkspaceView): string {
       const ms = view.cloud.triage?.timeoutMs ?? null;
       return ms === null
         ? 'the cloud didn’t reply in time'
-        : `the cloud didn’t reply in ${Math.round(ms / 1000)} s`;
+        : `the cloud didn’t reply in ${formatSeconds(ms)}`;
     }
   }
 }
@@ -125,11 +126,10 @@ function trustLine(view: WorkspaceView, tau: number): string | null {
   const trust = view.trustAtRouting;
   if (trust === null) return null;
   if (trust.n === 0) return 'no practice yet (n=0)';
-  const low = `${Math.floor(trust.bound * 100)}%`;
-  const n = trust.n.toLocaleString('en-US');
+  const low = percentFloor(trust.bound);
+  const n = formatCount(trust.n);
   if (trust.bound >= tau) return `trusted ${low} (n=${n})`;
-  const needed = `${Number((tau * 100).toFixed(1))}%`;
-  return `practicing: ${low} of ${needed} (n=${n})`;
+  return `practicing: ${low} of ${formatNeeded(tau)} (n=${n})`;
 }
 
 function line3(view: WorkspaceView, tau: number): string | null {

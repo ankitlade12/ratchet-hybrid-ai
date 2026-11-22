@@ -4,6 +4,7 @@
 // runtime, values only from dependency-free modules; interactive false renders no control.
 import { useId, useState } from 'preact/hooks';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { formatTime } from './format.ts';
 import {
   CATEGORY_LABELS,
   FIELD_LABELS,
@@ -44,17 +45,13 @@ function Chip(props: { name: string; state: ChipState; label: string | null; kin
   );
 }
 
-function reviewState(view: WorkspaceView): string {
-  switch (view.finalized?.reason) {
-    case undefined:
-      return 'Not reviewed';
-    case 'confirmed':
-      return 'Confirmed';
-    case 'corrected':
-      return 'Corrected';
-    case 'copied':
-      return 'Copied';
-  }
+const REVIEWED = { confirmed: 'Confirmed', corrected: 'Corrected', copied: 'Copied' } as const;
+
+// The meta row's state: "Not reviewed", or "Confirmed 10:42 AM" and its siblings.
+function reviewState(view: WorkspaceView, now: number): string {
+  const finalized = view.finalized;
+  if (finalized === null) return 'Not reviewed';
+  return `${REVIEWED[finalized.reason]} ${formatTime(finalized.at, now)}`;
 }
 
 export function RecordCard({ view, runtime, interactive }: RecordCardProps) {
@@ -86,7 +83,9 @@ export function RecordCard({ view, runtime, interactive }: RecordCardProps) {
         <h2 id={headingId} class="record-title">
           Triage
         </h2>
-        <span class="record-state">{reviewState(view)}</span>
+        <span class="record-state">
+          {reviewState(view, runtime?.clock.now() ?? view.finalized?.at ?? view.createdAt)}
+        </span>
       </div>
       <div class="record-chips">
         <Chip

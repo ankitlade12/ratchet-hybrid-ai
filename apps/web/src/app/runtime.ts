@@ -25,6 +25,7 @@ import { type BankIndex, createBankIndex } from '../adapters/bank-index.ts';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
+import { errorCode, reportFailure } from '../platform/errors.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 
 // How a ticket arrived: pasted, picked from the samples, or handed over by the side panel.
@@ -73,19 +74,7 @@ export type WorkspaceRuntime = {
   adapterKind: 'live' | 'scripted';
 };
 
-// What a failure may print: an error's code when it is a non-empty string, else its name, never
-// the thrown value or its message, which can carry ticket text (Phase 1 decisions 117 and 126).
-export function errorCode(error: unknown): string {
-  if (typeof error === 'object' && error !== null) {
-    if ('code' in error && typeof error.code === 'string' && error.code !== '') return error.code;
-    if ('name' in error && typeof error.name === 'string' && error.name !== '') return error.name;
-  }
-  return 'unknown';
-}
-
-function report(where: string, error: unknown): void {
-  console.error(`Ratchet: ${where} failed (${errorCode(error)})`);
-}
+const report = reportFailure;
 
 type CurrentTicket = { id: string; text: string; localOnly: boolean };
 

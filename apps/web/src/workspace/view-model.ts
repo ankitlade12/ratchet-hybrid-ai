@@ -22,7 +22,9 @@ import type {
   Urgency,
   UrgencyState,
 } from '@ratchet/router';
+import { CUE_LEXICON } from '../../../../packages/router/src/core/cue.ts';
 import { lowerBound } from '../../../../packages/router/src/core/trust.ts';
+import { cleanTicket } from '../../../../packages/router/src/prompts/clean.ts';
 import { CATEGORY_KEYS } from '../../../../packages/router/src/prompts/taxonomy.ts';
 import type { TicketSource } from '../app/runtime.ts';
 
@@ -167,6 +169,16 @@ function idleDevice(): DeviceView {
   };
 }
 
+const CUE_MAX = 40;
+
+// UI-SPEC W9's {cue}: the first urgency cue in the cleaned ticket, as written, at most 40
+// characters with an ellipsis. Captured with the ticket, so it outlives the text.
+function cueOf(text: string): string | null {
+  const match = CUE_LEXICON.exec(cleanTicket(text))?.[0];
+  if (match === undefined) return null;
+  return match.length > CUE_MAX ? `${match.slice(0, CUE_MAX - 1)}…` : match;
+}
+
 export function initView(ticket: InitTicket): WorkspaceView {
   return {
     ticketId: ticket.id,
@@ -188,7 +200,7 @@ export function initView(ticket: InitTicket): WorkspaceView {
     answer: null,
     shown: null,
     urgencyState: 'as_answered',
-    cuePhrase: null,
+    cuePhrase: cueOf(ticket.text),
     cloud: {},
     ledger: [],
     checks: {},
@@ -274,6 +286,44 @@ function finalChips(answer: TriageAnswer): Record<ChipKey, ChipState> {
   };
 }
 
+// Strikes through the provisional chips one tier's stream drove (UI-SPEC W6 steps 4, 6 and 7);
+// the UI removes them after --dur-base. Final chips and the other tier's chips stay.
+function retract(view: WorkspaceView, tier: Tier | null): WorkspaceView {
+  if (tier === null || view.chipsFrom !== tier) return view;
+  const struck = (chip: ChipState): ChipState =>
+    chip.status === 'provisional' ? { value: chip.value, status: 'retracted' } : chip;
+  return {
+    ...view,
+    chips: {
+      category: struck(view.chips.category),
+      urgency: struck(view.chips.urgency),
+      sentiment: struck(view.chips.sentiment),
+    },
+    chipsFrom: null,
+  };
+}
+
+// A finalized label's chips: edited where the label differs from the shown answer.
+function labelChips(label: TriageAnswer, shown: TriageAnswer | null): Record<ChipKey, ChipState> {
+  const chip = (key: ChipKey): ChipState => ({
+    value: label[key],
+    status: shown !== null && shown[key] === label[key] ? 'final' : 'edited',
+  });
+  return { category: chip('category'), urgency: chip('urgency'), sentiment: chip('sentiment') };
+}
+
+function withCheck(view: WorkspaceView, kind: JobKind, check: Partial<CheckView>): WorkspaceView {
+  const next: CheckView = {
+    state: 'queued',
+    reason: null,
+    result: null,
+    answer: null,
+    urgency: null,
+    ...check,
+  };
+  return { ...view, checks: { ...view.checks, [kind]: next } };
+}
+
 function fieldsOf(answer: TriageAnswer): Record<FieldKey, string> {
   return {
     order_id: answer.order_id,
@@ -310,12 +360,41 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         checks: {},
         status: 'streaming',
       };
-    case 'routed':
+    case 'routed': {
+      const tier = tierOf(event.route);
+      // An escalation (cloud after local) or a deferral strikes through the device's chips.
+      const routed = tier === view.routedTier ? view : retract(view, view.routedTier);
+      return { ...routed, route: event.route, routedTier: tier, routeReasons: [...event.reasons] };
+    }
+    case 'flagged':
+      return { ...view, flagged: [...event.patterns] };
+    case 'retrieved':
+      return { ...view, retrieved: { exampleIds: [...event.exampleIds], vote: event.vote } };
+    case 'gate': {
+      const gated: WorkspaceView = {
+        ...view,
+        gates: { ...view.gates, [event.gate]: { pass: event.pass, reasons: [...event.reasons] } },
+      };
+      // A failed final check on Nano's answer retracts the chips Nano drove (W6 step 7).
+      return event.gate === 3 && !event.pass ? retract(gated, 'device') : gated;
+    }
+    case 'device.started':
+      return { ...view, device: { ...view.device, started: true } };
+    case 'device.done':
       return {
         ...view,
-        route: event.route,
-        routedTier: tierOf(event.route),
-        routeReasons: [...event.reasons],
+        device: {
+          ...view.device,
+          done: true,
+          latencyMs: event.latencyMs,
+          firstTextMs: event.firstTextMs,
+          categoryMs: event.categoryMs,
+        },
+      };
+    case 'device.unavailable':
+      return {
+        ...view,
+        device: { ...view.device, unavailable: { reason: event.reason, detail: event.detail } },
       };
     case 'device.field':
     case 'cloud.field': {
@@ -341,7 +420,9 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         urgencyState: event.urgencyState,
       };
       const base = { ...view, answer, urgencyState: event.urgencyState, route: event.route };
-      if (event.answer === null) return { ...base, shown: null, status: 'no-answer' };
+      if (event.answer === null) {
+        return { ...retract(base, base.chipsFrom), shown: null, status: 'no-answer' };
+      }
       return {
         ...base,
         shown: { ...event.answer },
@@ -361,6 +442,8 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
     case 'finalized':
       return {
         ...view,
+        chips: labelChips(event.label, view.shown),
+        fields: fieldsOf(event.label),
         finalized: {
           reason: event.reason,
           label: { ...event.label },
@@ -368,6 +451,23 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
           revisions: (view.finalized?.revisions ?? 0) + 1,
         },
       };
+    case 'urgency.state':
+      return { ...view, urgencyState: event.state };
+    case 'check.queued':
+      return withCheck(view, event.kind, { state: 'queued' });
+    case 'check.skipped':
+      return withCheck(view, event.kind, { state: 'skipped', reason: event.reason });
+    case 'check.done':
+      return withCheck(view, event.kind, {
+        state: 'done',
+        result: event.result,
+        answer: event.answer === null ? null : { ...event.answer },
+        urgency: event.urgency,
+      });
+    case 'check.failed':
+      return withCheck(view, event.kind, { state: 'failed', reason: event.reason });
+    case 'error.bug':
+      return { ...view, bugs: [...view.bugs, { where: event.where, name: event.error.name }] };
     case 'trust.updated':
       return {
         ...view,
@@ -390,8 +490,13 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         bank: { inBank: view.bank.inBank || event.op === 'upsert', excluded: event.excluded },
       };
     default:
-      return view;
+      return unhandled(event);
   }
+}
+
+// Compile-time exhaustiveness: a new event variant or input fails tsc here until it has a meaning.
+function unhandled(input: never): never {
+  throw new TypeError(`view model: unhandled input ${JSON.stringify(input)}`);
 }
 
 export function reduce(view: WorkspaceView, input: ViewInput): WorkspaceView {
@@ -409,7 +514,14 @@ export function reduce(view: WorkspaceView, input: ViewInput): WorkspaceView {
         bugs: [...view.bugs, { where: input.where, name: input.name }],
         status: view.status === 'streaming' ? 'no-answer' : view.status,
       };
+    case 'restored':
+      // A ticket reopened with no answer and no live work stopped mid-triage.
+      return !input.live && view.answer === null ? { ...view, status: 'interrupted' } : view;
+    case 'local-only-on':
+      return view.localOnly ? view : { ...view, localOnly: true, localOnlySince: input.at };
+    case 'copy':
+      return { ...view, copies: [...view.copies, { at: input.at, counted: input.counted }] };
     default:
-      return view;
+      return unhandled(input);
   }
 }
