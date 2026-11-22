@@ -58,6 +58,41 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/router/src/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error"
+          },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "firebase": "router and bridge stay Firebase-free",
+                  "preact": "router and bridge stay UI-free"
+                },
+                "patterns": [
+                  {
+                    "group": ["firebase/*", "@firebase/*"],
+                    "message": "router and bridge stay Firebase-free"
+                  },
+                  {
+                    "group": ["preact/*", "@preact/*", "preact-iso"],
+                    "message": "router and bridge stay UI-free"
+                  },
+                  {
+                    "group": ["node:*"],
+                    "message": "router src runs in the browser; Node built-ins only in test/ and scripts/"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
