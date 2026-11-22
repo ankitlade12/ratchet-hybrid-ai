@@ -275,6 +275,84 @@ describe('category demotion and recovery', () => {
   });
 });
 
+describe('a revised outcome keeps the slot of its first decision (WR-07)', () => {
+  it('replaces the outcome where it stood in the ring, so re-deciding an old ticket is not new', () => {
+    const state = applyAll(emptyTrustState(), run(10));
+    const revised = applyOutcome(state, outcome('T3', false));
+    expect(revised.ring.map((item) => item.ticketId)).toEqual(
+      state.ring.map((item) => item.ticketId),
+    );
+    expect(revised.ring[3]).toEqual(outcome('T3', false));
+  });
+
+  it('leaves a demoted category demoted when only old agreements are re-confirmed', () => {
+    // Twelve agreements, then two disagreements, demote it; no device sample comes after.
+    const demoted = applyAll(emptyTrustState(), [
+      ...run(12),
+      outcome('D1', false),
+      outcome('D2', false),
+    ]);
+    expect(demoted.demoted).toEqual(['shipping_delay']);
+    const reconfirmed = applyAll(demoted, run(10));
+    expect(reconfirmed.demoted).toEqual(['shipping_delay']);
+    expect(reconfirmed.byCategory.shipping_delay).toEqual(demoted.byCategory.shipping_delay);
+  });
+
+  it('leaves the trust snapshot unchanged when outcomes older than the scored window are re-confirmed', () => {
+    // 300 outcomes scored over the last 200, whose oldest 10 are disagreements.
+    const state = applyAll(emptyTrustState(), [
+      ...run(100),
+      ...run(10, { from: 100, agree: false, category: 'refund_request' }),
+      ...run(190, { from: 110 }),
+    ]);
+    const before = trustSnapshot(state, 200);
+    expect(before).toMatchObject({ n: 200, agree: 190 });
+    expect(trustSnapshot(applyAll(state, run(10)), 200)).toEqual(before);
+  });
+
+  it('never lets a revision of an outcome that left its window shield the next disagreement', () => {
+    const state = applyAll(emptyTrustState(), [
+      outcome('OLD', true),
+      outcome('A1', true),
+      outcome('D1', false),
+      ...run(8),
+    ]);
+    const revised = applyOutcome(state, outcome('OLD', true));
+    expect(revised.byCategory.shipping_delay).toEqual(state.byCategory.shipping_delay);
+    expect(applyOutcome(revised, outcome('D2', false)).demoted).toEqual(['shipping_delay']);
+  });
+
+  it('moves an outcome whose category changed into the new window at its own slot, if that slot is among the last 10', () => {
+    const older = applyAll(emptyTrustState(), [
+      outcome('X', false),
+      ...run(10, { category: 'refund_request' }),
+    ]);
+    const movedOlder = applyOutcome(older, outcome('X', false, 'refund_request'));
+    expect(movedOlder.byCategory.shipping_delay).toEqual([]);
+    expect(movedOlder.byCategory.refund_request).toEqual(older.byCategory.refund_request);
+    expect(movedOlder.demoted).toEqual([]);
+    const newer = applyAll(emptyTrustState(), [
+      ...run(5, { category: 'refund_request' }),
+      outcome('X', true),
+      ...run(2, { from: 5, category: 'refund_request' }),
+    ]);
+    const movedNewer = applyOutcome(newer, outcome('X', false, 'refund_request'));
+    expect(movedNewer.byCategory.refund_request?.map((item) => item.ticketId)).toEqual([
+      'T0',
+      'T1',
+      'T2',
+      'T3',
+      'T4',
+      'X',
+      'T5',
+      'T6',
+    ]);
+    expect(movedNewer.ring.map((item) => item.ticketId)).toEqual(
+      newer.ring.map((item) => item.ticketId),
+    );
+  });
+});
+
 describe('versionKey (D-27)', () => {
   const parts = {
     teacherModelId: 'gemini-3.8-flash',

@@ -119,29 +119,63 @@ export function emptyTrustState(): TrustState {
 // agreements. The streak is read from the category's window, so a revised agreement counts once.
 // Recovery needs outcomes for the demoted category; plan 02-09 keeps them flowing by gating outcome
 // eligibility on the vote alone (TRUST-02).
+//
+// A ticket keeps the slot of its first decision (WR-07). A revision replaces its outcome there, in
+// the ring and in its category's window, so re-deciding an old ticket with no new device sample
+// never reads as recent evidence: it pushes no newer outcome out of the scored window or a
+// category's last 10, and a window it has already left stays as it is. An outcome whose category
+// changed leaves its old window and joins the new one at its own slot, only if that slot is among
+// the new category's last 10. Only a ticket's first outcome is appended, and demotion and recovery
+// are judged again only for a category whose window changed.
 export function applyOutcome(state: TrustState, outcome: Outcome, cap = RING_CAP): TrustState {
-  const ring = lastOf([...withoutTicket(state.ring, outcome.ticketId), outcome], cap);
-  const byCategory: Record<string, Outcome[]> = {};
-  for (const [category, kept] of Object.entries(state.byCategory)) {
-    byCategory[category] = withoutTicket(kept, outcome.ticketId);
+  const { ticketId } = outcome;
+  const slot = state.ring.findIndex((item) => item.ticketId === ticketId);
+  const inWindow = Object.values(state.byCategory).some((kept) =>
+    kept.some((item) => item.ticketId === ticketId),
+  );
+  // A revision whose ring slot has been evicted is old: it is not appended as if it were new.
+  const ring =
+    slot !== -1
+      ? state.ring.with(slot, outcome)
+      : inWindow
+        ? state.ring
+        : lastOf([...state.ring, outcome], cap);
+  const byCategory: Record<string, Outcome[]> = { ...state.byCategory };
+  const changed: Category[] = [];
+  for (const [key, kept] of Object.entries(state.byCategory)) {
+    const at = kept.findIndex((item) => item.ticketId === ticketId);
+    if (at === -1) continue;
+    byCategory[key] = key === outcome.category ? kept.with(at, outcome) : kept.toSpliced(at, 1);
+    changed.push(key as Category);
   }
-  const recent = lastOf([...(byCategory[outcome.category] ?? []), outcome], DEMOTION.lastN);
-  byCategory[outcome.category] = recent;
+  if (!changed.includes(outcome.category)) {
+    // Windows run in slot order, and an outcome evicted from the ring is older than every slot.
+    const slotOf = (item: Outcome) => ring.findIndex((other) => other.ticketId === item.ticketId);
+    const kept = byCategory[outcome.category] ?? [];
+    const position = kept.filter((item) => slotOf(item) < slotOf(outcome)).length;
+    const recent = lastOf(kept.toSpliced(position, 0, outcome), DEMOTION.lastN);
+    if (recent.includes(outcome)) {
+      byCategory[outcome.category] = recent;
+      changed.push(outcome.category);
+    }
+  }
 
-  const category = outcome.category;
   const streak = { ...state.streak };
   let demoted = state.demoted;
-  if (demoted.includes(category)) {
-    const agreements = trailingAgreements(recent);
-    if (agreements >= RECOVERY_STREAK) {
-      demoted = demoted.filter((item) => item !== category);
-      delete streak[category];
-    } else {
-      streak[category] = agreements;
+  for (const category of changed) {
+    const recent = byCategory[category] ?? [];
+    if (demoted.includes(category)) {
+      const agreements = trailingAgreements(recent);
+      if (agreements >= RECOVERY_STREAK) {
+        demoted = demoted.filter((item) => item !== category);
+        delete streak[category];
+      } else {
+        streak[category] = agreements;
+      }
+    } else if (recent.filter((item) => !item.agree).length >= DEMOTION.disagreements) {
+      demoted = [...demoted, category];
+      streak[category] = trailingAgreements(recent);
     }
-  } else if (recent.filter((item) => !item.agree).length >= DEMOTION.disagreements) {
-    demoted = [...demoted, category];
-    streak[category] = trailingAgreements(recent);
   }
   return { ring, byCategory, demoted, streak };
 }
@@ -156,10 +190,6 @@ export function trustSnapshot(state: TrustState, window: number): TrustSnapshot 
     agree,
     demoted: [...state.demoted],
   };
-}
-
-function withoutTicket(list: readonly Outcome[], ticketId: string): Outcome[] {
-  return list.filter((item) => item.ticketId !== ticketId);
 }
 
 // The last `count` items; none for a count of 0 or less (slice(-0) would keep them all).
