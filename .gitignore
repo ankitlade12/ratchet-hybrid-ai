@@ -1,9 +1,15 @@
 # Dependencies and build output
 node_modules/
 dist/
+# Per-port UI test builds (dist-test-<port>) and per-plan production builds (dist-03-NN)
+dist-*/
 .vite/
 .firebase/
 *.log
+
+# Playwright output
+test-results/
+playwright-report/
 
 # Secrets: never commit (App Check debug tokens, local env)
 .env
@@ -27,6 +33,9 @@ docs/
 
 # Local tool state
 .impeccable/
+# Impeccable's product record and design file sit at the app root for its loader, never in git
+apps/web/PRODUCT.md
+apps/web/DESIGN.md
 # Dataset generator work files, and the overnight recordings before they are copied into the
 # tracked datasets folder
 .work/
