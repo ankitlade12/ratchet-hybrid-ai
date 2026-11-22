@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures.ts';
+import { bankSize, expect, test } from './fixtures.ts';
 
 // The D-34 tracer, live: vite dev on 5174, the real cloud through this machine's App Check debug
 // token (served by /local-secrets.js; this spec never reads it), and a fake Nano that is available
@@ -26,29 +26,6 @@ const TICKETS = [
   'Tent arrived damaged\nHello, the camping tent I ordered arrived with a cracked pole and a torn bag. The box was damaged when it came. I would like a replacement.',
   'Kettle arrived broken\nHi, my new kettle arrived today with a cracked lid and a dented side. The box looked crushed. Could you replace it?',
 ];
-
-// The example bank's size, read from the app's own IndexedDB after the app has opened it.
-function bankSize(page: Page): Promise<number> {
-  return page.evaluate(
-    () =>
-      new Promise<number>((resolve, reject) => {
-        const open = indexedDB.open('ratchet');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const count = db.transaction('examples').objectStore('examples').count();
-          count.onsuccess = () => {
-            db.close();
-            resolve(count.result);
-          };
-          count.onerror = () => {
-            db.close();
-            reject(count.error);
-          };
-        };
-      }),
-  );
-}
 
 // Each trust record's field group and outcome count (n is the ring's length within the 200 window).
 function trustRecords(page: Page): Promise<{ group: string; key: string; n: number }[]> {

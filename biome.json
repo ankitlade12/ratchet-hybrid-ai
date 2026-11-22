@@ -60,6 +60,15 @@
       }
     },
     {
+      "includes": ["apps/web/src/styles/tokens.css"],
+      "formatter": { "enabled": false },
+      "linter": {
+        "rules": {
+          "complexity": { "noImportantStyles": "off" }
+        }
+      }
+    },
+    {
       "includes": ["packages/router/src/**"],
       "linter": {
         "rules": {

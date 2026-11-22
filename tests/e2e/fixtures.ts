@@ -1,4 +1,5 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
+import type { RatchetScript } from '../../apps/web/src/app/scripted-model.ts';
 
 // What the fake on-device model reports and streams. The default is a browser without Nano.
 export type NanoConfig = { availability: string; chunks: string[]; delayMs: number };
@@ -52,3 +53,35 @@ export const test = base.extend<{ nano: NanoConfig }>({
 });
 
 export { expect };
+
+// Hands a test build its script before any page script runs (D-30): the Workspace then answers
+// from the labeled scripted adapter, with no Firebase, instead of Gemini.
+export async function script(page: Page, value: RatchetScript): Promise<void> {
+  await page.addInitScript((scripted) => {
+    Object.assign(globalThis, { __RATCHET_SCRIPT__: scripted });
+  }, value);
+}
+
+// The example bank's size, read from the app's own IndexedDB; call it only after the app has
+// opened the database, so this never creates an empty one.
+export function bankSize(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('ratchet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const count = db.transaction('examples').objectStore('examples').count();
+          count.onsuccess = () => {
+            db.close();
+            resolve(count.result);
+          };
+          count.onerror = () => {
+            db.close();
+            reject(count.error);
+          };
+        };
+      }),
+  );
+}

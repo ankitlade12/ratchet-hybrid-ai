@@ -5,42 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Ratchet</title>
     <style>
-      :root {
-        color-scheme: light dark;
-        --bg: #fbfbfa;
-        --fg: #1d1d1b;
-        --muted: #5e5e59;
-        --line: #e3e2de;
-        --good: #1f7a4d;
-        --bad: #b3261e;
+      html {
+        background: #EDF1EB;
       }
       @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #161615;
-          --fg: #ecebe7;
-          --muted: #a3a29c;
-          --line: #34332f;
-          --good: #5cc28f;
-          --bad: #f2867e;
+        html {
+          background: #0E1411;
         }
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        padding: 16px;
-        background: var(--bg);
-        color: var(--fg);
-        font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-      }
-      h1 {
-        font-size: 17px;
-        margin: 0 0 4px;
-      }
-      p {
-        margin: 2px 0 12px;
-        color: var(--muted);
       }
     </style>
     <script type="module" src="/src/main.tsx"></script>

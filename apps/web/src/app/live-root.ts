@@ -1,4 +1,11 @@
-import { createRealClock, POLICY, POLICY_KEYS, type Rng, sha256Hex } from '@ratchet/router';
+import {
+  createRealClock,
+  type ModelAdapter,
+  POLICY,
+  POLICY_KEYS,
+  type Rng,
+  sha256Hex,
+} from '@ratchet/router';
 import { GoogleAIBackend, getAI } from 'firebase/ai';
 import {
   ensureInitialized,
@@ -11,9 +18,13 @@ import { openRatchetDb } from '../adapters/idb-schema.ts';
 import { createLiveModelAdapter } from '../adapters/live-model.ts';
 import { isOnline } from '../platform/connectivity.ts';
 import { getCore } from '../platform/firebase.ts';
-import { createRemoteConfigPolicy } from '../platform/policy-source.ts';
+import {
+  bundledPolicy,
+  type ClampedPolicySource,
+  createRemoteConfigPolicy,
+} from '../platform/policy-source.ts';
 import { browserParts, bundledVersionKeys } from '../platform/version-keys.ts';
-import { createWorkspaceRuntime, type WorkspaceRuntime } from './runtime.ts';
+import { createWorkspaceRuntime, type RuntimeParts, type WorkspaceRuntime } from './runtime.ts';
 
 // The Workspace's one composition root (D-04, Pattern 2), memoized per page. Firebase starts in the
 // order D-04 and D-28 fix: the app and App Check first, because AI captures App Check when getAI
@@ -23,6 +34,21 @@ let started: Promise<WorkspaceRuntime> | undefined;
 export function startWorkspace(): Promise<WorkspaceRuntime> {
   started ??= boot();
   return started;
+}
+
+async function boot(): Promise<WorkspaceRuntime> {
+  // Test builds only, and only on a page the harness scripted: the labeled scripted adapter with no
+  // Firebase at all (D-30). This branches on MODE, never PROD, because vite build --mode test keeps
+  // NODE_ENV production; a production build drops the branch and never contains the adapter.
+  if (import.meta.env.MODE === 'test') {
+    const script = (globalThis as { __RATCHET_SCRIPT__?: unknown }).__RATCHET_SCRIPT__;
+    if (script !== undefined) {
+      const { createScriptedAdapter, readScript } = await import('./scripted-model.ts');
+      const adapter = createScriptedAdapter(readScript(script));
+      return assemble(adapter, bundledPolicy(), await openDb(), 'scripted');
+    }
+  }
+  return bootLive();
 }
 
 // What the live root throws when IndexedDB cannot open, so the Workspace can say so (UI-SPEC E9).
@@ -48,22 +74,33 @@ function remoteConfig(rc: RemoteConfig) {
   });
 }
 
-async function boot(): Promise<WorkspaceRuntime> {
+function openDb(): Promise<RuntimeParts['db']> {
+  return openRatchetDb().catch(() => {
+    throw new StorageUnavailable();
+  });
+}
+
+async function bootLive(): Promise<WorkspaceRuntime> {
   const { app } = getCore();
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   const rc = getRemoteConfig(app);
   // The policy waits at most 2 s for Remote Config's cached values; IndexedDB opens meanwhile.
-  const [policy, db] = await Promise.all([
-    remoteConfig(rc),
-    openRatchetDb().catch(() => {
-      throw new StorageUnavailable();
-    }),
-  ]);
+  const [policy, db] = await Promise.all([remoteConfig(rc), openDb()]);
   // vite dev only, so the live spec can see the fetch land: source tags, never values.
   if (import.meta.env.DEV) {
     Object.assign(globalThis, { __ratchetDebug: { policySources: () => policy.sources() } });
   }
-  const adapter = createLiveModelAdapter({ ai });
+  return assemble(createLiveModelAdapter({ ai }), policy, db, 'live');
+}
+
+// The parts both boots share: the real clock, Web Crypto's rng and hasher, and version keys from
+// the committed lock, the policy's teacher model and this browser.
+function assemble(
+  adapter: ModelAdapter,
+  policy: ClampedPolicySource,
+  db: RuntimeParts['db'],
+  adapterKind: RuntimeParts['adapterKind'],
+): Promise<WorkspaceRuntime> {
   const browser = browserParts(navigator);
   const teacherModelId = policy.snapshot().cloudModelId;
   const { promptVersion, versionKeys } = bundledVersionKeys({ teacherModelId, ...browser });
@@ -77,7 +114,7 @@ async function boot(): Promise<WorkspaceRuntime> {
     versionKeys,
     versionParts: { teacherModelId, ...browser, promptVersion },
     online: isOnline,
-    adapterKind: 'live',
+    adapterKind,
   });
 }
 

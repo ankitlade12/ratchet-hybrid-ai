@@ -7,6 +7,7 @@ import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { errorCode } from '../platform/errors.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { RecordCard } from './record-card.tsx';
+import { TestAdapterBand } from './test-band.tsx';
 
 type BootState =
   | { kind: 'starting' }
@@ -63,64 +64,67 @@ export default function Workspace() {
   }
 
   return (
-    <main class="workspace">
-      <h1 class="visually-hidden">Ratchet Workspace</h1>
-      {boot.kind === 'failed' && (
-        <div class="notice notice-critical" role="alert">
-          {boot.storage ? (
-            <p>
-              Ratchet can’t use this browser’s storage, so it can’t keep tickets or learn. Allow
-              site data for this site, then reload.
-            </p>
-          ) : (
-            <p>
-              Ratchet couldn’t load this page. Your tickets are safe on this device. Reload Ratchet
-              to try again.
+    <>
+      <TestAdapterBand adapterKind={runtime?.adapterKind ?? null} />
+      <main class="workspace">
+        <h1 class="visually-hidden">Ratchet Workspace</h1>
+        {boot.kind === 'failed' && (
+          <div class="notice notice-critical" role="alert">
+            {boot.storage ? (
+              <p>
+                Ratchet can’t use this browser’s storage, so it can’t keep tickets or learn. Allow
+                site data for this site, then reload.
+              </p>
+            ) : (
+              <p>
+                Ratchet couldn’t load this page. Your tickets are safe on this device. Reload
+                Ratchet to try again.
+              </p>
+            )}
+            <button type="button" class="button button-secondary" onClick={() => location.reload()}>
+              Reload Ratchet
+            </button>
+          </div>
+        )}
+        <section class="card paste-well" aria-labelledby={`${fieldId}-title`}>
+          <h2 id={`${fieldId}-title`} class="card-title">
+            New ticket
+          </h2>
+          <label for={fieldId} class="field-label">
+            Ticket text
+          </label>
+          <textarea
+            id={fieldId}
+            class="paste-input"
+            value={text}
+            placeholder="Subject line first, then the customer’s message"
+            onInput={(event) => setText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && hasMod(event)) {
+                event.preventDefault();
+                void triage();
+              }
+            }}
+          />
+          <div class="paste-actions">
+            <button
+              type="button"
+              class="button button-primary"
+              aria-disabled={reason === null ? undefined : 'true'}
+              aria-describedby={reason === null ? undefined : reasonId}
+              onClick={() => void triage()}
+            >
+              Triage ticket <kbd>{shortcutHint('triage')}</kbd>
+            </button>
+          </div>
+          {reason !== null && (
+            <p id={reasonId} class="disabled-reason">
+              {reason}
             </p>
           )}
-          <button type="button" class="button button-secondary" onClick={() => location.reload()}>
-            Reload Ratchet
-          </button>
-        </div>
-      )}
-      <section class="card paste-well" aria-labelledby={`${fieldId}-title`}>
-        <h2 id={`${fieldId}-title`} class="card-title">
-          New ticket
-        </h2>
-        <label for={fieldId} class="field-label">
-          Ticket text
-        </label>
-        <textarea
-          id={fieldId}
-          class="paste-input"
-          value={text}
-          placeholder="Subject line first, then the customer’s message"
-          onInput={(event) => setText(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && hasMod(event)) {
-              event.preventDefault();
-              void triage();
-            }
-          }}
-        />
-        <div class="paste-actions">
-          <button
-            type="button"
-            class="button button-primary"
-            aria-disabled={reason === null ? undefined : 'true'}
-            aria-describedby={reason === null ? undefined : reasonId}
-            onClick={() => void triage()}
-          >
-            Triage ticket <kbd>{shortcutHint('triage')}</kbd>
-          </button>
-        </div>
-        {reason !== null && (
-          <p id={reasonId} class="disabled-reason">
-            {reason}
-          </p>
-        )}
-      </section>
-      {view !== null && <RecordCard view={view} runtime={runtime} interactive />}
-    </main>
+        </section>
+        {view !== null && <RecordCard view={view} runtime={runtime} interactive />}
+      </main>
+    </>
   );
 }

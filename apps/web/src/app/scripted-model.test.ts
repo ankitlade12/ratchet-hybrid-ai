@@ -24,7 +24,13 @@ function request(overrides: Partial<ModelRequest> = {}): ModelRequest {
     ...overrides,
   };
 }
-const permit = permitCloud({ ticketId: 'T1', localOnly: false }, 'triage');
+// A permit for a ticket that is not local only, which permitCloud always grants.
+function permitFor(ticketId: string) {
+  const permit = permitCloud({ ticketId, localOnly: false }, 'triage');
+  if (permit === null) throw new Error('permitCloud refused a ticket that is not local only');
+  return permit;
+}
+const permit = permitFor('T1');
 
 const SCRIPT: RatchetScript = {
   availability: 'available',
@@ -112,7 +118,7 @@ test('a scripted error is thrown as a ModelCallError carrying it', async () => {
 
 test('a cloud call without a permit for its ticket is refused, as the live adapter refuses it', async () => {
   const adapter = createScriptedAdapter(SCRIPT);
-  const other = permitCloud({ ticketId: 'T2', localOnly: false }, 'triage');
+  const other = permitFor('T2');
   for (const io of [{}, { permit: other }]) {
     const failure = await adapter.generate(request(), io).catch((thrown: unknown) => thrown);
     expect(failure).toBeInstanceOf(ModelCallError);

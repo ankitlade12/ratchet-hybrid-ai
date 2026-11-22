@@ -1,9 +1,13 @@
+// The tokens first, on every route (UI-SPEC §6), then the shared surfaces.
+import './styles/tokens.css';
+import './styles/app.css';
 import { useRegisterSW } from 'virtual:pwa-register/preact';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { ErrorBoundary, LocationProvider, lazy, Route, Router } from 'preact-iso';
 import { ChunkFailed } from './routes/chunk-failed.tsx';
 import { Home } from './routes/home.tsx';
+import { LiveRegions } from './workspace/live-regions.tsx';
 
 // Lazy, so Firebase and the router stay out of the entry chunk that every page loads; the
 // post-build graph check proves it. preact-iso caches the load promise and never retries a rejected
@@ -68,6 +72,8 @@ function App() {
   }
   return (
     <LocationProvider>
+      {/* Both live regions exist from load on every route (UI-SPEC §15.4). */}
+      <LiveRegions />
       {needRefresh && (
         <div role="status">
           <p>

@@ -1,0 +1,125 @@
+/* tokens.css: the trial record (03-DESIGN.md §2). Light on :root, dark under prefers-color-scheme. */
+@font-face {
+  font-family: 'Public Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  /* The latin wght file only (checked after install: ls node_modules/@fontsource-variable/public-sans/files). */
+  src: url('@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+:root {
+  color-scheme: light dark;
+
+  --color-ground: #EDF1EB;
+  --color-surface: #FFFFFF;
+  --color-surface-sunken: #F5F7F4;
+  --color-ink: #17201B;
+  --color-ink-secondary: #4A5750;
+  --color-rule: #D3DBD1;
+  --color-rule-strong: #7F8B82;
+  --color-brand: #1D5C47;
+  --color-on-brand: #FFFFFF;
+  --color-device: #1F7A5B;
+  --color-device-ink: #1D5C47;
+  --color-cloud: #2F62B0;
+  --color-cloud-ink: #2A579E;
+  --color-caution-ink: #8A5300;
+  --color-caution-field: #FFF1D6;
+  --color-caution-mark: #B57800;
+  --color-critical-ink: #A8231B;
+  --color-critical-field: #FCE6E3;
+  --color-critical-mark: #C83A2E;
+  --color-focus: var(--color-ink);
+  --color-gate: var(--color-ink-secondary);
+  --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.10), 0 6px 16px rgb(0 0 0 / 0.10);
+  --backdrop: rgb(0 0 0 / 0.30);
+
+  /* Derived interaction states: mixes toward ink, no new hues [UIR] */
+  --color-brand-hover: color-mix(in oklab, var(--color-brand), var(--color-ink) 16%);
+  --color-brand-active: color-mix(in oklab, var(--color-brand), var(--color-ink) 28%);
+  --color-critical-hover: color-mix(in oklab, var(--color-critical-field), var(--color-critical-mark) 12%);
+
+  --font-sans: 'Public Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --text-sm: 0.8125rem;      --leading-sm: 1.4;       /* 13px */
+  --text-md: 0.9375rem;      --leading-md: 1.5;       /* 15px */
+  --text-lg: 1.125rem;       --leading-lg: 1.3;       /* 18px */
+  --text-display: 2.25rem;   --leading-display: 1.1;  /* 36px, the landing claim only */
+  --weight-regular: 400;
+  --weight-strong: 600;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 48px;
+  --space-7: 64px;
+
+  --radius: 2px;
+  --rule-hair: 1px solid var(--color-rule);
+  --rule-outline: 1px solid var(--color-rule-strong);
+
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --panel-max: 640px;   /* below it: the single-column panel layout */
+  --wide-min: 900px;    /* two columns from here; @media cannot read var(), so media queries use the literals */
+  --content-max: 1200px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-ground: #0E1411;
+    --color-surface: #151D19;
+    --color-surface-sunken: #0A0F0D;
+    --color-ink: #E4EBE6;
+    --color-ink-secondary: #A9B6AE;
+    --color-rule: #29342E;
+    --color-rule-strong: #5F6D65;
+    --color-brand: #6CC6A0;
+    --color-on-brand: #0E1411;
+    --color-device: #5DBB92;
+    --color-device-ink: #7FD0AC;
+    --color-cloud: #82A9EC;
+    --color-cloud-ink: #9BBCF2;
+    --color-caution-ink: #F0B451;
+    --color-caution-field: #2E2410;
+    --color-caution-mark: #E0A23A;
+    --color-critical-ink: #FF8C80;
+    --color-critical-field: #3A1613;
+    --color-critical-mark: #F2766A;
+    --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.45), 0 6px 16px rgb(0 0 0 / 0.45);
+    --backdrop: rgb(0 0 0 / 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-base: 0ms; }
+  *, *::before, *::after {
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html { background: var(--color-ground); }
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-regular);
+  font-synthesis: none;
+}
+:where(button, input, textarea, select, kbd) { font: inherit; color: inherit; }
+:where(data, time, .num) { font-variant-numeric: tabular-nums lining-nums; }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+/* The mark (§23): token colours give the light and dark pairs from 03-DESIGN.md §8 */
+.mark-tile { fill: var(--color-brand); }
+.mark-teeth { fill: var(--color-on-brand); }

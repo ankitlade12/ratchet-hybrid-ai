@@ -48,6 +48,22 @@ function Chip(props: { name: string; state: ChipState; label: string | null; kin
 const REVIEWED = { confirmed: 'Confirmed', corrected: 'Corrected', copied: 'Copied' } as const;
 
 // The meta row's state: "Not reviewed", or "Confirmed 10:42 AM" and its siblings.
+// UI-SPEC §9.4: sentiment is shown, never used, so it is a tag that invites no editing.
+function SentimentTag({ state, label }: { state: ChipState; label: string | null }) {
+  if (state.status === 'skeleton' || label === null) {
+    return <span class="sentiment-tag is-skeleton" aria-hidden="true" />;
+  }
+  return (
+    <span class={`sentiment-tag is-${state.status}`}>
+      <span class="sentiment-tag-label">Sentiment</span>
+      <span class="sentiment-tag-value">{label}</span>
+      <span class="visually-hidden">
+        . Shown only; Ratchet never uses it to decide who answers or to rank tickets.
+      </span>
+    </span>
+  );
+}
+
 function reviewState(view: WorkspaceView, now: number): string {
   const finalized = view.finalized;
   if (finalized === null) return 'Not reviewed';
@@ -101,9 +117,7 @@ export function RecordCard({ view, runtime, interactive }: RecordCardProps) {
             state={chips.urgency}
             label={labelFor(URGENCY_LABELS, chips.urgency.value)}
           />
-          <Chip
-            name="Sentiment"
-            kind="sentiment"
+          <SentimentTag
             state={chips.sentiment}
             label={labelFor(SENTIMENT_LABELS, chips.sentiment.value)}
           />
