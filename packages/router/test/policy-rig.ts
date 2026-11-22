@@ -9,6 +9,7 @@ import { createSyncJobQueue } from '../src/lab/sync-queue.ts';
 import { createVirtualClock } from '../src/lab/virtual-clock.ts';
 import type {
   Availability,
+  EffectivePolicy,
   Example,
   ModelAdapter,
   ModelRequest,
@@ -27,6 +28,8 @@ export function policyRig(
     warm?: boolean;
     generate?: ModelAdapter['generate'];
     draw?: () => number;
+    // Replaces fields of the fixed policy snapshot, such as a generated cloud deadline.
+    policy?: Partial<EffectivePolicy>;
   } = {},
 ) {
   const clock = createVirtualClock();
@@ -72,6 +75,7 @@ export function policyRig(
         thinkingLevel: 'LOW',
         promptVersion: 'v1',
         killSwitch: false,
+        ...options.policy,
       }),
     },
     config,
