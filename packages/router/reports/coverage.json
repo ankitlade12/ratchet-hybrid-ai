@@ -1,0 +1,264 @@
+{
+  "check": "recording coverage (D-42, LAB-02, Phase 2 success criterion 1)",
+  "adapter": "recorded",
+  "note": "Replays the recorded outputs of the night, not live calls: each policy on every run it needs, with zero misses and zero error.bug against the record set plan 02-16 proved before the night.",
+  "command": "node packages/router/scripts/check-recordings.ts --recordings apps/web/public/datasets/recordings",
+  "startedAt": "2026-11-22T02:12:00Z",
+  "finishedAt": "2026-11-22T02:17:17Z",
+  "exitCode": 0,
+  "recordings": "apps/web/public/datasets/recordings",
+  "chrome": "157.0.8103.79",
+  "nano": [
+    "2025.8.8.1141"
+  ],
+  "lockHash": "a9199719ff894a41d4911ee447e5dd5a926491433bd457d3c98c55281fcbeec3",
+  "datasetHash": "cfdadf59ebe1040327c24cf02b91656e90705803403de34d8ae126d3009055de",
+  "stampsStartAt": "2026-11-21T22:30:07.416Z",
+  "stampsEndAt": "2026-11-22T02:08:12.796Z",
+  "records": {
+    "stream": 297,
+    "cloud": 422,
+    "frozen": 60,
+    "zeroshot": 300,
+    "shuffled": 296,
+    "stream-repeat": 297,
+    "inattentive": 297
+  },
+  "stamps": {
+    "line": "stamps: start present, end present",
+    "pass": true,
+    "failures": []
+  },
+  "pairs": [
+    {
+      "policy": "always-cloud",
+      "run": "stream",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "bank-no-gates",
+      "run": "stream",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "stream"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "vote-only",
+      "run": "stream",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "ratchet-no-shadow",
+      "run": "stream",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "stream"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "ratchet",
+      "run": "stream",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "stream"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "ratchet",
+      "run": "shuffled",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "shuffled"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "ratchet",
+      "run": "stream-repeat",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "stream-repeat"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "firebase-default",
+      "run": "zeroshot",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "zeroshot"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "cascade-no-learning",
+      "run": "zeroshot",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "zeroshot"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "inattentive",
+      "run": "inattentive",
+      "status": "PASS",
+      "tickets": 300,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "inattentive"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "ratchet",
+      "run": "frozen",
+      "status": "PASS",
+      "tickets": 330,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "stream",
+        "frozen"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "ratchet-no-shadow",
+      "run": "frozen",
+      "status": "PASS",
+      "tickets": 330,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "stream",
+        "frozen"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "bank-no-gates",
+      "run": "frozen",
+      "status": "PASS",
+      "tickets": 330,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "stream",
+        "frozen"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "vote-only",
+      "run": "frozen",
+      "status": "PASS",
+      "tickets": 330,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "firebase-default",
+      "run": "frozen",
+      "status": "PASS",
+      "tickets": 330,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "zeroshot",
+        "frozen"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "cascade-no-learning",
+      "run": "frozen",
+      "status": "PASS",
+      "tickets": 330,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [
+        "zeroshot",
+        "frozen"
+      ],
+      "cloudRun": "cloud"
+    },
+    {
+      "policy": "always-cloud",
+      "run": "frozen",
+      "status": "PASS",
+      "tickets": 330,
+      "misses": 0,
+      "reason": null,
+      "deviceRuns": [],
+      "cloudRun": "cloud"
+    }
+  ],
+  "coverage": {
+    "policies": 8,
+    "of": 8,
+    "misses": 0
+  },
+  "summary": "coverage: 8/8 policies, 0 misses",
+  "output": [
+    "records: stream 297, cloud 422, frozen 60, zeroshot 300, shuffled 296, stream-repeat 297, inattentive 297",
+    "stamps: start present, end present",
+    "PASS stamps: start and end carry nano, chrome and lockHash",
+    "PASS always-cloud x stream (300 tickets, 0 misses)",
+    "PASS bank-no-gates x stream (300 tickets, 0 misses)",
+    "PASS vote-only x stream (300 tickets, 0 misses)",
+    "PASS ratchet-no-shadow x stream (300 tickets, 0 misses)",
+    "PASS ratchet x stream (300 tickets, 0 misses)",
+    "PASS ratchet x shuffled (300 tickets, 0 misses)",
+    "PASS ratchet x stream-repeat (300 tickets, 0 misses)",
+    "PASS firebase-default x zeroshot (300 tickets, 0 misses)",
+    "PASS cascade-no-learning x zeroshot (300 tickets, 0 misses)",
+    "PASS inattentive x inattentive (300 tickets, 0 misses)",
+    "PASS ratchet x frozen (330 tickets, 0 misses)",
+    "PASS ratchet-no-shadow x frozen (330 tickets, 0 misses)",
+    "PASS bank-no-gates x frozen (330 tickets, 0 misses)",
+    "PASS vote-only x frozen (330 tickets, 0 misses)",
+    "PASS firebase-default x frozen (330 tickets, 0 misses)",
+    "PASS cascade-no-learning x frozen (330 tickets, 0 misses)",
+    "PASS always-cloud x frozen (330 tickets, 0 misses)",
+    "coverage: 8/8 policies, 0 misses"
+  ]
+}

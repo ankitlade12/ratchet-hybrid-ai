@@ -1,0 +1,29 @@
+{
+  "at": "2026-11-22T02:08:12.796Z",
+  "macos": "26.5.2",
+  "hardware": {
+    "hw.model": "Mac16,12",
+    "machdep.cpu.brand_string": "Apple M4",
+    "hw.memsize": "17179869184"
+  },
+  "chrome": "157.0.8103.79",
+  "brand": "Google Chrome",
+  "firebase": "13.3.0",
+  "lockHash": "a9199719ff894a41d4911ee447e5dd5a926491433bd457d3c98c55281fcbeec3",
+  "datasetHash": "cfdadf59ebe1040327c24cf02b91656e90705803403de34d8ae126d3009055de",
+  "gitCommit": "0a7f3061c33e6f8f834d482adf43fb571f4134e9",
+  "dirty": false,
+  "nano": [
+    {
+      "version": "2025.8.8.1141",
+      "baseModel": {
+        "name": "v3Nano",
+        "version": "2025.06.30.1229",
+        "supported_performance_hints": [
+          2,
+          1
+        ]
+      }
+    }
+  ]
+}

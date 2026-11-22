@@ -1,0 +1,1707 @@
+{
+  "v": 1,
+  "about": "The recording night of Sat Nov 21 to Sun Nov 22, 2026 (16:30 to 20:08 CST): night-watch samples, the night session done file, the 7 runs and plan 02-18 work windows. Times are UTC. A recorded call spans [at, at + doneMs].",
+  "sources": [
+    ".recordings/night/watch.jsonl",
+    ".recordings/night/done.json",
+    ".recordings/<run>/progress.json and records.jsonl",
+    ".recordings/stamps-start.json and stamps-end.json",
+    ".work/night-work.jsonl"
+  ],
+  "night": {
+    "start": "2026-11-21T22:30:07.416Z",
+    "end": "2026-11-22T02:08:12.796Z",
+    "doneAt": "2026-11-22T02:06:09.092Z",
+    "minutes": 218.1,
+    "complete": [
+      "stream",
+      "cloud",
+      "frozen",
+      "zeroshot",
+      "shuffled",
+      "stream-repeat",
+      "inattentive"
+    ],
+    "stopped": [],
+    "blocked": [],
+    "chrome": "157.0.8103.79",
+    "nano": [
+      "2025.8.8.1141"
+    ],
+    "lockHash": "a9199719ff894a41d4911ee447e5dd5a926491433bd457d3c98c55281fcbeec3",
+    "gitCommitStart": "a55e8411678ed9867a82bab07a077435df17127b",
+    "gitCommitEnd": "0a7f3061c33e6f8f834d482adf43fb571f4134e9",
+    "runs": [
+      {
+        "run": "stream",
+        "policy": "ratchet",
+        "startedAt": "2026-11-21T22:30:09.841Z",
+        "finishedAt": "2026-11-21T23:16:49.184Z",
+        "minutes": 46.7,
+        "done": 300,
+        "total": 300,
+        "complete": true,
+        "stopped": null,
+        "pageStarts": [
+          {
+            "at": "2026-11-21T22:30:09.841Z",
+            "done": 0
+          }
+        ],
+        "records": 297,
+        "recordsByTask": {
+          "triage/device": 297
+        },
+        "firstRecordAt": "2026-11-21T22:30:10.065Z",
+        "lastRecordAt": "2026-11-21T23:16:39.657Z",
+        "spendUsd": 0,
+        "recordedErrors": [
+          {
+            "ticketId": "R123",
+            "position": 123,
+            "task": "triage",
+            "tier": "device",
+            "name": "UnknownError",
+            "message": "An unknown error occurred: kErrorUnknown",
+            "at": "2026-11-21T22:46:39.904Z"
+          }
+        ]
+      },
+      {
+        "run": "cloud",
+        "policy": "always-cloud",
+        "startedAt": "2026-11-21T23:16:49.205Z",
+        "finishedAt": "2026-11-21T23:22:41.864Z",
+        "minutes": 5.9,
+        "done": 330,
+        "total": 330,
+        "complete": true,
+        "stopped": null,
+        "pageStarts": [
+          {
+            "at": "2026-11-21T23:16:49.205Z",
+            "done": 0
+          }
+        ],
+        "records": 422,
+        "recordsByTask": {
+          "triage/cloud": 330,
+          "urgency_check/cloud": 92
+        },
+        "firstRecordAt": "2026-11-21T23:16:49.477Z",
+        "lastRecordAt": "2026-11-21T23:22:32.101Z",
+        "spendUsd": 0.35744175000000006,
+        "recordedErrors": []
+      },
+      {
+        "run": "frozen",
+        "policy": "ratchet",
+        "startedAt": "2026-11-21T23:22:41.890Z",
+        "finishedAt": "2026-11-21T23:35:12.423Z",
+        "minutes": 12.5,
+        "done": 60,
+        "total": 60,
+        "complete": true,
+        "stopped": null,
+        "pageStarts": [
+          {
+            "at": "2026-11-21T23:22:41.890Z",
+            "done": 0
+          }
+        ],
+        "records": 60,
+        "recordsByTask": {
+          "triage/device": 60
+        },
+        "firstRecordAt": "2026-11-21T23:23:57.545Z",
+        "lastRecordAt": "2026-11-21T23:35:06.222Z",
+        "spendUsd": 0,
+        "recordedErrors": []
+      },
+      {
+        "run": "zeroshot",
+        "policy": "firebase-default",
+        "startedAt": "2026-11-21T23:35:12.434Z",
+        "finishedAt": "2026-11-22T00:09:10.663Z",
+        "minutes": 34,
+        "done": 300,
+        "total": 300,
+        "complete": true,
+        "stopped": null,
+        "pageStarts": [
+          {
+            "at": "2026-11-21T23:35:12.434Z",
+            "done": 0
+          }
+        ],
+        "records": 300,
+        "recordsByTask": {
+          "triage/device": 300
+        },
+        "firstRecordAt": "2026-11-21T23:35:12.473Z",
+        "lastRecordAt": "2026-11-22T00:09:05.854Z",
+        "spendUsd": 0,
+        "recordedErrors": [
+          {
+            "ticketId": "R126",
+            "position": 126,
+            "task": "triage",
+            "tier": "device",
+            "name": "QuotaExceededError",
+            "message": "The input is too large.",
+            "at": "2026-11-21T23:49:56.303Z"
+          },
+          {
+            "ticketId": "R198",
+            "position": 198,
+            "task": "triage",
+            "tier": "device",
+            "name": "QuotaExceededError",
+            "message": "The input is too large.",
+            "at": "2026-11-21T23:57:29.131Z"
+          }
+        ]
+      },
+      {
+        "run": "shuffled",
+        "policy": "ratchet",
+        "startedAt": "2026-11-22T00:09:10.673Z",
+        "finishedAt": "2026-11-22T00:49:47.726Z",
+        "minutes": 40.6,
+        "done": 300,
+        "total": 300,
+        "complete": true,
+        "stopped": null,
+        "pageStarts": [
+          {
+            "at": "2026-11-22T00:09:10.673Z",
+            "done": 0
+          }
+        ],
+        "records": 296,
+        "recordsByTask": {
+          "triage/device": 296
+        },
+        "firstRecordAt": "2026-11-22T00:09:10.702Z",
+        "lastRecordAt": "2026-11-22T00:49:40.025Z",
+        "spendUsd": 0,
+        "recordedErrors": []
+      },
+      {
+        "run": "stream-repeat",
+        "policy": "ratchet",
+        "startedAt": "2026-11-22T00:49:47.731Z",
+        "finishedAt": "2026-11-22T01:28:46.799Z",
+        "minutes": 39,
+        "done": 300,
+        "total": 300,
+        "complete": true,
+        "stopped": null,
+        "pageStarts": [
+          {
+            "at": "2026-11-22T00:49:47.731Z",
+            "done": 0
+          }
+        ],
+        "records": 297,
+        "recordsByTask": {
+          "triage/device": 297
+        },
+        "firstRecordAt": "2026-11-22T00:49:47.783Z",
+        "lastRecordAt": "2026-11-22T01:28:40.449Z",
+        "spendUsd": 0,
+        "recordedErrors": []
+      },
+      {
+        "run": "inattentive",
+        "policy": "inattentive",
+        "startedAt": "2026-11-22T01:28:46.805Z",
+        "finishedAt": "2026-11-22T02:06:09.087Z",
+        "minutes": 37.4,
+        "done": 300,
+        "total": 300,
+        "complete": true,
+        "stopped": null,
+        "pageStarts": [
+          {
+            "at": "2026-11-22T01:28:46.805Z",
+            "done": 0
+          }
+        ],
+        "records": 297,
+        "recordsByTask": {
+          "triage/device": 297
+        },
+        "firstRecordAt": "2026-11-22T01:28:46.844Z",
+        "lastRecordAt": "2026-11-22T02:06:02.999Z",
+        "spendUsd": 0,
+        "recordedErrors": []
+      }
+    ]
+  },
+  "watch": {
+    "samples": 275,
+    "lockTests": [
+      {
+        "start": "2026-11-21T22:02:18.064Z",
+        "end": "2026-11-21T22:08:40.331Z",
+        "samples": 38,
+        "intervalSeconds": 10,
+        "lockedSamples": 0,
+        "maxIdleSeconds": 61,
+        "note": "before the night: night-watch --lock-test (plan 02-17); its heartbeat age is the earlier smoke session, not a night gap"
+      },
+      {
+        "start": "2026-11-21T22:26:05.192Z",
+        "end": "2026-11-21T22:29:05.193Z",
+        "samples": 19,
+        "intervalSeconds": 10,
+        "lockedSamples": 0,
+        "maxIdleSeconds": 179,
+        "note": "before the night: night-watch --lock-test (plan 02-17); its heartbeat age is the earlier smoke session, not a night gap"
+      }
+    ],
+    "monitor": {
+      "start": "2026-11-21T22:30:13.835Z",
+      "end": "2026-11-22T02:07:35.912Z",
+      "samples": 218,
+      "intervalSeconds": 60,
+      "maxSpacingSeconds": 61.3,
+      "maxHeartbeatAgeSecondsBeforeDone": 25.9,
+      "maxIdleSeconds": 6758
+    }
+  },
+  "lockWindows": [],
+  "heartbeatGaps": {
+    "thresholdMinutes": 10,
+    "basis": "night monitor samples before done.json whose heartbeat age is over 10 minutes or unknown",
+    "gaps": []
+  },
+  "pageReopens": {
+    "basis": "night-watch does not log its opens; these replay its rule (heartbeat over 10 minutes old, no done.json, last open 30+ minutes earlier) over the monitor samples. Each run also records its page starts (night.runs[].pageStarts).",
+    "count": 0,
+    "at": []
+  },
+  "recorderBusy": [],
+  "power": {
+    "acAllSamples": true,
+    "acChanges": [],
+    "lidClosedAnySample": false,
+    "lidChanges": []
+  },
+  "workWindows": {
+    "source": "plan 02-18 tests, type checks, lint and replays while the night recorded (.work/night-work.jsonl)",
+    "note": "calls whose interval overlaps a window ran while the Mac carried that load; latency readers should flag them",
+    "count": 62,
+    "first": "2026-11-21T22:58:52.000Z",
+    "last": "2026-11-21T23:35:41.222Z",
+    "windows": [
+      {
+        "start": "2026-11-21T22:58:52.000Z",
+        "end": "2026-11-21T22:58:52.000Z",
+        "seconds": 0,
+        "command": "node <local>/02-18-cue-scan.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              199,
+              199
+            ],
+            "tickets": [
+              "R199"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:04:49.145Z",
+        "end": "2026-11-21T23:04:50.662Z",
+        "seconds": 1.5,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts --reporter=tap-flat",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              233,
+              233
+            ],
+            "tickets": [
+              "R233"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:05:21.661Z",
+        "end": "2026-11-21T23:05:22.609Z",
+        "seconds": 0.9,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts --reporter=tap-flat -t gives the standard 95% interval for 8 agreements in 10",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              236,
+              236
+            ],
+            "tickets": [
+              "R236"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:05:44.817Z",
+        "end": "2026-11-21T23:05:47.666Z",
+        "seconds": 2.8,
+        "command": "npx biome check packages/router/scripts/report.ts packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 2,
+            "positions": [
+              238,
+              239
+            ],
+            "tickets": [
+              "R238",
+              "R239"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:05:55.613Z",
+        "end": "2026-11-21T23:05:56.549Z",
+        "seconds": 0.9,
+        "command": "npx biome check --write packages/router/scripts/report.ts packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              239,
+              239
+            ],
+            "tickets": [
+              "R239"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:05:56.764Z",
+        "end": "2026-11-21T23:05:57.339Z",
+        "seconds": 0.6,
+        "command": "npx biome check packages/router/scripts/report.ts packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 2,
+            "positions": [
+              239,
+              240
+            ],
+            "tickets": [
+              "R239",
+              "R240"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:36.163Z",
+        "end": "2026-11-21T23:07:36.970Z",
+        "seconds": 0.8,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              251,
+              251
+            ],
+            "tickets": [
+              "R251"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:43.242Z",
+        "end": "2026-11-21T23:07:45.208Z",
+        "seconds": 2,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              252,
+              252
+            ],
+            "tickets": [
+              "R252"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:45.777Z",
+        "end": "2026-11-21T23:07:46.876Z",
+        "seconds": 1.1,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              252,
+              252
+            ],
+            "tickets": [
+              "R252"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:47.091Z",
+        "end": "2026-11-21T23:07:47.749Z",
+        "seconds": 0.7,
+        "command": "npx biome check packages/router/scripts/report.ts packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              252,
+              252
+            ],
+            "tickets": [
+              "R252"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:54.316Z",
+        "end": "2026-11-21T23:07:54.959Z",
+        "seconds": 0.6,
+        "command": "npx biome check --write packages/router/scripts/report.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              252,
+              252
+            ],
+            "tickets": [
+              "R252"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:55.194Z",
+        "end": "2026-11-21T23:07:56.262Z",
+        "seconds": 1.1,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 2,
+            "positions": [
+              252,
+              253
+            ],
+            "tickets": [
+              "R252",
+              "R253"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:56.488Z",
+        "end": "2026-11-21T23:07:57.329Z",
+        "seconds": 0.8,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              253,
+              253
+            ],
+            "tickets": [
+              "R253"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:07:57.536Z",
+        "end": "2026-11-21T23:07:58.352Z",
+        "seconds": 0.8,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              253,
+              253
+            ],
+            "tickets": [
+              "R253"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:09:26.117Z",
+        "end": "2026-11-21T23:09:26.396Z",
+        "seconds": 0.3,
+        "command": "node <local>/validate_palette.js #2a78d6,#eb6834 --mode light",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              262,
+              262
+            ],
+            "tickets": [
+              "R262"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:09:26.545Z",
+        "end": "2026-11-21T23:09:26.684Z",
+        "seconds": 0.1,
+        "command": "node <local>/validate_palette.js #3987e5,#d95926 --mode dark",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              262,
+              262
+            ],
+            "tickets": [
+              "R262"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:13:40.569Z",
+        "end": "2026-11-21T23:13:42.507Z",
+        "seconds": 1.9,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts --reporter=tap-flat",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              285,
+              285
+            ],
+            "tickets": [
+              "R285"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:13:54.776Z",
+        "end": "2026-11-21T23:13:56.184Z",
+        "seconds": 1.4,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts --reporter=tap-flat -t replays with the progress seed and refuses one that is missing or not an integer",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              286,
+              286
+            ],
+            "tickets": [
+              "R286"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:14:06.896Z",
+        "end": "2026-11-21T23:14:07.585Z",
+        "seconds": 0.7,
+        "command": "npx biome check --write packages/router/scripts/svg.ts packages/router/scripts/replay.ts packages/router/test/report.test.ts packages/router/test/recordings-rig.ts",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              289,
+              289
+            ],
+            "tickets": [
+              "R289"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:14:07.787Z",
+        "end": "2026-11-21T23:14:08.414Z",
+        "seconds": 0.6,
+        "command": "npx biome check packages/router/scripts packages/router/test",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              289,
+              289
+            ],
+            "tickets": [
+              "R289"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:14:08.642Z",
+        "end": "2026-11-21T23:14:09.692Z",
+        "seconds": 1.1,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              289,
+              289
+            ],
+            "tickets": [
+              "R289"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:14:10.035Z",
+        "end": "2026-11-21T23:14:11.025Z",
+        "seconds": 1,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "stream",
+            "calls": 1,
+            "positions": [
+              289,
+              289
+            ],
+            "tickets": [
+              "R289"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:19:18.313Z",
+        "end": "2026-11-21T23:19:21.175Z",
+        "seconds": 2.9,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 8,
+            "positions": [
+              140,
+              148
+            ],
+            "tickets": [
+              "R140",
+              "R141",
+              "R142",
+              "R144",
+              "R145",
+              "R146",
+              "R147",
+              "R148"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:19:43.491Z",
+        "end": "2026-11-21T23:19:45.073Z",
+        "seconds": 1.6,
+        "command": "node <local>/02-18-rig-demo.ts <local>/02-18-demo-out",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 5,
+            "positions": [
+              168,
+              172
+            ],
+            "tickets": [
+              "R168",
+              "R169",
+              "R170",
+              "R171",
+              "R172"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:20:53.405Z",
+        "end": "2026-11-21T23:20:54.889Z",
+        "seconds": 1.5,
+        "command": "node <local>/02-18-rig-demo.ts <local>/02-18-demo-out",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 5,
+            "positions": [
+              229,
+              236
+            ],
+            "tickets": [
+              "R229",
+              "R233",
+              "R234",
+              "R235",
+              "R236"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:15.052Z",
+        "end": "2026-11-21T23:21:15.418Z",
+        "seconds": 0.4,
+        "command": "node <local>/02-18-chart-demo.ts <local>/02-18-curve.svg",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 4,
+            "positions": [
+              250,
+              254
+            ],
+            "tickets": [
+              "R250",
+              "R252",
+              "R253",
+              "R254"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:45.780Z",
+        "end": "2026-11-21T23:21:47.316Z",
+        "seconds": 1.5,
+        "command": "npx biome check --write packages/router/scripts packages/router/test/report.test.ts packages/router/test/recordings-rig.ts",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 3,
+            "positions": [
+              285,
+              287
+            ],
+            "tickets": [
+              "R285",
+              "R286",
+              "R287"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:47.536Z",
+        "end": "2026-11-21T23:21:48.137Z",
+        "seconds": 0.6,
+        "command": "npx biome check packages/router/scripts packages/router/test",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 3,
+            "positions": [
+              287,
+              289
+            ],
+            "tickets": [
+              "R287",
+              "R288",
+              "R289"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:48.357Z",
+        "end": "2026-11-21T23:21:49.488Z",
+        "seconds": 1.1,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 3,
+            "positions": [
+              288,
+              290
+            ],
+            "tickets": [
+              "R288",
+              "R289",
+              "R290"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:49.718Z",
+        "end": "2026-11-21T23:21:50.467Z",
+        "seconds": 0.7,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 4,
+            "positions": [
+              289,
+              292
+            ],
+            "tickets": [
+              "R289",
+              "R290",
+              "R291",
+              "R292"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:50.679Z",
+        "end": "2026-11-21T23:21:53.708Z",
+        "seconds": 3,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts packages/router/test/smoke-replay.test.ts",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 6,
+            "positions": [
+              289,
+              295
+            ],
+            "tickets": [
+              "R289",
+              "R291",
+              "R292",
+              "R293",
+              "R294",
+              "R295"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:54.004Z",
+        "end": "2026-11-21T23:21:54.363Z",
+        "seconds": 0.4,
+        "command": "node packages/router/scripts/replay.ts --self-test",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 5,
+            "positions": [
+              289,
+              296
+            ],
+            "tickets": [
+              "R289",
+              "R293",
+              "R294",
+              "R295",
+              "R296"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:21:54.573Z",
+        "end": "2026-11-21T23:21:55.109Z",
+        "seconds": 0.5,
+        "command": "node packages/router/scripts/replay.ts --smoke-replay --recordings .recordings",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 3,
+            "positions": [
+              293,
+              296
+            ],
+            "tickets": [
+              "R293",
+              "R295",
+              "R296"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:22:01.518Z",
+        "end": "2026-11-21T23:22:03.018Z",
+        "seconds": 1.5,
+        "command": "npx biome check packages/router/scripts packages/router/test",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 4,
+            "positions": [
+              302,
+              305
+            ],
+            "tickets": [
+              "F02",
+              "F03",
+              "F04",
+              "F05"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:22:13.142Z",
+        "end": "2026-11-21T23:22:15.819Z",
+        "seconds": 2.7,
+        "command": "npx biome check --write packages/router/scripts/svg.ts",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 6,
+            "positions": [
+              313,
+              318
+            ],
+            "tickets": [
+              "F13",
+              "F14",
+              "F15",
+              "F16",
+              "F17",
+              "F18"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:22:16.425Z",
+        "end": "2026-11-21T23:22:18.190Z",
+        "seconds": 1.8,
+        "command": "npx biome check packages/router/scripts packages/router/test",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 5,
+            "positions": [
+              314,
+              321
+            ],
+            "tickets": [
+              "F14",
+              "F18",
+              "F19",
+              "F20",
+              "F21"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:22:18.614Z",
+        "end": "2026-11-21T23:22:20.522Z",
+        "seconds": 1.9,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 6,
+            "positions": [
+              314,
+              324
+            ],
+            "tickets": [
+              "F14",
+              "F20",
+              "F21",
+              "F22",
+              "F23",
+              "F24"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:22:20.964Z",
+        "end": "2026-11-21T23:22:22.575Z",
+        "seconds": 1.6,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 5,
+            "positions": [
+              314,
+              325
+            ],
+            "tickets": [
+              "F14",
+              "F22",
+              "F23",
+              "F24",
+              "F25"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:22:23.021Z",
+        "end": "2026-11-21T23:22:26.555Z",
+        "seconds": 3.5,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "cloud",
+            "calls": 4,
+            "positions": [
+              314,
+              325
+            ],
+            "tickets": [
+              "F14",
+              "F22",
+              "F24",
+              "F25"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:23:12.876Z",
+        "end": "2026-11-21T23:23:49.791Z",
+        "seconds": 36.9,
+        "command": "node packages/router/scripts/replay.ts --policy ratchet --run stream --recordings .recordings --out <local>/02-18-replay-partial",
+        "recorded": []
+      },
+      {
+        "start": "2026-11-21T23:24:52.567Z",
+        "end": "2026-11-21T23:24:55.481Z",
+        "seconds": 2.9,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts -t labels the report",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              2,
+              2
+            ],
+            "tickets": [
+              "F02"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:25:09.800Z",
+        "end": "2026-11-21T23:25:11.355Z",
+        "seconds": 1.6,
+        "command": "npx biome check --write packages/router/scripts/report.ts packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              3,
+              3
+            ],
+            "tickets": [
+              "F03"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:25:11.676Z",
+        "end": "2026-11-21T23:25:16.402Z",
+        "seconds": 4.7,
+        "command": "npx vitest run --project router packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 2,
+            "positions": [
+              3,
+              4
+            ],
+            "tickets": [
+              "F03",
+              "F04"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:25:17.216Z",
+        "end": "2026-11-21T23:25:19.477Z",
+        "seconds": 2.3,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              4,
+              4
+            ],
+            "tickets": [
+              "F04"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:27:36.478Z",
+        "end": "2026-11-21T23:27:39.491Z",
+        "seconds": 3,
+        "command": "npx vitest run --project router packages/router/test/check-recordings.test.ts --reporter=tap-flat",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              14,
+              14
+            ],
+            "tickets": [
+              "F14"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:27:51.086Z",
+        "end": "2026-11-21T23:27:53.602Z",
+        "seconds": 2.5,
+        "command": "npx vitest run --project router packages/router/test/check-recordings.test.ts --reporter=tap-flat -t fails a pair whose progress is missing, incomplete, stopped or without an integer seed",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              15,
+              15
+            ],
+            "tickets": [
+              "F15"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:28:06.229Z",
+        "end": "2026-11-21T23:28:07.552Z",
+        "seconds": 1.3,
+        "command": "npx biome check --write packages/router/scripts/check-recordings.ts packages/router/test/check-recordings.test.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              16,
+              16
+            ],
+            "tickets": [
+              "F16"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:28:07.777Z",
+        "end": "2026-11-21T23:28:08.430Z",
+        "seconds": 0.7,
+        "command": "npx biome check packages/router/scripts packages/router/test",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              16,
+              16
+            ],
+            "tickets": [
+              "F16"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:28:08.631Z",
+        "end": "2026-11-21T23:28:09.561Z",
+        "seconds": 0.9,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              16,
+              16
+            ],
+            "tickets": [
+              "F16"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:28:09.840Z",
+        "end": "2026-11-21T23:28:10.981Z",
+        "seconds": 1.1,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              16,
+              16
+            ],
+            "tickets": [
+              "F16"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:29:31.912Z",
+        "end": "2026-11-21T23:29:50.601Z",
+        "seconds": 18.7,
+        "command": "npx vitest run --project router packages/router/test/check-recordings.test.ts packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 3,
+            "positions": [
+              23,
+              25
+            ],
+            "tickets": [
+              "F23",
+              "F24",
+              "F25"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:30:16.121Z",
+        "end": "2026-11-21T23:30:18.244Z",
+        "seconds": 2.1,
+        "command": "npx biome check --write packages/router/scripts packages/router/test/check-recordings.test.ts packages/router/test/report.test.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              27,
+              27
+            ],
+            "tickets": [
+              "F27"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:30:19.097Z",
+        "end": "2026-11-21T23:30:20.678Z",
+        "seconds": 1.6,
+        "command": "npx biome check packages/router/scripts packages/router/test",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              27,
+              27
+            ],
+            "tickets": [
+              "F27"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:30:21.035Z",
+        "end": "2026-11-21T23:30:24.290Z",
+        "seconds": 3.3,
+        "command": "npx tsc -p packages/router",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              27,
+              27
+            ],
+            "tickets": [
+              "F27"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:30:24.542Z",
+        "end": "2026-11-21T23:30:26.054Z",
+        "seconds": 1.5,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              27,
+              27
+            ],
+            "tickets": [
+              "F27"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:30:26.358Z",
+        "end": "2026-11-21T23:30:46.206Z",
+        "seconds": 19.8,
+        "command": "npx vitest run --project router packages/router/test/check-recordings.test.ts packages/router/test/report.test.ts packages/router/test/smoke-replay.test.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 3,
+            "positions": [
+              27,
+              29
+            ],
+            "tickets": [
+              "F27",
+              "F28",
+              "F29"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:31:21.908Z",
+        "end": "2026-11-21T23:33:46.962Z",
+        "seconds": 145.1,
+        "command": "node packages/router/scripts/check-recordings.ts --recordings .recordings --partial",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 18,
+            "positions": [
+              33,
+              50
+            ],
+            "tickets": [
+              "F03",
+              "F04",
+              "F05",
+              "F06",
+              "F07",
+              "F08",
+              "F09",
+              "F10",
+              "F11",
+              "F12",
+              "F13",
+              "F14",
+              "F15",
+              "F16",
+              "F17",
+              "F18",
+              "F19",
+              "F20"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:32:16.976Z",
+        "end": "2026-11-21T23:32:18.337Z",
+        "seconds": 1.4,
+        "command": "npx biome check --write packages/router/scripts/replay.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              39,
+              39
+            ],
+            "tickets": [
+              "F09"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:34:05.168Z",
+        "end": "2026-11-21T23:34:24.114Z",
+        "seconds": 18.9,
+        "command": "npx vitest run --project router packages/router/test/check-recordings.test.ts packages/router/test/report.test.ts packages/router/test/smoke-replay.test.ts",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 4,
+            "positions": [
+              52,
+              55
+            ],
+            "tickets": [
+              "F22",
+              "F23",
+              "F24",
+              "F25"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:34:24.249Z",
+        "end": "2026-11-21T23:34:25.319Z",
+        "seconds": 1.1,
+        "command": "npx tsc -p .",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              55,
+              55
+            ],
+            "tickets": [
+              "F25"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:34:25.530Z",
+        "end": "2026-11-21T23:34:26.165Z",
+        "seconds": 0.6,
+        "command": "npx biome check packages/router/scripts packages/router/test",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 1,
+            "positions": [
+              55,
+              55
+            ],
+            "tickets": [
+              "F25"
+            ]
+          }
+        ]
+      },
+      {
+        "start": "2026-11-21T23:34:40.757Z",
+        "end": "2026-11-21T23:35:41.222Z",
+        "seconds": 60.5,
+        "command": "npm run verify",
+        "recorded": [
+          {
+            "run": "frozen",
+            "calls": 4,
+            "positions": [
+              57,
+              60
+            ],
+            "tickets": [
+              "F27",
+              "F28",
+              "F29",
+              "F30"
+            ]
+          },
+          {
+            "run": "zeroshot",
+            "calls": 4,
+            "positions": [
+              1,
+              4
+            ],
+            "tickets": [
+              "R001",
+              "R002",
+              "R003",
+              "R004"
+            ]
+          }
+        ]
+      }
+    ],
+    "flaggedTickets": {
+      "stream": {
+        "calls": 13,
+        "positions": [
+          199,
+          289
+        ],
+        "tickets": [
+          "R199",
+          "R233",
+          "R236",
+          "R238",
+          "R239",
+          "R240",
+          "R251",
+          "R252",
+          "R253",
+          "R262",
+          "R285",
+          "R286",
+          "R289"
+        ]
+      },
+      "cloud": {
+        "calls": 51,
+        "positions": [
+          140,
+          325
+        ],
+        "tickets": [
+          "R140",
+          "R141",
+          "R142",
+          "R144",
+          "R145",
+          "R146",
+          "R147",
+          "R148",
+          "R168",
+          "R169",
+          "R170",
+          "R171",
+          "R172",
+          "R229",
+          "R233",
+          "R234",
+          "R235",
+          "R236",
+          "R250",
+          "R252",
+          "R253",
+          "R254",
+          "R285",
+          "R286",
+          "R287",
+          "R288",
+          "R289",
+          "R290",
+          "R291",
+          "R292",
+          "R293",
+          "R294",
+          "R295",
+          "R296",
+          "F02",
+          "F03",
+          "F04",
+          "F05",
+          "F13",
+          "F14",
+          "F15",
+          "F16",
+          "F17",
+          "F18",
+          "F19",
+          "F20",
+          "F21",
+          "F22",
+          "F23",
+          "F24",
+          "F25"
+        ]
+      },
+      "frozen": {
+        "calls": 38,
+        "positions": [
+          2,
+          60
+        ],
+        "tickets": [
+          "F02",
+          "F03",
+          "F04",
+          "F14",
+          "F15",
+          "F16",
+          "F23",
+          "F24",
+          "F25",
+          "F27",
+          "F28",
+          "F29",
+          "F05",
+          "F06",
+          "F07",
+          "F08",
+          "F09",
+          "F10",
+          "F11",
+          "F12",
+          "F13",
+          "F17",
+          "F18",
+          "F19",
+          "F20",
+          "F22",
+          "F30"
+        ]
+      },
+      "zeroshot": {
+        "calls": 4,
+        "positions": [
+          1,
+          4
+        ],
+        "tickets": [
+          "R001",
+          "R002",
+          "R003",
+          "R004"
+        ]
+      }
+    }
+  }
+}
