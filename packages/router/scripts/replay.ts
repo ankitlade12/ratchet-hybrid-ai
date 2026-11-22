@@ -47,7 +47,14 @@ import {
   ticketText,
 } from '../src/index.ts';
 import { createLabRun, type LabRun } from '../src/lab/lab-root.ts';
-import { answeredLocally, buildReport, formatRate, type Report } from './report.ts';
+import {
+  answeredLocally,
+  buildReport,
+  formatRate,
+  goldAccuracy,
+  type PassReport,
+  type Report,
+} from './report.ts';
 import { lineChart } from './svg.ts';
 
 export const SELF_TEST_FIXTURE = new URL(
@@ -652,6 +659,8 @@ export function planPair(
 export type Miss = { tier: Tier; key: string; ticketId: string };
 export type PairResult = {
   events: TicketEvent[];
+  // The same events, one list per pass of the plan.
+  passEvents: TicketEvent[][];
   misses: Miss[];
   // The first index where a home pair's device keys differ from its file, or null when they agree.
   keyOrder: { checked: false } | { checked: true; differsAt: number | null; keys: number };
@@ -699,12 +708,13 @@ export async function replayPair(plan: PairPlan): Promise<PairResult> {
       },
     }),
   });
-  const events: TicketEvent[] = [];
+  const passEvents: TicketEvent[][] = [];
   for (const pass of plan.passes)
-    events.push(...(await lab.run(pass.tickets, { fixedBank: pass.fixedBank })));
+    passEvents.push(await lab.run(pass.tickets, { fixedBank: pass.fixedBank }));
   const distinct = [...new Set(requested)];
   return {
-    events,
+    events: passEvents.flat(),
+    passEvents,
     misses,
     keyOrder:
       plan.home === null
@@ -727,25 +737,47 @@ export function cueFiredIn(passes: readonly ReplayPass[]): Set<string> {
 }
 
 export function reportFor(plan: PairPlan, result: PairResult): Report {
-  return buildReport(
-    result.events,
-    {
-      policy: plan.policy,
-      run: plan.run,
-      chrome: plan.stamps?.chrome ?? 'unreported',
-      nano: plan.stamps?.nano ?? 'unreported',
-      lockHash: plan.stamps?.lockHash ?? null,
-      datasetHash: plan.stamps?.datasetHash ?? null,
-      seed: plan.progress.seed,
-      shuffleSeed: plan.run === 'shuffled' ? plan.progress.shuffleSeed : null,
-      passes: plan.passes.map((pass) => ({
-        run: pass.run,
-        tickets: pass.tickets.length,
-        fixedBank: pass.fixedBank,
-      })),
-    },
-    cueFiredIn(plan.passes),
+  const meta = {
+    policy: plan.policy,
+    run: plan.run,
+    chrome: plan.stamps?.chrome ?? 'unreported',
+    nano: plan.stamps?.nano ?? 'unreported',
+    lockHash: plan.stamps?.lockHash ?? null,
+    datasetHash: plan.stamps?.datasetHash ?? null,
+    seed: plan.progress.seed,
+    shuffleSeed: plan.run === 'shuffled' ? plan.progress.shuffleSeed : null,
+    passes: plan.passes.map((pass) => ({
+      run: pass.run,
+      tickets: pass.tickets.length,
+      fixedBank: pass.fixedBank,
+    })),
+  };
+  const cueFired = cueFiredIn(plan.passes);
+  const evaluated = plan.passes.at(-1);
+  if (evaluated?.fixedBank !== true) return buildReport(result.events, meta, cueFired);
+  // A fixed-bank pass (frozen) learns nothing and finalizes nothing, so a report over both passes
+  // gave the stream phase's agreement as its own (WR-09). The headline is the evaluated pass
+  // alone, with its accuracy against gold, and the stream phase that built the bank is its own
+  // block.
+  const own = result.passEvents.at(-1) ?? [];
+  const { meta: _meta, ...phase } = buildReport(
+    result.passEvents.slice(0, -1).flat(),
+    meta,
+    cueFired,
   );
+  return {
+    ...buildReport(own, meta, cueFired),
+    accuracy: goldAccuracy(
+      own,
+      new Map(evaluated.tickets.map((ticket) => [ticket.id, ticket.gold])),
+    ),
+    streamPhase: { run: plan.passes[0]?.run ?? 'none', ...phase },
+  };
+}
+
+// A frozen report's error.bug count covers its stream phase too, which its headline does not.
+function bugsOf(report: Report): number {
+  return report.bugs + (report.streamPhase?.bugs ?? 0);
 }
 
 // The learning curve (D-45): rolling-50 local share, and triage agreement with its Wilson band.
@@ -759,6 +791,11 @@ export function chartFor(report: Report): string {
     subtitle: [
       'Each point covers the last 50 tickets (fewer before ticket 50). Shaded: 95% Wilson interval.',
       `${meta.chrome}, Nano ${meta.nano}, seed ${meta.seed}.`,
+      ...(report.accuracy === undefined
+        ? []
+        : [
+            `Fixed-bank pass: no trust outcomes; frozen-set accuracy against gold, triage ${formatRate(report.accuracy.triage.agree, report.accuracy.triage.n)}, urgency ${formatRate(report.accuracy.urgency.agree, report.accuracy.urgency.n)}.`,
+          ]),
     ],
     xLabel: 'ticket, in replay order',
     yLabel: 'share',
@@ -792,19 +829,11 @@ function milliseconds(value: number | null): string {
   return value === null ? 'none' : `${Math.round(value).toLocaleString('en-US')} ms`;
 }
 
-// The header and one line per measure, every share with its n and interval (the honesty rules).
-export function summaryLines(plan: PairPlan, result: PairResult, report: Report): string[] {
-  const { meta } = report;
-  const device = plan.recordSet.device.length === 0 ? 'none' : plan.recordSet.device.join(' + ');
+// One line per measure of a pass, every share with its n and interval (the honesty rules).
+function measureLines(report: PassReport): string[] {
   const local = report.series.filter(answeredLocally).length;
   const { groups, shadow, cue, latency } = report;
-  const passes = meta.passes
-    .map((pass) => `${pass.run} ${pass.tickets}${pass.fixedBank ? ' on a fixed bank' : ''}`)
-    .join(', then ');
-  const lines = [
-    `replay: ${meta.policy} x ${meta.run}, recorded outputs (not live): device run ${device}, ` +
-      `cloud run ${plan.recordSet.cloud ?? 'none'}, ${meta.chrome}, Nano ${meta.nano}, seed ${meta.seed}`,
-    `tickets: ${report.series.length} (${passes})`,
+  return [
     `local share: ${formatRate(local, report.series.length)}`,
     `triage agreement: ${formatRate(groups.triage.agree, groups.triage.n)}`,
     `urgency agreement: ${formatRate(groups.urgency.agree, groups.urgency.n)}`,
@@ -825,6 +854,35 @@ export function summaryLines(plan: PairPlan, result: PairResult, report: Report)
     `latency: local n ${latency.local.n}, p50 ${milliseconds(latency.local.p50)}, p90 ${milliseconds(latency.local.p90)}; ` +
       `cloud n ${latency.cloud.n}, p50 ${milliseconds(latency.cloud.p50)}, p90 ${milliseconds(latency.cloud.p90)}`,
   ];
+}
+
+// The header, then the headline pass's measures; a frozen report adds its accuracy against gold
+// and its stream phase's measures.
+export function summaryLines(plan: PairPlan, result: PairResult, report: Report): string[] {
+  const { meta, accuracy, streamPhase } = report;
+  const device = plan.recordSet.device.length === 0 ? 'none' : plan.recordSet.device.join(' + ');
+  const passes = meta.passes
+    .map((pass) => `${pass.run} ${pass.tickets}${pass.fixedBank ? ' on a fixed bank' : ''}`)
+    .join(', then ');
+  const tickets = meta.passes.reduce((sum, pass) => sum + pass.tickets, 0);
+  const lines = [
+    `replay: ${meta.policy} x ${meta.run}, recorded outputs (not live): device run ${device}, ` +
+      `cloud run ${plan.recordSet.cloud ?? 'none'}, ${meta.chrome}, Nano ${meta.nano}, seed ${meta.seed}`,
+    `tickets: ${tickets} (${passes})`,
+    ...(accuracy === undefined
+      ? []
+      : [
+          `frozen-set accuracy: triage ${formatRate(accuracy.triage.agree, accuracy.triage.n)}; ` +
+            `urgency ${formatRate(accuracy.urgency.agree, accuracy.urgency.n)}; shown answers against gold`,
+        ]),
+    ...measureLines(report),
+    ...(streamPhase === undefined
+      ? []
+      : [
+          `stream phase: ${streamPhase.run}, ${streamPhase.series.length} tickets`,
+          ...measureLines(streamPhase).map((line) => `stream phase: ${line}`),
+        ]),
+  ];
   const order = result.keyOrder;
   lines.push(
     !order.checked
@@ -833,7 +891,7 @@ export function summaryLines(plan: PairPlan, result: PairResult, report: Report)
         ? `device key order: matches the ${meta.run} records (${order.keys} keys${plan.home?.whole ? '' : ', as a prefix'})`
         : `device key order: differs from the ${meta.run} records at index ${order.differsAt}`,
   );
-  lines.push(`misses: ${result.misses.length}; error.bug: ${report.bugs}`);
+  lines.push(`misses: ${result.misses.length}; error.bug: ${bugsOf(report)}`);
   for (const miss of result.misses.slice(0, 20))
     lines.push(`miss: ${miss.tier} ${miss.key} (ticket ${miss.ticketId})`);
   if (result.misses.length > 20) lines.push(`miss: ${result.misses.length - 20} more`);
@@ -851,7 +909,8 @@ export function driftOf(result: PairResult, report: Report, run: string): string
     if (misses.length > 3) named.push(`${misses.length - 3} more`);
     drift.push(`${misses.length} miss${misses.length === 1 ? '' : 'es'} (${named.join('; ')})`);
   }
-  if (report.bugs > 0) drift.push(`${report.bugs} error.bug`);
+  const bugs = bugsOf(report);
+  if (bugs > 0) drift.push(`${bugs} error.bug`);
   if (result.keyOrder.checked && result.keyOrder.differsAt !== null)
     drift.push(
       `device key order differs from the ${run} records at index ${result.keyOrder.differsAt}`,

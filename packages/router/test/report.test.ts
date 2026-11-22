@@ -10,6 +10,7 @@ import { main, recordSetFor } from '../scripts/replay.ts';
 import {
   buildReport,
   formatRate,
+  goldAccuracy,
   LAB_CONVENTION,
   type Report,
   type ReportInputMeta,
@@ -153,6 +154,63 @@ describe('formatRate', () => {
     expect(text).toContain('8/10');
     expect(text).toContain('80.0%');
     expect(text).toContain('95% CI 49.0% to 94.3%');
+  });
+});
+
+describe('goldAccuracy', () => {
+  it('scores what each ticket finally showed against gold with the agreement rules, counting a ticket with no answer', () => {
+    const gold = (urgency: Urgency): TriageAnswer => ({ ...LABEL, urgency });
+    const report = goldAccuracy(
+      events([
+        // Shown as gold.
+        ['A', [received(), answer('in_cloud', 'cloud', true)]],
+        // Another category; the urgency still matches.
+        [
+          'B',
+          [
+            received(),
+            {
+              type: 'answer',
+              source: 'on_device',
+              verified: true,
+              route: 'local',
+              answer: { ...LABEL, category: 'refund_request' },
+              urgencyState: 'as_answered',
+            },
+          ],
+        ],
+        // Shown low, then a cue check raises it to the gold high.
+        [
+          'C',
+          [
+            received(),
+            answer('on_device', 'local', true, { state: 'high_check_pending' }),
+            { type: 'check.done', kind: 'cue', result: 'changed', answer: null, urgency: 'high' },
+          ],
+        ],
+        // No answer at all.
+        ['D', [received(), answer('none', 'deferred', false)]],
+        // One level above gold still agrees (TRUST-01); a later answer replaces an earlier one.
+        [
+          'E',
+          [
+            received(),
+            answer('none', 'cloud', false),
+            answer('in_cloud', 'cloud', true, { urgency: 'medium' }),
+          ],
+        ],
+      ]),
+      new Map([
+        ['A', gold('low')],
+        ['B', gold('low')],
+        ['C', gold('high')],
+        ['D', gold('low')],
+        ['E', gold('low')],
+      ]),
+    );
+    expect(report.triage).toEqual({ agree: 3, n: 5, rate: 0.6, ci: wilson(3, 5) });
+    expect(report.urgency).toEqual({ agree: 4, n: 5, rate: 0.8, ci: wilson(4, 5) });
+    expect(report.basis).toMatch(/against gold/);
   });
 });
 
@@ -709,11 +767,38 @@ describe('replay CLI', () => {
         { run: phase, tickets: RIG_STREAM.length, fixedBank: false },
         { run: 'frozen', tickets: RIG_FROZEN.length, fixedBank: true },
       ]);
-      expect(json.series.map((point) => point.ticketId)).toEqual([...RIG_STREAM, ...RIG_FROZEN]);
-      // A fixed bank finalizes nothing, so no trust outcome joins during the frozen pass.
-      const frozenN = json.series.slice(RIG_STREAM.length).map((point) => point.triageN);
-      expect(new Set(frozenN).size).toBe(1);
+      // The headline is the evaluated pass alone, and the stream phase is its own block (WR-09).
+      expect(json.series.map((point) => point.ticketId)).toEqual(RIG_FROZEN);
+      expect(json.streamPhase?.run).toBe(phase);
+      expect(json.streamPhase?.series.map((point) => point.ticketId)).toEqual(RIG_STREAM);
+      // A fixed bank finalizes nothing, so the frozen pass has no trust outcome; its agreement is
+      // every frozen ticket's shown answer against gold.
+      expect(json.groups.triage.n).toBe(0);
+      expect(json.groups.urgency.n).toBe(0);
+      expect(json.accuracy?.triage.n).toBe(RIG_FROZEN.length);
+      expect(json.accuracy?.urgency.n).toBe(RIG_FROZEN.length);
+      expect(result.out.some((line) => line.startsWith('frozen-set accuracy: '))).toBe(true);
+      expect(result.out.some((line) => line.startsWith('stream phase: '))).toBe(true);
+      const svg = readFileSync(join(out, `${policy}-frozen.svg`), 'utf8');
+      expect(svg).not.toContain('NaN');
+      expect(svg).toContain('frozen-set accuracy');
     }
+  }, 30_000);
+
+  it("fails a frozen replay on an error.bug in its stream phase, which the frozen headline doesn't cover", async () => {
+    const dir = copy();
+    const path = join(dir, 'stream', 'records.jsonl');
+    const [first, ...rest] = lines(path);
+    const record = JSON.parse(first ?? '{}') as Record<string, unknown>;
+    record.error = {
+      tier: 'device',
+      name: 'NotSupportedError',
+      message: 'not a supported json schema',
+    };
+    writeFileSync(path, `${[JSON.stringify(record), ...rest].join('\n')}\n`);
+    const result = await replay(pair('ratchet', 'frozen', dir, scratch('out')));
+    expect(result.code).toBe(1);
+    expect(result.all).toContain('1 error.bug');
   }, 30_000);
 
   it("names the first index where a home pair's device key order differs from its file", async () => {

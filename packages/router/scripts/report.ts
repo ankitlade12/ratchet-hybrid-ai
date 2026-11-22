@@ -17,8 +17,11 @@ import {
   type Route,
   type Source,
   type TicketEvent,
+  type TriageAnswer,
+  triageAgrees,
   type Urgency,
   type UrgencyState,
+  urgencyAgrees,
 } from '../src/index.ts';
 
 // The rolling window, in tickets, of the series' local share and triage agreement.
@@ -83,8 +86,9 @@ export type Demotion = {
   recoveredAt: number | null;
 };
 
-export type Report = {
-  meta: ReportMeta;
+// One pass's measures. A report is its headline pass with the run's meta; a fixed-bank pass's
+// report adds its accuracy against gold and the stream phase that built its bank (WR-09).
+export type PassReport = {
   series: SeriesPoint[];
   groups: Record<TrustGroup, Proportion>;
   shadow: {
@@ -107,6 +111,13 @@ export type Report = {
   misses: number;
   bugs: number;
 };
+
+export type GoldAccuracy = { basis: string; triage: Proportion; urgency: Proportion };
+
+export type Report = { meta: ReportMeta } & PassReport & {
+    accuracy?: GoldAccuracy;
+    streamPhase?: { run: string } & PassReport;
+  };
 
 // The 95% Wilson score interval (research code example, standard formula). Its bounds are exactly
 // 0 at k = 0 and exactly 1 at k = n, so rounding never moves them.
@@ -307,6 +318,34 @@ function latency(tickets: readonly TicketFacts[], route: Route): Latency {
     .flatMap((ticket) => (ticket.latency?.route === route ? [ticket.latency.ms] : []))
     .sort((a, b) => a - b);
   return { n: sorted.length, p50: quantile(sorted, 0.5), p90: quantile(sorted, 0.9) };
+}
+
+export const GOLD_ACCURACY_BASIS =
+  "Each ticket's last shown answer, scored against gold by the agreement rules (TRUST-01): the " +
+  'triage by category and fields, the urgency as displayed, a cue check included. Every ticket of ' +
+  'the fixed-bank pass counts, and one shown no answer disagrees. That pass finalizes nothing, so ' +
+  'it has no trust outcomes.';
+
+// Frozen-set accuracy (WR-09): the agreement of a pass that learns nothing, from the same events
+// and the tickets' gold labels.
+export function goldAccuracy(
+  events: readonly TicketEvent[],
+  gold: ReadonlyMap<string, TriageAnswer>,
+): GoldAccuracy {
+  let triage = 0;
+  let urgency = 0;
+  for (const [ticketId, label] of gold) {
+    const own = events.filter((event) => event.ticketId === ticketId);
+    const shown = own.filter((event): event is Of<'answer'> => event.type === 'answer').at(-1);
+    const displayed = decidedOn(own).urgency;
+    if (shown?.answer != null && triageAgrees(shown.answer, label)) triage += 1;
+    if (displayed !== null && urgencyAgrees(displayed, label.urgency)) urgency += 1;
+  }
+  return {
+    basis: GOLD_ACCURACY_BASIS,
+    triage: proportion(triage, gold.size),
+    urgency: proportion(urgency, gold.size),
+  };
 }
 
 export function buildReport(
