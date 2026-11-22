@@ -375,6 +375,8 @@ function planDeviceCalls(run: ConcurrentRun): Planned[] {
   const config = POLICIES[run.policy].config;
   const samples = config.route !== 'cloud-only' && config.answerer === 'model';
   const fitted = config.route !== 'prefer-device';
+  // The SDK baseline has no watchdog, so its slow calls run to the end and leave no zombie (T-02-36).
+  const watched = config.route !== 'prefer-device';
   const planned: Planned[] = run.tickets.map(() => ({
     calls: 0,
     zombie: false,
@@ -399,7 +401,8 @@ function planDeviceCalls(run: ConcurrentRun): Planned[] {
     }
     const start = Math.max(ticket.at, free);
     free = start + ticket.device.latency;
-    const window = ticket.device.latency >= WATCHDOG ? { from: start + WATCHDOG, to: free } : null;
+    const window =
+      watched && ticket.device.latency >= WATCHDOG ? { from: start + WATCHDOG, to: free } : null;
     if (window !== null) windows.push(window);
     planned[index] = { calls: 1, zombie: false, released: false, start, window };
   }
@@ -494,16 +497,18 @@ const routerSeen = {
   queued: 0,
   abandoned: 0,
   abandonedAtTie: 0,
+  unwatchedSlow: 0,
   arrivalOnOpening: 0,
   arrivalOnClosing: 0,
 };
 
 test.prop([concurrentRunArb], { seed: 4242, numRuns: 150 })(
-  'each triage makes one device call exactly when Nano is available, the prompt fits and the policy samples the device, on every route, never overlapping, with the watchdog at 20 s and the zombie hold',
+  'each triage makes one device call exactly when Nano is available, the prompt fits and the policy samples the device, on every route, never overlapping, with the watchdog at 20 s (none for the SDK baseline) and the zombie hold',
   async (run) => {
     const config = POLICIES[run.policy].config;
     const gated = config.route === 'device-first' && config.answerer === 'model';
     const samples = config.route !== 'cloud-only' && config.answerer === 'model';
+    const watched = config.route !== 'prefer-device';
     const planned = planDeviceCalls(run);
     const { r, deviceCalls } = await runConcurrent(run);
     const windows = planned.flatMap((p) => (p.window === null ? [] : [p.window]));
@@ -553,7 +558,7 @@ test.prop([concurrentRunArb], { seed: 4242, numRuns: 150 })(
       if (call !== undefined) {
         const watchdog = unavailable.filter((e) => e.detail === 'watchdog');
         const done = events.filter((e) => e.type === 'device.done');
-        if (ticket.device.latency >= WATCHDOG) {
+        if (watched && ticket.device.latency >= WATCHDOG) {
           // Abandoned at exactly 20,000 ms after acquisition, a tie included; nothing after.
           expect(watchdog.map((e) => [e.at, e.reason])).toEqual([
             [call.start + WATCHDOG, 'nano_unavailable'],
@@ -566,7 +571,9 @@ test.prop([concurrentRunArb], { seed: 4242, numRuns: 150 })(
           routerSeen.abandoned += 1;
           if (ticket.device.latency === WATCHDOG) routerSeen.abandonedAtTie += 1;
         } else {
+          // Settled before the watchdog, or on the SDK baseline, which waits however long it takes.
           expect(watchdog).toEqual([]);
+          if (ticket.device.latency >= WATCHDOG) routerSeen.unwatchedSlow += 1;
           const end = call.start + ticket.device.latency;
           if (ticket.device.kind === 'error') {
             expect(done).toEqual([]);
@@ -608,7 +615,7 @@ test.prop([concurrentRunArb], { seed: 4242, numRuns: 150 })(
   60000,
 );
 
-test('the concurrent schedules covered every route, queued calls, watchdog ties, both zombie-window edges and refusals in the queue', () => {
+test('the concurrent schedules covered every route, queued calls, watchdog ties, both zombie-window edges, refusals in the queue and slow calls on the SDK baseline', () => {
   expect(routerSeen.routes.local).toBeGreaterThan(0);
   expect(routerSeen.routes.cloud).toBeGreaterThan(0);
   expect(routerSeen.routes.deferred).toBeGreaterThan(0);
@@ -617,6 +624,7 @@ test('the concurrent schedules covered every route, queued calls, watchdog ties,
   expect(routerSeen.queued).toBeGreaterThan(0);
   expect(routerSeen.abandoned).toBeGreaterThan(0);
   expect(routerSeen.abandonedAtTie).toBeGreaterThan(0);
+  expect(routerSeen.unwatchedSlow).toBeGreaterThan(0);
   expect(routerSeen.arrivalOnOpening).toBeGreaterThan(0);
   expect(routerSeen.arrivalOnClosing).toBeGreaterThan(0);
 });

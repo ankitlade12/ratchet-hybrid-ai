@@ -322,13 +322,19 @@ export function createRouter(deps: RouterDeps): Router {
       if (release === null) return zombieHolds();
       let abandoned = false;
       const timer = new AbortController();
-      const timeout = deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(
-        () => {
-          abandoned = true;
-          return null;
-        },
-        () => null,
-      );
+      // The watchdog runs from lane acquisition (D-41). The firebase-default baseline has none: the
+      // SDK's PREFER_ON_DEVICE sets no on-device timeout, so it waits for its call however long
+      // the call takes, and never leaves a zombie (T-02-36).
+      const timeout =
+        deps.config.route === 'prefer-device'
+          ? null
+          : deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(
+              () => {
+                abandoned = true;
+                return null;
+              },
+              () => null,
+            );
       let categoryMs: number | null = null;
       const stream = fieldStream('device', emit, (category, atMs) => {
         categoryMs = atMs;
@@ -350,7 +356,7 @@ export function createRouter(deps: RouterDeps): Router {
           });
         release();
       });
-      const outcome = await Promise.race([timeout, call]);
+      const outcome = await (timeout === null ? call : Promise.race([timeout, call]));
       timer.abort();
       if (outcome === null) {
         state.sampleStatus = 'abandoned';

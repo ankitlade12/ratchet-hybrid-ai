@@ -10,20 +10,22 @@ import { main, recordSetFor } from '../scripts/replay.ts';
 import {
   buildReport,
   formatRate,
+  LAB_CONVENTION,
   type Report,
   type ReportInputMeta,
   wilson,
 } from '../scripts/report.ts';
 import { lineChart } from '../scripts/svg.ts';
-import type {
-  Category,
-  PolicyName,
-  Route,
-  TicketEvent,
-  TicketEventBody,
-  TriageAnswer,
-  Urgency,
-  UrgencyState,
+import {
+  type Category,
+  POLICY_NAMES,
+  type PolicyName,
+  type Route,
+  type TicketEvent,
+  type TicketEventBody,
+  type TriageAnswer,
+  type Urgency,
+  type UrgencyState,
 } from '../src/index.ts';
 import {
   RIG_CHROME,
@@ -160,6 +162,21 @@ describe('buildReport', () => {
     expect(report.meta).toMatchObject({ ...META, adapter: 'recorded' });
     expect(report.meta.labConvention).toMatch(/device lane is idle/);
     expect(report.meta.labConvention).toMatch(/arrival to its first shown answer/);
+  });
+
+  it("adds the SDK baseline's missing watchdog to the firebase-default convention, and to no other", () => {
+    const sdk = buildReport(
+      [],
+      { ...META, policy: 'firebase-default', run: 'zeroshot' },
+      new Set(),
+    );
+    expect(sdk.meta.labConvention.startsWith(LAB_CONVENTION)).toBe(true);
+    expect(sdk.meta.labConvention).toMatch(/no 20 s triage watchdog/);
+    expect(sdk.meta.labConvention).toMatch(/PREFER_ON_DEVICE/);
+    for (const policy of POLICY_NAMES.filter((name) => name !== 'firebase-default'))
+      expect(buildReport([], { ...META, policy }, new Set()).meta.labConvention).toBe(
+        LAB_CONVENTION,
+      );
   });
 
   it('rolls the local share over the last 50 tickets, counting verified local answers only', () => {

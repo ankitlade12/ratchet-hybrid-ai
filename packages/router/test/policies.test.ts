@@ -39,6 +39,42 @@ test('prefer-device errors show no answer and never fall back to cloud', async (
   expect((await r.triage()).source).toBe('none');
   expect(r.requests.map((x) => x.tier)).toEqual(['device']);
 });
+test('prefer-device waits for its device call however long it takes, as the SDK has no on-device timeout', async () => {
+  // Nano answered R104, R222, R287 and R291 of the zeroshot night in 28 to 33 s (T-02-36).
+  const r = policyRig(POLICIES['firebase-default'].config, {
+    async generate(request) {
+      await r.clock.sleep(30000);
+      return {
+        text: JSON.stringify(label),
+        source: request.tier === 'device' ? 'on_device' : 'in_cloud',
+        latencyMs: 30000,
+        firstTextMs: 30000,
+        finishReason: 'STOP',
+        usage: null,
+      };
+    },
+  });
+  expect(await r.triage()).toMatchObject({
+    route: 'local',
+    source: 'on_device',
+    answer: label,
+    answerAt: 30000,
+  });
+  expect(r.events.some((e) => e.type === 'device.unavailable')).toBe(false);
+  expect(r.requests.map((x) => x.tier)).toEqual(['device']);
+  // The completed sample counts like any other when the agent decides.
+  await r.clock.runUntil(
+    r.router.finalize(
+      'T',
+      { label, reason: 'confirmed', at: r.clock.now(), urgencyChanged: false },
+      r.sink,
+    ),
+  );
+  expect(r.events.filter((e) => e.type === 'trust.updated').map((e) => e.group)).toEqual([
+    'triage',
+    'urgency',
+  ]);
+});
 test('prefer-device calls cloud only when Nano is unavailable', async () => {
   const r = policyRig({ ...ungated, route: 'prefer-device' }, { availability: 'unavailable' });
   expect((await r.triage()).source).toBe('in_cloud');

@@ -12,6 +12,8 @@ import {
   type Category,
   type FieldGroup,
   isUncheckedDowngrade,
+  POLICIES,
+  type PolicyName,
   type Route,
   type Source,
   type TicketEvent,
@@ -27,6 +29,19 @@ export const LAB_CONVENTION =
   'once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and ' +
   `the simulated agent decides ${AGENT_THINK_MS / 1000} s after each ticket's triage settles. ` +
   "Latency runs from a ticket's arrival to its first shown answer, under that answer's route.";
+
+// The SDK baseline's one timing difference (T-02-36): every other route abandons a device call at
+// the router's 20 s triage watchdog.
+const SDK_BASELINE_CONVENTION =
+  " This baseline's device calls run with no 20 s triage watchdog, as the SDK's PREFER_ON_DEVICE " +
+  'sets no on-device timeout, so a slow Nano answer is waited for and counted at its latency.';
+
+function labConventionFor(policy: string): string {
+  const preset = Object.hasOwn(POLICIES, policy) ? POLICIES[policy as PolicyName] : null;
+  return preset?.config.route === 'prefer-device'
+    ? `${LAB_CONVENTION}${SDK_BASELINE_CONVENTION}`
+    : LAB_CONVENTION;
+}
 
 export type Interval = [number, number];
 export type Proportion = { agree: number; n: number; rate: number | null; ci: Interval };
@@ -306,7 +321,7 @@ export function buildReport(
   const errors = events.filter((event): event is Of<'error.bug'> => event.type === 'error.bug');
   const misses = errors.filter((event) => event.error.name === 'RecordingMiss').length;
   return {
-    meta: { ...meta, adapter: 'recorded', labConvention: LAB_CONVENTION },
+    meta: { ...meta, adapter: 'recorded', labConvention: labConventionFor(meta.policy) },
     series: series(tickets),
     groups: { triage: agreement(tickets, 'triage'), urgency: agreement(tickets, 'urgency') },
     shadow: {
