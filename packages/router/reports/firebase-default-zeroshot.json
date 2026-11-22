@@ -16,7 +16,7 @@
       }
     ],
     "adapter": "recorded",
-    "labConvention": "Recorded outputs replayed in virtual time, not live calls. The replay feeds the next ticket once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and the simulated agent decides 6 s after each ticket's triage settles. Latency runs from a ticket's arrival to its first shown answer, under that answer's route."
+    "labConvention": "Recorded outputs replayed in virtual time, not live calls. The replay feeds the next ticket once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and the simulated agent decides 6 s after each ticket's triage settles. Latency runs from a ticket's arrival to its first shown answer, under that answer's route. This baseline's device calls run with no 20 s triage watchdog, as the SDK's PREFER_ON_DEVICE sets no on-device timeout, so a slow Nano answer is waited for and counted at its latency."
   },
   "series": [
     {
@@ -1980,18 +1980,18 @@
       "index": 103,
       "ticketId": "R104",
       "route": "local",
-      "source": "none",
-      "verified": false,
-      "localShare50": 0.98,
-      "triageBound": 0.889412765320494,
-      "triageN": 103,
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8904415083030228,
+      "triageN": 104,
       "triageAgree50": {
-        "agree": 46,
-        "n": 49,
-        "rate": 0.9387755102040817,
+        "agree": 47,
+        "n": 50,
+        "rate": 0.94,
         "ci": [
-          0.8347925657791228,
-          0.9789602350444708
+          0.8378265662912299,
+          0.9793854036353695
         ]
       }
     },
@@ -2001,9 +2001,522 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8914512983629777,
+      "triageN": 105,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 50,
+        "rate": 0.94,
+        "ci": [
+          0.8378265662912299,
+          0.9793854036353695
+        ]
+      }
+    },
+    {
+      "index": 105,
+      "ticketId": "R106",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8924426541847543,
+      "triageN": 106,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 106,
+      "ticketId": "R107",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.893416075708714,
+      "triageN": 107,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 107,
+      "ticketId": "R108",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8943720449697843,
+      "triageN": 108,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 108,
+      "ticketId": "R109",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8953110268914639,
+      "triageN": 109,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 109,
+      "ticketId": "R110",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8962334700379715,
+      "triageN": 110,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 110,
+      "ticketId": "R111",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8971398073270846,
+      "triageN": 111,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 111,
+      "ticketId": "R112",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8980304567060728,
+      "triageN": 112,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 112,
+      "ticketId": "R113",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8989058217928871,
+      "triageN": 113,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 113,
+      "ticketId": "R114",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8997662924847023,
+      "triageN": 114,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 114,
+      "ticketId": "R115",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9006122455357375,
+      "triageN": 115,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 115,
+      "ticketId": "R116",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9014440451061085,
+      "triageN": 116,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 116,
+      "ticketId": "R117",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.902262043283454,
+      "triageN": 117,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 117,
+      "ticketId": "R118",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9030665805788343,
+      "triageN": 118,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 118,
+      "ticketId": "R119",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9038579863984124,
+      "triageN": 119,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 119,
+      "ticketId": "R120",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9046365794922719,
+      "triageN": 120,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 120,
+      "ticketId": "R121",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9054026683816403,
+      "triageN": 121,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 121,
+      "ticketId": "R122",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9061565517657548,
+      "triageN": 122,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 122,
+      "ticketId": "R123",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9068985189094407,
+      "triageN": 123,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 123,
+      "ticketId": "R124",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9076288500125242,
+      "triageN": 124,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 124,
+      "ticketId": "R125",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.908347816561994,
+      "triageN": 125,
+      "triageAgree50": {
+        "agree": 48,
+        "n": 50,
+        "rate": 0.96,
+        "ci": [
+          0.8653966212204532,
+          0.9889613473391734
+        ]
+      }
+    },
+    {
+      "index": 125,
+      "ticketId": "R126",
+      "route": "local",
+      "source": "none",
+      "verified": false,
       "localShare50": 0.98,
-      "triageBound": 0.8904415083030228,
-      "triageN": 104,
+      "triageBound": 0.908347816561994,
+      "triageN": 125,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
+        "ci": [
+          0.8628671652316888,
+          0.9887346030720716
+        ]
+      }
+    },
+    {
+      "index": 126,
+      "ticketId": "R127",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9090556816679167,
+      "triageN": 126,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
+        "ci": [
+          0.8628671652316888,
+          0.9887346030720716
+        ]
+      }
+    },
+    {
+      "index": 127,
+      "ticketId": "R128",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9097527003839074,
+      "triageN": 127,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
+        "ci": [
+          0.8628671652316888,
+          0.9887346030720716
+        ]
+      }
+    },
+    {
+      "index": 128,
+      "ticketId": "R129",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9104391200130157,
+      "triageN": 128,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
+        "ci": [
+          0.8628671652316888,
+          0.9887346030720716
+        ]
+      }
+    },
+    {
+      "index": 129,
+      "ticketId": "R130",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9111151803998017,
+      "triageN": 129,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
+        "ci": [
+          0.8628671652316888,
+          0.9887346030720716
+        ]
+      }
+    },
+    {
+      "index": 130,
+      "ticketId": "R131",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9117811142092809,
+      "triageN": 130,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
+        "ci": [
+          0.8628671652316888,
+          0.9887346030720716
+        ]
+      }
+    },
+    {
+      "index": 131,
+      "ticketId": "R132",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9034190982090733,
+      "triageN": 131,
       "triageAgree50": {
         "agree": 46,
         "n": 49,
@@ -2015,534 +2528,21 @@
       }
     },
     {
-      "index": 105,
-      "ticketId": "R106",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8914512983629777,
-      "triageN": 105,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 106,
-      "ticketId": "R107",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8924426541847543,
-      "triageN": 106,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 107,
-      "ticketId": "R108",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.893416075708714,
-      "triageN": 107,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 108,
-      "ticketId": "R109",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8943720449697843,
-      "triageN": 108,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 109,
-      "ticketId": "R110",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8953110268914639,
-      "triageN": 109,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 110,
-      "ticketId": "R111",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8962334700379715,
-      "triageN": 110,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 111,
-      "ticketId": "R112",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8971398073270846,
-      "triageN": 111,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 112,
-      "ticketId": "R113",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8980304567060728,
-      "triageN": 112,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 113,
-      "ticketId": "R114",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8989058217928871,
-      "triageN": 113,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 114,
-      "ticketId": "R115",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8997662924847023,
-      "triageN": 114,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 115,
-      "ticketId": "R116",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9006122455357375,
-      "triageN": 115,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 116,
-      "ticketId": "R117",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9014440451061085,
-      "triageN": 116,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 117,
-      "ticketId": "R118",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.902262043283454,
-      "triageN": 117,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 118,
-      "ticketId": "R119",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9030665805788343,
-      "triageN": 118,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 119,
-      "ticketId": "R120",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9038579863984124,
-      "triageN": 119,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 120,
-      "ticketId": "R121",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9046365794922719,
-      "triageN": 120,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 121,
-      "ticketId": "R122",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9054026683816403,
-      "triageN": 121,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 122,
-      "ticketId": "R123",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9061565517657548,
-      "triageN": 122,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 123,
-      "ticketId": "R124",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9068985189094407,
-      "triageN": 123,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 124,
-      "ticketId": "R125",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9076288500125242,
-      "triageN": 124,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 49,
-        "rate": 0.9591836734693877,
-        "ci": [
-          0.8628671652316888,
-          0.9887346030720716
-        ]
-      }
-    },
-    {
-      "index": 125,
-      "ticketId": "R126",
-      "route": "local",
-      "source": "none",
-      "verified": false,
-      "localShare50": 0.96,
-      "triageBound": 0.9076288500125242,
-      "triageN": 124,
-      "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
-        "ci": [
-          0.8602408885222853,
-          0.9884983479210343
-        ]
-      }
-    },
-    {
-      "index": 126,
-      "ticketId": "R127",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.908347816561994,
-      "triageN": 125,
-      "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
-        "ci": [
-          0.8602408885222853,
-          0.9884983479210343
-        ]
-      }
-    },
-    {
-      "index": 127,
-      "ticketId": "R128",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9090556816679167,
-      "triageN": 126,
-      "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
-        "ci": [
-          0.8602408885222853,
-          0.9884983479210343
-        ]
-      }
-    },
-    {
-      "index": 128,
-      "ticketId": "R129",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9097527003839074,
-      "triageN": 127,
-      "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
-        "ci": [
-          0.8602408885222853,
-          0.9884983479210343
-        ]
-      }
-    },
-    {
-      "index": 129,
-      "ticketId": "R130",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9104391200130157,
-      "triageN": 128,
-      "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
-        "ci": [
-          0.8602408885222853,
-          0.9884983479210343
-        ]
-      }
-    },
-    {
-      "index": 130,
-      "ticketId": "R131",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9111151803998017,
-      "triageN": 129,
-      "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
-        "ci": [
-          0.8602408885222853,
-          0.9884983479210343
-        ]
-      }
-    },
-    {
-      "index": 131,
-      "ticketId": "R132",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9026961900706847,
-      "triageN": 130,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 48,
-        "rate": 0.9375,
-        "ci": [
-          0.8316430233725778,
-          0.9785171568687728
-        ]
-      }
-    },
-    {
       "index": 132,
       "ticketId": "R133",
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9034190982090733,
-      "triageN": 131,
+      "localShare50": 0.98,
+      "triageBound": 0.9041313483552078,
+      "triageN": 132,
       "triageAgree50": {
-        "agree": 45,
-        "n": 48,
-        "rate": 0.9375,
+        "agree": 46,
+        "n": 49,
+        "rate": 0.9387755102040817,
         "ci": [
-          0.8316430233725778,
-          0.9785171568687728
+          0.8347925657791228,
+          0.9789602350444708
         ]
       }
     },
@@ -2552,16 +2552,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9041313483552078,
-      "triageN": 132,
+      "localShare50": 0.98,
+      "triageBound": 0.9048331743853777,
+      "triageN": 133,
       "triageAgree50": {
-        "agree": 45,
-        "n": 48,
-        "rate": 0.9375,
+        "agree": 46,
+        "n": 49,
+        "rate": 0.9387755102040817,
         "ci": [
-          0.8316430233725778,
-          0.9785171568687728
+          0.8347925657791228,
+          0.9789602350444708
         ]
       }
     },
@@ -2571,16 +2571,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9048331743853777,
-      "triageN": 133,
+      "localShare50": 0.98,
+      "triageBound": 0.9055248033857208,
+      "triageN": 134,
       "triageAgree50": {
-        "agree": 45,
-        "n": 48,
-        "rate": 0.9375,
+        "agree": 46,
+        "n": 49,
+        "rate": 0.9387755102040817,
         "ci": [
-          0.8316430233725778,
-          0.9785171568687728
+          0.8347925657791228,
+          0.9789602350444708
         ]
       }
     },
@@ -2590,16 +2590,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9055248033857208,
-      "triageN": 134,
+      "localShare50": 0.98,
+      "triageBound": 0.9062064558967293,
+      "triageN": 135,
       "triageAgree50": {
-        "agree": 45,
-        "n": 48,
-        "rate": 0.9375,
+        "agree": 46,
+        "n": 49,
+        "rate": 0.9387755102040817,
         "ci": [
-          0.8316430233725778,
-          0.9785171568687728
+          0.8347925657791228,
+          0.9789602350444708
         ]
       }
     },
@@ -2609,16 +2609,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9062064558967293,
-      "triageN": 135,
+      "localShare50": 0.98,
+      "triageBound": 0.9068783461473242,
+      "triageN": 136,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2628,16 +2628,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9068783461473242,
-      "triageN": 136,
+      "localShare50": 0.98,
+      "triageBound": 0.9075406822789296,
+      "triageN": 137,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2647,16 +2647,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9075406822789296,
-      "triageN": 137,
+      "localShare50": 0.98,
+      "triageBound": 0.9081936665600823,
+      "triageN": 138,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2666,16 +2666,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9081936665600823,
-      "triageN": 138,
+      "localShare50": 0.98,
+      "triageBound": 0.9088374955920278,
+      "triageN": 139,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2685,16 +2685,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9088374955920278,
-      "triageN": 139,
+      "localShare50": 0.98,
+      "triageBound": 0.9094723605057453,
+      "triageN": 140,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2704,16 +2704,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9094723605057453,
-      "triageN": 140,
+      "localShare50": 0.98,
+      "triageBound": 0.9100984471508147,
+      "triageN": 141,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2723,16 +2723,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9100984471508147,
-      "triageN": 141,
+      "localShare50": 0.98,
+      "triageBound": 0.910715936276518,
+      "triageN": 142,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2742,16 +2742,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.910715936276518,
-      "triageN": 142,
+      "localShare50": 0.98,
+      "triageBound": 0.911325003705513,
+      "triageN": 143,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2761,16 +2761,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.911325003705513,
-      "triageN": 143,
+      "localShare50": 0.98,
+      "triageBound": 0.9119258205005234,
+      "triageN": 144,
       "triageAgree50": {
-        "agree": 46,
-        "n": 48,
-        "rate": 0.9583333333333334,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8602408885222853,
-          0.9884983479210343
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
@@ -2780,16 +2780,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9119258205005234,
-      "triageN": 144,
+      "localShare50": 0.98,
+      "triageBound": 0.9125185531242477,
+      "triageN": 145,
       "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
+        "agree": 48,
+        "n": 49,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8910053086246883,
-          0.9963129840206003
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
@@ -2799,16 +2799,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9125185531242477,
-      "triageN": 145,
+      "localShare50": 0.98,
+      "triageBound": 0.9131033635928913,
+      "triageN": 146,
       "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
+        "agree": 48,
+        "n": 49,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8910053086246883,
-          0.9963129840206003
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
@@ -2818,16 +2818,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9131033635928913,
-      "triageN": 146,
+      "localShare50": 0.98,
+      "triageBound": 0.9136804096236115,
+      "triageN": 147,
       "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
+        "agree": 48,
+        "n": 49,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8910053086246883,
-          0.9963129840206003
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
@@ -2837,16 +2837,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9136804096236115,
-      "triageN": 147,
+      "localShare50": 0.98,
+      "triageBound": 0.9142498447760907,
+      "triageN": 148,
       "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
+        "agree": 48,
+        "n": 49,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8910053086246883,
-          0.9963129840206003
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
@@ -2856,16 +2856,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9142498447760907,
-      "triageN": 148,
+      "localShare50": 0.98,
+      "triageBound": 0.9148118185886072,
+      "triageN": 149,
       "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
+        "agree": 48,
+        "n": 49,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8910053086246883,
-          0.9963129840206003
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
@@ -2875,16 +2875,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9148118185886072,
-      "triageN": 149,
+      "localShare50": 0.98,
+      "triageBound": 0.915366476708751,
+      "triageN": 150,
       "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
+        "agree": 48,
+        "n": 49,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8910053086246883,
-          0.9963129840206003
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
@@ -2894,41 +2894,22 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.915366476708751,
-      "triageN": 150,
+      "localShare50": 0.98,
+      "triageBound": 0.9159139610191094,
+      "triageN": 151,
       "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
+        "agree": 48,
+        "n": 49,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8910053086246883,
-          0.9963129840206003
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
     {
       "index": 152,
       "ticketId": "R153",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9159139610191094,
-      "triageN": 151,
-      "triageAgree50": {
-        "agree": 47,
-        "n": 48,
-        "rate": 0.9791666666666666,
-        "ci": [
-          0.8910053086246883,
-          0.9963129840206003
-        ]
-      }
-    },
-    {
-      "index": 153,
-      "ticketId": "R154",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -2946,8 +2927,8 @@
       }
     },
     {
-      "index": 154,
-      "ticketId": "R155",
+      "index": 153,
+      "ticketId": "R154",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -2965,8 +2946,8 @@
       }
     },
     {
-      "index": 155,
-      "ticketId": "R156",
+      "index": 154,
+      "ticketId": "R155",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -2984,8 +2965,8 @@
       }
     },
     {
-      "index": 156,
-      "ticketId": "R157",
+      "index": 155,
+      "ticketId": "R156",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3003,8 +2984,8 @@
       }
     },
     {
-      "index": 157,
-      "ticketId": "R158",
+      "index": 156,
+      "ticketId": "R157",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3022,8 +3003,8 @@
       }
     },
     {
-      "index": 158,
-      "ticketId": "R159",
+      "index": 157,
+      "ticketId": "R158",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3041,8 +3022,8 @@
       }
     },
     {
-      "index": 159,
-      "ticketId": "R160",
+      "index": 158,
+      "ticketId": "R159",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3060,8 +3041,8 @@
       }
     },
     {
-      "index": 160,
-      "ticketId": "R161",
+      "index": 159,
+      "ticketId": "R160",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3079,8 +3060,8 @@
       }
     },
     {
-      "index": 161,
-      "ticketId": "R162",
+      "index": 160,
+      "ticketId": "R161",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3098,8 +3079,8 @@
       }
     },
     {
-      "index": 162,
-      "ticketId": "R163",
+      "index": 161,
+      "ticketId": "R162",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3117,8 +3098,8 @@
       }
     },
     {
-      "index": 163,
-      "ticketId": "R164",
+      "index": 162,
+      "ticketId": "R163",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3136,8 +3117,8 @@
       }
     },
     {
-      "index": 164,
-      "ticketId": "R165",
+      "index": 163,
+      "ticketId": "R164",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3155,8 +3136,8 @@
       }
     },
     {
-      "index": 165,
-      "ticketId": "R166",
+      "index": 164,
+      "ticketId": "R165",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3174,8 +3155,8 @@
       }
     },
     {
-      "index": 166,
-      "ticketId": "R167",
+      "index": 165,
+      "ticketId": "R166",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3193,8 +3174,8 @@
       }
     },
     {
-      "index": 167,
-      "ticketId": "R168",
+      "index": 166,
+      "ticketId": "R167",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3212,8 +3193,8 @@
       }
     },
     {
-      "index": 168,
-      "ticketId": "R169",
+      "index": 167,
+      "ticketId": "R168",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3231,8 +3212,8 @@
       }
     },
     {
-      "index": 169,
-      "ticketId": "R170",
+      "index": 168,
+      "ticketId": "R169",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3250,8 +3231,8 @@
       }
     },
     {
-      "index": 170,
-      "ticketId": "R171",
+      "index": 169,
+      "ticketId": "R170",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3269,27 +3250,27 @@
       }
     },
     {
-      "index": 171,
-      "ticketId": "R172",
+      "index": 170,
+      "ticketId": "R171",
       "route": "local",
       "source": "on_device",
       "verified": true,
       "localShare50": 0.98,
-      "triageBound": 0.9181905206491723,
+      "triageBound": 0.9251179468260333,
       "triageN": 170,
       "triageAgree50": {
-        "agree": 47,
+        "agree": 48,
         "n": 49,
-        "rate": 0.9591836734693877,
+        "rate": 0.9795918367346939,
         "ci": [
-          0.8628671652316888,
-          0.9887346030720716
+          0.8930623153224583,
+          0.9963884204614691
         ]
       }
     },
     {
-      "index": 172,
-      "ticketId": "R173",
+      "index": 171,
+      "ticketId": "R172",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3307,8 +3288,8 @@
       }
     },
     {
-      "index": 173,
-      "ticketId": "R174",
+      "index": 172,
+      "ticketId": "R173",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3326,8 +3307,8 @@
       }
     },
     {
-      "index": 174,
-      "ticketId": "R175",
+      "index": 173,
+      "ticketId": "R174",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3345,27 +3326,27 @@
       }
     },
     {
-      "index": 175,
-      "ticketId": "R176",
+      "index": 174,
+      "ticketId": "R175",
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 1,
+      "localShare50": 0.98,
       "triageBound": 0.9200321190784639,
       "triageN": 174,
       "triageAgree50": {
-        "agree": 48,
-        "n": 50,
-        "rate": 0.96,
+        "agree": 47,
+        "n": 49,
+        "rate": 0.9591836734693877,
         "ci": [
-          0.8653966212204532,
-          0.9889613473391734
+          0.8628671652316888,
+          0.9887346030720716
         ]
       }
     },
     {
-      "index": 176,
-      "ticketId": "R177",
+      "index": 175,
+      "ticketId": "R176",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3383,8 +3364,8 @@
       }
     },
     {
-      "index": 177,
-      "ticketId": "R178",
+      "index": 176,
+      "ticketId": "R177",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3402,27 +3383,27 @@
       }
     },
     {
-      "index": 178,
-      "ticketId": "R179",
+      "index": 177,
+      "ticketId": "R178",
       "route": "local",
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9147634876727542,
+      "triageBound": 0.9213598241043572,
       "triageN": 177,
       "triageAgree50": {
-        "agree": 47,
+        "agree": 48,
         "n": 50,
-        "rate": 0.94,
+        "rate": 0.96,
         "ci": [
-          0.8378265662912299,
-          0.9793854036353695
+          0.8653966212204532,
+          0.9889613473391734
         ]
       }
     },
     {
-      "index": 179,
-      "ticketId": "R180",
+      "index": 178,
+      "ticketId": "R179",
       "route": "local",
       "source": "on_device",
       "verified": true,
@@ -3440,14 +3421,33 @@
       }
     },
     {
+      "index": 179,
+      "ticketId": "R180",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9156960451560796,
+      "triageN": 179,
+      "triageAgree50": {
+        "agree": 47,
+        "n": 50,
+        "rate": 0.94,
+        "ci": [
+          0.8378265662912299,
+          0.9793854036353695
+        ]
+      }
+    },
+    {
       "index": 180,
       "ticketId": "R181",
       "route": "local",
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9092269132808981,
-      "triageN": 179,
+      "triageBound": 0.9097204892668269,
+      "triageN": 180,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3465,8 +3465,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9097204892668269,
-      "triageN": 180,
+      "triageBound": 0.9102087283621736,
+      "triageN": 181,
       "triageAgree50": {
         "agree": 47,
         "n": 50,
@@ -3484,8 +3484,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.903857456829507,
-      "triageN": 181,
+      "triageBound": 0.9043743177649526,
+      "triageN": 182,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3503,8 +3503,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9043743177649526,
-      "triageN": 182,
+      "triageBound": 0.9048856530651632,
+      "triageN": 183,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3522,8 +3522,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9048856530651632,
-      "triageN": 183,
+      "triageBound": 0.9053915508369241,
+      "triageN": 184,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3541,8 +3541,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9053915508369241,
-      "triageN": 184,
+      "triageBound": 0.9058920973244597,
+      "triageN": 185,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3560,8 +3560,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9058920973244597,
-      "triageN": 185,
+      "triageBound": 0.9063873769583732,
+      "triageN": 186,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3579,8 +3579,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9063873769583732,
-      "triageN": 186,
+      "triageBound": 0.9068774724030666,
+      "triageN": 187,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3598,8 +3598,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9068774724030666,
-      "triageN": 187,
+      "triageBound": 0.9073624646026552,
+      "triageN": 188,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3617,8 +3617,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9073624646026552,
-      "triageN": 188,
+      "triageBound": 0.9078424328254664,
+      "triageN": 189,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3636,8 +3636,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9078424328254664,
-      "triageN": 189,
+      "triageBound": 0.9083174547071828,
+      "triageN": 190,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3655,8 +3655,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9083174547071828,
-      "triageN": 190,
+      "triageBound": 0.9087876062926321,
+      "triageN": 191,
       "triageAgree50": {
         "agree": 46,
         "n": 50,
@@ -3674,8 +3674,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9028002723400128,
-      "triageN": 191,
+      "triageBound": 0.9032959199009445,
+      "triageN": 192,
       "triageAgree50": {
         "agree": 45,
         "n": 50,
@@ -3693,8 +3693,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9032959199009445,
-      "triageN": 192,
+      "triageBound": 0.9037865399700635,
+      "triageN": 193,
       "triageAgree50": {
         "agree": 45,
         "n": 50,
@@ -3712,8 +3712,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9037865399700635,
-      "triageN": 193,
+      "triageBound": 0.9042722086267563,
+      "triageN": 194,
       "triageAgree50": {
         "agree": 45,
         "n": 50,
@@ -3731,8 +3731,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9042722086267563,
-      "triageN": 194,
+      "triageBound": 0.9047530004236455,
+      "triageN": 195,
       "triageAgree50": {
         "agree": 45,
         "n": 50,
@@ -3750,8 +3750,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 1,
-      "triageBound": 0.9047530004236455,
-      "triageN": 195,
+      "triageBound": 0.9052289884246723,
+      "triageN": 196,
       "triageAgree50": {
         "agree": 45,
         "n": 50,
@@ -3769,8 +3769,8 @@
       "source": "none",
       "verified": false,
       "localShare50": 0.98,
-      "triageBound": 0.9047530004236455,
-      "triageN": 195,
+      "triageBound": 0.9052289884246723,
+      "triageN": 196,
       "triageAgree50": {
         "agree": 44,
         "n": 49,
@@ -3788,8 +3788,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 0.98,
-      "triageBound": 0.9052289884246723,
-      "triageN": 196,
+      "triageBound": 0.9057002442420823,
+      "triageN": 197,
       "triageAgree50": {
         "agree": 44,
         "n": 49,
@@ -3807,8 +3807,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 0.98,
-      "triageBound": 0.9057002442420823,
-      "triageN": 197,
+      "triageBound": 0.9061668380722465,
+      "triageN": 198,
       "triageAgree50": {
         "agree": 44,
         "n": 49,
@@ -3826,8 +3826,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 0.98,
-      "triageBound": 0.9061668380722465,
-      "triageN": 198,
+      "triageBound": 0.906628838730509,
+      "triageN": 199,
       "triageAgree50": {
         "agree": 44,
         "n": 49,
@@ -3845,8 +3845,8 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 0.98,
-      "triageBound": 0.906628838730509,
-      "triageN": 199,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
       "triageAgree50": {
         "agree": 44,
         "n": 49,
@@ -3959,7 +3959,7 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
+      "triageBound": 0.9128116172689467,
       "triageN": 200,
       "triageAgree50": {
         "agree": 44,
@@ -3997,7 +3997,7 @@
       "source": "on_device",
       "verified": true,
       "localShare50": 0.98,
-      "triageBound": 0.9128116172689467,
+      "triageBound": 0.9185756334195001,
       "triageN": 200,
       "triageAgree50": {
         "agree": 44,
@@ -4222,18 +4222,18 @@
       "index": 221,
       "ticketId": "R222",
       "route": "local",
-      "source": "none",
-      "verified": false,
-      "localShare50": 0.96,
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
       "triageBound": 0.9128116172689467,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
         "ci": [
-          0.7783231187385907,
-          0.9546789490988217
+          0.782433758350299,
+          0.95562110751296
         ]
       }
     },
@@ -4243,16 +4243,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
+      "localShare50": 0.98,
       "triageBound": 0.9070863136849492,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 42,
-        "n": 48,
-        "rate": 0.875,
+        "agree": 43,
+        "n": 49,
+        "rate": 0.8775510204081632,
         "ci": [
-          0.7529927291394518,
-          0.9414302824959915
+          0.7575533759811903,
+          0.9426525224019017
         ]
       }
     },
@@ -4262,16 +4262,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
+      "localShare50": 0.98,
+      "triageBound": 0.9128116172689467,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 42,
-        "n": 48,
-        "rate": 0.875,
+        "agree": 43,
+        "n": 49,
+        "rate": 0.8775510204081632,
         "ci": [
-          0.7529927291394518,
-          0.9414302824959915
+          0.7575533759811903,
+          0.9426525224019017
         ]
       }
     },
@@ -4281,16 +4281,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
+      "localShare50": 0.98,
+      "triageBound": 0.9128116172689467,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 42,
-        "n": 48,
-        "rate": 0.875,
+        "agree": 43,
+        "n": 49,
+        "rate": 0.8775510204081632,
         "ci": [
-          0.7529927291394518,
-          0.9414302824959915
+          0.7575533759811903,
+          0.9426525224019017
         ]
       }
     },
@@ -4300,16 +4300,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
+      "localShare50": 0.98,
       "triageBound": 0.9128116172689467,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 42,
-        "n": 48,
-        "rate": 0.875,
+        "agree": 43,
+        "n": 49,
+        "rate": 0.8775510204081632,
         "ci": [
-          0.7529927291394518,
-          0.9414302824959915
+          0.7575533759811903,
+          0.9426525224019017
         ]
       }
     },
@@ -4319,787 +4319,8 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 41,
-        "n": 48,
-        "rate": 0.8541666666666666,
-        "ci": [
-          0.7283255295714138,
-          0.9275184258620602
-        ]
-      }
-    },
-    {
-      "index": 227,
-      "ticketId": "R228",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 41,
-        "n": 48,
-        "rate": 0.8541666666666666,
-        "ci": [
-          0.7283255295714138,
-          0.9275184258620602
-        ]
-      }
-    },
-    {
-      "index": 228,
-      "ticketId": "R229",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 42,
-        "n": 48,
-        "rate": 0.875,
-        "ci": [
-          0.7529927291394518,
-          0.9414302824959915
-        ]
-      }
-    },
-    {
-      "index": 229,
-      "ticketId": "R230",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 42,
-        "n": 48,
-        "rate": 0.875,
-        "ci": [
-          0.7529927291394518,
-          0.9414302824959915
-        ]
-      }
-    },
-    {
-      "index": 230,
-      "ticketId": "R231",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9128116172689467,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 231,
-      "ticketId": "R232",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9128116172689467,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 232,
-      "ticketId": "R233",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 233,
-      "ticketId": "R234",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 234,
-      "ticketId": "R235",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 235,
-      "ticketId": "R236",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 236,
-      "ticketId": "R237",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 237,
-      "ticketId": "R238",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 238,
-      "ticketId": "R239",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 239,
-      "ticketId": "R240",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 240,
-      "ticketId": "R241",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 241,
-      "ticketId": "R242",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 48,
-        "rate": 0.8958333333333334,
-        "ci": [
-          0.7783231187385907,
-          0.9546789490988217
-        ]
-      }
-    },
-    {
-      "index": 242,
-      "ticketId": "R243",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 48,
-        "rate": 0.9166666666666666,
-        "ci": [
-          0.804464348389337,
-          0.9671167756500445
-        ]
-      }
-    },
-    {
-      "index": 243,
-      "ticketId": "R244",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 48,
-        "rate": 0.9166666666666666,
-        "ci": [
-          0.804464348389337,
-          0.9671167756500445
-        ]
-      }
-    },
-    {
-      "index": 244,
-      "ticketId": "R245",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 48,
-        "rate": 0.9166666666666666,
-        "ci": [
-          0.804464348389337,
-          0.9671167756500445
-        ]
-      }
-    },
-    {
-      "index": 245,
-      "ticketId": "R246",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 48,
-        "rate": 0.9166666666666666,
-        "ci": [
-          0.804464348389337,
-          0.9671167756500445
-        ]
-      }
-    },
-    {
-      "index": 246,
-      "ticketId": "R247",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 48,
-        "rate": 0.9166666666666666,
-        "ci": [
-          0.804464348389337,
-          0.9671167756500445
-        ]
-      }
-    },
-    {
-      "index": 247,
-      "ticketId": "R248",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
       "localShare50": 0.98,
       "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 248,
-      "ticketId": "R249",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 249,
-      "ticketId": "R250",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 250,
-      "ticketId": "R251",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 251,
-      "ticketId": "R252",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 252,
-      "ticketId": "R253",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 253,
-      "ticketId": "R254",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 254,
-      "ticketId": "R255",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 255,
-      "ticketId": "R256",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 256,
-      "ticketId": "R257",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 257,
-      "ticketId": "R258",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 258,
-      "ticketId": "R259",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 259,
-      "ticketId": "R260",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9128116172689467,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 260,
-      "ticketId": "R261",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9128116172689467,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 45,
-        "n": 49,
-        "rate": 0.9183673469387755,
-        "ci": [
-          0.8081061295851386,
-          0.9677977037582878
-        ]
-      }
-    },
-    {
-      "index": 261,
-      "ticketId": "R262",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9070863136849492,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 49,
-        "rate": 0.8979591836734694,
-        "ci": [
-          0.782433758350299,
-          0.95562110751296
-        ]
-      }
-    },
-    {
-      "index": 262,
-      "ticketId": "R263",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9013958329064207,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 49,
-        "rate": 0.8979591836734694,
-        "ci": [
-          0.782433758350299,
-          0.95562110751296
-        ]
-      }
-    },
-    {
-      "index": 263,
-      "ticketId": "R264",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.9013958329064207,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 44,
-        "n": 49,
-        "rate": 0.8979591836734694,
-        "ci": [
-          0.782433758350299,
-          0.95562110751296
-        ]
-      }
-    },
-    {
-      "index": 264,
-      "ticketId": "R265",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8957369304258489,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 49,
-        "rate": 0.8775510204081632,
-        "ci": [
-          0.7575533759811903,
-          0.9426525224019017
-        ]
-      }
-    },
-    {
-      "index": 265,
-      "ticketId": "R266",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8957369304258489,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 49,
-        "rate": 0.8775510204081632,
-        "ci": [
-          0.7575533759811903,
-          0.9426525224019017
-        ]
-      }
-    },
-    {
-      "index": 266,
-      "ticketId": "R267",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8957369304258489,
-      "triageN": 200,
-      "triageAgree50": {
-        "agree": 43,
-        "n": 49,
-        "rate": 0.8775510204081632,
-        "ci": [
-          0.7575533759811903,
-          0.9426525224019017
-        ]
-      }
-    },
-    {
-      "index": 267,
-      "ticketId": "R268",
-      "route": "local",
-      "source": "on_device",
-      "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8901068659394029,
       "triageN": 200,
       "triageAgree50": {
         "agree": 42,
@@ -5112,21 +4333,800 @@
       }
     },
     {
+      "index": 227,
+      "ticketId": "R228",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 42,
+        "n": 49,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.7333202681083708,
+          0.9290366627945542
+        ]
+      }
+    },
+    {
+      "index": 228,
+      "ticketId": "R229",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 43,
+        "n": 49,
+        "rate": 0.8775510204081632,
+        "ci": [
+          0.7575533759811903,
+          0.9426525224019017
+        ]
+      }
+    },
+    {
+      "index": 229,
+      "ticketId": "R230",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 43,
+        "n": 49,
+        "rate": 0.8775510204081632,
+        "ci": [
+          0.7575533759811903,
+          0.9426525224019017
+        ]
+      }
+    },
+    {
+      "index": 230,
+      "ticketId": "R231",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 231,
+      "ticketId": "R232",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 232,
+      "ticketId": "R233",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 233,
+      "ticketId": "R234",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 234,
+      "ticketId": "R235",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 235,
+      "ticketId": "R236",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 236,
+      "ticketId": "R237",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 237,
+      "ticketId": "R238",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 238,
+      "ticketId": "R239",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 239,
+      "ticketId": "R240",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 240,
+      "ticketId": "R241",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 241,
+      "ticketId": "R242",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 49,
+        "rate": 0.8979591836734694,
+        "ci": [
+          0.782433758350299,
+          0.95562110751296
+        ]
+      }
+    },
+    {
+      "index": 242,
+      "ticketId": "R243",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 49,
+        "rate": 0.9183673469387755,
+        "ci": [
+          0.8081061295851386,
+          0.9677977037582878
+        ]
+      }
+    },
+    {
+      "index": 243,
+      "ticketId": "R244",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 49,
+        "rate": 0.9183673469387755,
+        "ci": [
+          0.8081061295851386,
+          0.9677977037582878
+        ]
+      }
+    },
+    {
+      "index": 244,
+      "ticketId": "R245",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 49,
+        "rate": 0.9183673469387755,
+        "ci": [
+          0.8081061295851386,
+          0.9677977037582878
+        ]
+      }
+    },
+    {
+      "index": 245,
+      "ticketId": "R246",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 49,
+        "rate": 0.9183673469387755,
+        "ci": [
+          0.8081061295851386,
+          0.9677977037582878
+        ]
+      }
+    },
+    {
+      "index": 246,
+      "ticketId": "R247",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.98,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 49,
+        "rate": 0.9183673469387755,
+        "ci": [
+          0.8081061295851386,
+          0.9677977037582878
+        ]
+      }
+    },
+    {
+      "index": 247,
+      "ticketId": "R248",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 248,
+      "ticketId": "R249",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 249,
+      "ticketId": "R250",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 250,
+      "ticketId": "R251",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 251,
+      "ticketId": "R252",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 252,
+      "ticketId": "R253",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 253,
+      "ticketId": "R254",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 254,
+      "ticketId": "R255",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 255,
+      "ticketId": "R256",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 256,
+      "ticketId": "R257",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 257,
+      "ticketId": "R258",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 258,
+      "ticketId": "R259",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 259,
+      "ticketId": "R260",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 260,
+      "ticketId": "R261",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9128116172689467,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 46,
+        "n": 50,
+        "rate": 0.92,
+        "ci": [
+          0.811614974549363,
+          0.9684509967442093
+        ]
+      }
+    },
+    {
+      "index": 261,
+      "ticketId": "R262",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9070863136849492,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 50,
+        "rate": 0.9,
+        "ci": [
+          0.7863950966521162,
+          0.9565248760084288
+        ]
+      }
+    },
+    {
+      "index": 262,
+      "ticketId": "R263",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9013958329064207,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 50,
+        "rate": 0.9,
+        "ci": [
+          0.7863950966521162,
+          0.9565248760084288
+        ]
+      }
+    },
+    {
+      "index": 263,
+      "ticketId": "R264",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.9013958329064207,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 45,
+        "n": 50,
+        "rate": 0.9,
+        "ci": [
+          0.7863950966521162,
+          0.9565248760084288
+        ]
+      }
+    },
+    {
+      "index": 264,
+      "ticketId": "R265",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8957369304258489,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 50,
+        "rate": 0.88,
+        "ci": [
+          0.7619492111337642,
+          0.9438247628937535
+        ]
+      }
+    },
+    {
+      "index": 265,
+      "ticketId": "R266",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8957369304258489,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 50,
+        "rate": 0.88,
+        "ci": [
+          0.7619492111337642,
+          0.9438247628937535
+        ]
+      }
+    },
+    {
+      "index": 266,
+      "ticketId": "R267",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8957369304258489,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 44,
+        "n": 50,
+        "rate": 0.88,
+        "ci": [
+          0.7619492111337642,
+          0.9438247628937535
+        ]
+      }
+    },
+    {
+      "index": 267,
+      "ticketId": "R268",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8901068659394029,
+      "triageN": 200,
+      "triageAgree50": {
+        "agree": 43,
+        "n": 50,
+        "rate": 0.86,
+        "ci": [
+          0.7381354280147191,
+          0.9304925473797714
+        ]
+      }
+    },
+    {
       "index": 268,
       "ticketId": "R269",
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.98,
+      "localShare50": 1,
       "triageBound": 0.8845032996906768,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 41,
-        "n": 49,
-        "rate": 0.8367346938775511,
+        "agree": 42,
+        "n": 50,
+        "rate": 0.84,
         "ci": [
-          0.7096339333048476,
-          0.9148740301179102
+          0.7148551903823401,
+          0.9166267863791231
         ]
       }
     },
@@ -5136,16 +5136,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.98,
+      "localShare50": 1,
       "triageBound": 0.8845032996906768,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 41,
-        "n": 49,
-        "rate": 0.8367346938775511,
+        "agree": 42,
+        "n": 50,
+        "rate": 0.84,
         "ci": [
-          0.7096339333048476,
-          0.9148740301179102
+          0.7148551903823401,
+          0.9166267863791231
         ]
       }
     },
@@ -5155,16 +5155,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.98,
+      "localShare50": 1,
       "triageBound": 0.8845032996906768,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 41,
-        "n": 49,
-        "rate": 0.8367346938775511,
+        "agree": 42,
+        "n": 50,
+        "rate": 0.84,
         "ci": [
-          0.7096339333048476,
-          0.9148740301179102
+          0.7148551903823401,
+          0.9166267863791231
         ]
       }
     },
@@ -5457,18 +5457,18 @@
       "index": 286,
       "ticketId": "R287",
       "route": "local",
-      "source": "none",
-      "verified": false,
-      "localShare50": 0.98,
-      "triageBound": 0.8623173656274434,
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
+      "triageBound": 0.8568206745479952,
       "triageN": 200,
       "triageAgree50": {
         "agree": 40,
-        "n": 49,
-        "rate": 0.8163265306122449,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6864212843271743,
-          0.9002377116154164
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5478,16 +5478,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.98,
-      "triageBound": 0.8623173656274434,
+      "localShare50": 1,
+      "triageBound": 0.8568206745479952,
       "triageN": 200,
       "triageAgree50": {
         "agree": 40,
-        "n": 49,
-        "rate": 0.8163265306122449,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6864212843271743,
-          0.9002377116154164
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5497,16 +5497,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.98,
+      "localShare50": 1,
       "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
         "agree": 40,
-        "n": 49,
-        "rate": 0.8163265306122449,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6864212843271743,
-          0.9002377116154164
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5516,16 +5516,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.98,
+      "localShare50": 1,
       "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
         "agree": 40,
-        "n": 49,
-        "rate": 0.8163265306122449,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6864212843271743,
-          0.9002377116154164
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5533,18 +5533,18 @@
       "index": 290,
       "ticketId": "R291",
       "route": "local",
-      "source": "none",
-      "verified": false,
-      "localShare50": 0.96,
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 1,
       "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 39,
-        "n": 48,
-        "rate": 0.8125,
+        "agree": 40,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6805986065115378,
-          0.8980872365179983
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5554,16 +5554,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
+      "localShare50": 1,
       "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 39,
-        "n": 48,
-        "rate": 0.8125,
+        "agree": 40,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6805986065115378,
-          0.8980872365179983
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5573,16 +5573,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.8678326928132543,
+      "localShare50": 1,
+      "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 39,
-        "n": 48,
-        "rate": 0.8125,
+        "agree": 40,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6805986065115378,
-          0.8980872365179983
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5592,16 +5592,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.8678326928132543,
+      "localShare50": 1,
+      "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 39,
-        "n": 48,
-        "rate": 0.8125,
+        "agree": 40,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6805986065115378,
-          0.8980872365179983
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5611,16 +5611,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.8678326928132543,
+      "localShare50": 1,
+      "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 39,
-        "n": 48,
-        "rate": 0.8125,
+        "agree": 40,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6805986065115378,
-          0.8980872365179983
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5630,16 +5630,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.8678326928132543,
+      "localShare50": 1,
+      "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 39,
-        "n": 48,
-        "rate": 0.8125,
+        "agree": 40,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6805986065115378,
-          0.8980872365179983
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5649,16 +5649,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
-      "triageBound": 0.8678326928132543,
+      "localShare50": 1,
+      "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 39,
-        "n": 48,
-        "rate": 0.8125,
+        "agree": 40,
+        "n": 50,
+        "rate": 0.8,
         "ci": [
-          0.6805986065115378,
-          0.8980872365179983
+          0.6696262789551477,
+          0.8875637005402611
         ]
       }
     },
@@ -5668,16 +5668,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
+      "localShare50": 1,
       "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 38,
-        "n": 48,
-        "rate": 0.7916666666666666,
+        "agree": 39,
+        "n": 50,
+        "rate": 0.78,
         "ci": [
-          0.6574082647864652,
-          0.8826985220411018
+          0.6475818431054045,
+          0.8724621377569771
         ]
       }
     },
@@ -5687,16 +5687,16 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
+      "localShare50": 1,
       "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 38,
-        "n": 48,
-        "rate": 0.7916666666666666,
+        "agree": 39,
+        "n": 50,
+        "rate": 0.78,
         "ci": [
-          0.6574082647864652,
-          0.8826985220411018
+          0.6475818431054045,
+          0.8724621377569771
         ]
       }
     },
@@ -5706,47 +5706,47 @@
       "route": "local",
       "source": "on_device",
       "verified": true,
-      "localShare50": 0.96,
+      "localShare50": 1,
       "triageBound": 0.8623173656274434,
       "triageN": 200,
       "triageAgree50": {
-        "agree": 38,
-        "n": 48,
-        "rate": 0.7916666666666666,
+        "agree": 39,
+        "n": 50,
+        "rate": 0.78,
         "ci": [
-          0.6574082647864652,
-          0.8826985220411018
+          0.6475818431054045,
+          0.8724621377569771
         ]
       }
     }
   ],
   "groups": {
     "triage": {
-      "agree": 267,
-      "n": 294,
-      "rate": 0.9081632653061225,
+      "agree": 270,
+      "n": 298,
+      "rate": 0.9060402684563759,
       "ci": [
-        0.8696804287932186,
-        0.9361170152172891
+        0.8675530079854393,
+        0.9341920132442387
       ]
     },
     "urgency": {
-      "agree": 183,
-      "n": 211,
-      "rate": 0.8672985781990521,
+      "agree": 184,
+      "n": 212,
+      "rate": 0.8679245283018868,
       "ci": [
-        0.8148931298703167,
-        0.9065686354488764
+        0.8157348996806593,
+        0.9070173408512865
       ]
     }
   },
   "shadow": {
-    "eligible": 294,
+    "eligible": 298,
     "sampled": 0,
     "rate": 0,
     "ci": [
       0,
-      0.012898131087128192
+      0.012727205262627815
     ],
     "done": 0,
     "changed": 0
@@ -5822,9 +5822,9 @@
   ],
   "latency": {
     "local": {
-      "n": 294,
-      "p50": 5985.800000011921,
-      "p90": 7423.599999964237
+      "n": 298,
+      "p50": 5994.600000023842,
+      "p90": 7751.599999964237
     },
     "cloud": {
       "n": 0,
