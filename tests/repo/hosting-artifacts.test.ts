@@ -45,13 +45,14 @@ it('excludes datasets from the real Firebase upload list while retaining app fil
   expect(selected.sort()).toEqual(['assets/app.js', 'index.html']);
 });
 
-it('checks Node before building and runs both gates after the build', () => {
+it('checks Node before building and runs every gate after the build', () => {
   expect(config.hosting.predeploy[0]).toBe('node scripts/check-node.mjs');
   const build = config.hosting.predeploy.indexOf('npm run build -w apps/web');
   expect(build).toBeGreaterThan(0);
   for (const command of [
     'node scripts/gate-debug-token.ts apps/web/dist',
     'node scripts/gate-hosting-artifacts.ts',
+    'node scripts/check-build-graph.ts apps/web/dist',
   ]) {
     expect(config.hosting.predeploy.indexOf(command)).toBeGreaterThan(build);
   }

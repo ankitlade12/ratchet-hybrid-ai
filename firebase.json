@@ -13,7 +13,8 @@
       "node scripts/check-node.mjs",
       "npm run build -w apps/web",
       "node scripts/gate-debug-token.ts apps/web/dist",
-      "node scripts/gate-hosting-artifacts.ts"
+      "node scripts/gate-hosting-artifacts.ts",
+      "node scripts/check-build-graph.ts apps/web/dist"
     ],
     "rewrites": [{ "source": "**", "destination": "/index.html" }],
     "headers": [

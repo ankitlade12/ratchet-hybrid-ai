@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,6 +134,23 @@ describe('the entry graph', () => {
       failing('entry graph: index.html loads assets/preload-b2.js, which is missing'),
     );
   });
+
+  it('fails when a reached chunk imports a file that is missing', () => {
+    const entry = `import"./gone-k2.js";${BASE['assets/index-a1.js'] ?? ''}`;
+    expect(check(folder(build({ 'assets/index-a1.js': entry })))).toMatchObject(
+      failing('entry graph: assets/index-a1.js imports assets/gone-k2.js, which is missing'),
+    );
+  });
+
+  it.each(['https://cdn.example/firebase.js', 'firebase/app', '../../outside.js'])(
+    'fails when a reached chunk imports %s, from outside the folder',
+    (specifier) => {
+      const entry = `import"${specifier}";${BASE['assets/index-a1.js'] ?? ''}`;
+      expect(check(folder(build({ 'assets/index-a1.js': entry })))).toMatchObject(
+        failing('entry graph: assets/index-a1.js imports a module from outside the folder'),
+      );
+    },
+  );
 });
 
 describe('the scripted adapter', () => {
@@ -202,5 +219,16 @@ describe('what the script cannot vouch for', () => {
       status: 2,
       stderr: expect.stringMatching(/^usage: node scripts\/check-build-graph\.ts <dist>/m),
     });
+  });
+});
+
+describe('wiring', () => {
+  // The Hosting predeploy's order is checked in hosting-artifacts.test.ts.
+  it('verify runs the graph check on apps/web/dist right after the production build', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    const steps: string[] = pkg.scripts.verify.split(' && ');
+    expect(steps[steps.indexOf('npm run build') + 1]).toBe(
+      'node scripts/check-build-graph.ts apps/web/dist',
+    );
   });
 });
