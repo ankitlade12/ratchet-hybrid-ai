@@ -1,0 +1,5795 @@
+{
+  "meta": {
+    "policy": "ratchet",
+    "run": "shuffled",
+    "chrome": "Google Chrome 157.0.8103.79",
+    "nano": "2025.8.8.1141 (v3Nano 2025.06.30.1229)",
+    "lockHash": "a9199719ff894a41d4911ee447e5dd5a926491433bd457d3c98c55281fcbeec3",
+    "datasetHash": "cfdadf59ebe1040327c24cf02b91656e90705803403de34d8ae126d3009055de",
+    "seed": 20261116,
+    "shuffleSeed": 20261117,
+    "passes": [
+      {
+        "run": "shuffled",
+        "tickets": 300,
+        "fixedBank": false
+      }
+    ],
+    "adapter": "recorded",
+    "labConvention": "Recorded outputs replayed in virtual time, not live calls. The replay feeds the next ticket once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and the simulated agent decides 6 s after each ticket's triage settles. Latency runs from a ticket's arrival to its first shown answer, under that answer's route."
+  },
+  "series": [
+    {
+      "index": 0,
+      "ticketId": "R032",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 1,
+      "ticketId": "R281",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 2,
+      "ticketId": "R279",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 3,
+      "ticketId": "R083",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 4,
+      "ticketId": "R219",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 5,
+      "ticketId": "R192",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 6,
+      "ticketId": "R165",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 7,
+      "ticketId": "R004",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 8,
+      "ticketId": "R139",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 9,
+      "ticketId": "R085",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 10,
+      "ticketId": "R286",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 11,
+      "ticketId": "R102",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 12,
+      "ticketId": "R155",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 13,
+      "ticketId": "R082",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 14,
+      "ticketId": "R275",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 15,
+      "ticketId": "R198",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 16,
+      "ticketId": "R235",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 17,
+      "ticketId": "R287",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 18,
+      "ticketId": "R176",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 19,
+      "ticketId": "R172",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 20,
+      "ticketId": "R296",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.31622776601683766,
+      "triageN": 1,
+      "triageAgree50": {
+        "agree": 1,
+        "n": 1,
+        "rate": 1,
+        "ci": [
+          0.20654329147389294,
+          1
+        ]
+      }
+    },
+    {
+      "index": 21,
+      "ticketId": "R067",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.46415888336127786,
+      "triageN": 2,
+      "triageAgree50": {
+        "agree": 2,
+        "n": 2,
+        "rate": 1,
+        "ci": [
+          0.3423719528896193,
+          1
+        ]
+      }
+    },
+    {
+      "index": 22,
+      "ticketId": "R216",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.46415888336127786,
+      "triageN": 2,
+      "triageAgree50": {
+        "agree": 2,
+        "n": 2,
+        "rate": 1,
+        "ci": [
+          0.3423719528896193,
+          1
+        ]
+      }
+    },
+    {
+      "index": 23,
+      "ticketId": "R024",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.46415888336127786,
+      "triageN": 2,
+      "triageAgree50": {
+        "agree": 2,
+        "n": 2,
+        "rate": 1,
+        "ci": [
+          0.3423719528896193,
+          1
+        ]
+      }
+    },
+    {
+      "index": 24,
+      "ticketId": "R152",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.46415888336127786,
+      "triageN": 2,
+      "triageAgree50": {
+        "agree": 2,
+        "n": 2,
+        "rate": 1,
+        "ci": [
+          0.3423719528896193,
+          1
+        ]
+      }
+    },
+    {
+      "index": 25,
+      "ticketId": "R118",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.46415888336127786,
+      "triageN": 2,
+      "triageAgree50": {
+        "agree": 2,
+        "n": 2,
+        "rate": 1,
+        "ci": [
+          0.3423719528896193,
+          1
+        ]
+      }
+    },
+    {
+      "index": 26,
+      "ticketId": "R071",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5623413251903493,
+      "triageN": 3,
+      "triageAgree50": {
+        "agree": 3,
+        "n": 3,
+        "rate": 1,
+        "ci": [
+          0.4384939195509822,
+          1
+        ]
+      }
+    },
+    {
+      "index": 27,
+      "ticketId": "R269",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5623413251903493,
+      "triageN": 3,
+      "triageAgree50": {
+        "agree": 3,
+        "n": 3,
+        "rate": 1,
+        "ci": [
+          0.4384939195509822,
+          1
+        ]
+      }
+    },
+    {
+      "index": 28,
+      "ticketId": "R069",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5623413251903493,
+      "triageN": 3,
+      "triageAgree50": {
+        "agree": 3,
+        "n": 3,
+        "rate": 1,
+        "ci": [
+          0.4384939195509822,
+          1
+        ]
+      }
+    },
+    {
+      "index": 29,
+      "ticketId": "R031",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5623413251903493,
+      "triageN": 3,
+      "triageAgree50": {
+        "agree": 3,
+        "n": 3,
+        "rate": 1,
+        "ci": [
+          0.4384939195509822,
+          1
+        ]
+      }
+    },
+    {
+      "index": 30,
+      "ticketId": "R236",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5623413251903493,
+      "triageN": 3,
+      "triageAgree50": {
+        "agree": 3,
+        "n": 3,
+        "rate": 1,
+        "ci": [
+          0.4384939195509822,
+          1
+        ]
+      }
+    },
+    {
+      "index": 31,
+      "ticketId": "R210",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5623413251903493,
+      "triageN": 3,
+      "triageAgree50": {
+        "agree": 3,
+        "n": 3,
+        "rate": 1,
+        "ci": [
+          0.4384939195509822,
+          1
+        ]
+      }
+    },
+    {
+      "index": 32,
+      "ticketId": "R217",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6309573444801926,
+      "triageN": 4,
+      "triageAgree50": {
+        "agree": 4,
+        "n": 4,
+        "rate": 1,
+        "ci": [
+          0.5100999795960008,
+          1
+        ]
+      }
+    },
+    {
+      "index": 33,
+      "ticketId": "R218",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6309573444801926,
+      "triageN": 4,
+      "triageAgree50": {
+        "agree": 4,
+        "n": 4,
+        "rate": 1,
+        "ci": [
+          0.5100999795960008,
+          1
+        ]
+      }
+    },
+    {
+      "index": 34,
+      "ticketId": "R027",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.48968369344850793,
+      "triageN": 5,
+      "triageAgree50": {
+        "agree": 4,
+        "n": 5,
+        "rate": 0.8,
+        "ci": [
+          0.37552826411853885,
+          0.9637768390302125
+        ]
+      }
+    },
+    {
+      "index": 35,
+      "ticketId": "R185",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5474350566422002,
+      "triageN": 6,
+      "triageAgree50": {
+        "agree": 5,
+        "n": 6,
+        "rate": 0.8333333333333334,
+        "ci": [
+          0.4364905634363539,
+          0.9699474141282696
+        ]
+      }
+    },
+    {
+      "index": 36,
+      "ticketId": "R110",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5937545062790739,
+      "triageN": 7,
+      "triageAgree50": {
+        "agree": 6,
+        "n": 7,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.4868654966809702,
+          0.9743210440510253
+        ]
+      }
+    },
+    {
+      "index": 37,
+      "ticketId": "R238",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5937545062790739,
+      "triageN": 7,
+      "triageAgree50": {
+        "agree": 6,
+        "n": 7,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.4868654966809702,
+          0.9743210440510253
+        ]
+      }
+    },
+    {
+      "index": 38,
+      "ticketId": "R008",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5937545062790739,
+      "triageN": 7,
+      "triageAgree50": {
+        "agree": 6,
+        "n": 7,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.4868654966809702,
+          0.9743210440510253
+        ]
+      }
+    },
+    {
+      "index": 39,
+      "ticketId": "R291",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5937545062790739,
+      "triageN": 7,
+      "triageAgree50": {
+        "agree": 6,
+        "n": 7,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.4868654966809702,
+          0.9743210440510253
+        ]
+      }
+    },
+    {
+      "index": 40,
+      "ticketId": "R141",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.5937545062790739,
+      "triageN": 7,
+      "triageAgree50": {
+        "agree": 6,
+        "n": 7,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.4868654966809702,
+          0.9743210440510253
+        ]
+      }
+    },
+    {
+      "index": 41,
+      "ticketId": "R244",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6316376362100742,
+      "triageN": 8,
+      "triageAgree50": {
+        "agree": 7,
+        "n": 8,
+        "rate": 0.875,
+        "ci": [
+          0.5291051942301385,
+          0.9775830911367039
+        ]
+      }
+    },
+    {
+      "index": 42,
+      "ticketId": "R123",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6316376362100742,
+      "triageN": 8,
+      "triageAgree50": {
+        "agree": 7,
+        "n": 8,
+        "rate": 0.875,
+        "ci": [
+          0.5291051942301385,
+          0.9775830911367039
+        ]
+      }
+    },
+    {
+      "index": 43,
+      "ticketId": "R003",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6631522766932751,
+      "triageN": 9,
+      "triageAgree50": {
+        "agree": 8,
+        "n": 9,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.5649937852319398,
+          0.9801096286728695
+        ]
+      }
+    },
+    {
+      "index": 44,
+      "ticketId": "R109",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6631522766932751,
+      "triageN": 9,
+      "triageAgree50": {
+        "agree": 8,
+        "n": 9,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.5649937852319398,
+          0.9801096286728695
+        ]
+      }
+    },
+    {
+      "index": 45,
+      "ticketId": "R147",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6631522766932751,
+      "triageN": 9,
+      "triageAgree50": {
+        "agree": 8,
+        "n": 9,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.5649937852319398,
+          0.9801096286728695
+        ]
+      }
+    },
+    {
+      "index": 46,
+      "ticketId": "R181",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.584843068274091,
+      "triageN": 10,
+      "triageAgree50": {
+        "agree": 8,
+        "n": 10,
+        "rate": 0.8,
+        "ci": [
+          0.49015684672072346,
+          0.9433190520193067
+        ]
+      }
+    },
+    {
+      "index": 47,
+      "ticketId": "R140",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.584843068274091,
+      "triageN": 10,
+      "triageAgree50": {
+        "agree": 8,
+        "n": 10,
+        "rate": 0.8,
+        "ci": [
+          0.49015684672072346,
+          0.9433190520193067
+        ]
+      }
+    },
+    {
+      "index": 48,
+      "ticketId": "R294",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.584843068274091,
+      "triageN": 10,
+      "triageAgree50": {
+        "agree": 8,
+        "n": 10,
+        "rate": 0.8,
+        "ci": [
+          0.49015684672072346,
+          0.9433190520193067
+        ]
+      }
+    },
+    {
+      "index": 49,
+      "ticketId": "R101",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.584843068274091,
+      "triageN": 10,
+      "triageAgree50": {
+        "agree": 8,
+        "n": 10,
+        "rate": 0.8,
+        "ci": [
+          0.49015684672072346,
+          0.9433190520193067
+        ]
+      }
+    },
+    {
+      "index": 50,
+      "ticketId": "R057",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6144783085321193,
+      "triageN": 11,
+      "triageAgree50": {
+        "agree": 9,
+        "n": 11,
+        "rate": 0.8181818181818182,
+        "ci": [
+          0.5230138624217553,
+          0.9486333993289994
+        ]
+      }
+    },
+    {
+      "index": 51,
+      "ticketId": "R099",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6144783085321193,
+      "triageN": 11,
+      "triageAgree50": {
+        "agree": 9,
+        "n": 11,
+        "rate": 0.8181818181818182,
+        "ci": [
+          0.5230138624217553,
+          0.9486333993289994
+        ]
+      }
+    },
+    {
+      "index": 52,
+      "ticketId": "R129",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6144783085321193,
+      "triageN": 11,
+      "triageAgree50": {
+        "agree": 9,
+        "n": 11,
+        "rate": 0.8181818181818182,
+        "ci": [
+          0.5230138624217553,
+          0.9486333993289994
+        ]
+      }
+    },
+    {
+      "index": 53,
+      "ticketId": "R189",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6402237953576133,
+      "triageN": 12,
+      "triageAgree50": {
+        "agree": 10,
+        "n": 12,
+        "rate": 0.8333333333333334,
+        "ci": [
+          0.5519636426153274,
+          0.9530358523851776
+        ]
+      }
+    },
+    {
+      "index": 54,
+      "ticketId": "R300",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6627858801026911,
+      "triageN": 13,
+      "triageAgree50": {
+        "agree": 11,
+        "n": 13,
+        "rate": 0.8461538461538461,
+        "ci": [
+          0.5776482949136899,
+          0.9567427368172621
+        ]
+      }
+    },
+    {
+      "index": 55,
+      "ticketId": "R274",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6627858801026911,
+      "triageN": 13,
+      "triageAgree50": {
+        "agree": 11,
+        "n": 13,
+        "rate": 0.8461538461538461,
+        "ci": [
+          0.5776482949136899,
+          0.9567427368172621
+        ]
+      }
+    },
+    {
+      "index": 56,
+      "ticketId": "R230",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6627858801026911,
+      "triageN": 13,
+      "triageAgree50": {
+        "agree": 11,
+        "n": 13,
+        "rate": 0.8461538461538461,
+        "ci": [
+          0.5776482949136899,
+          0.9567427368172621
+        ]
+      }
+    },
+    {
+      "index": 57,
+      "ticketId": "R292",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6627858801026911,
+      "triageN": 13,
+      "triageAgree50": {
+        "agree": 11,
+        "n": 13,
+        "rate": 0.8461538461538461,
+        "ci": [
+          0.5776482949136899,
+          0.9567427368172621
+        ]
+      }
+    },
+    {
+      "index": 58,
+      "ticketId": "R104",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6627858801026911,
+      "triageN": 13,
+      "triageAgree50": {
+        "agree": 11,
+        "n": 13,
+        "rate": 0.8461538461538461,
+        "ci": [
+          0.5776482949136899,
+          0.9567427368172621
+        ]
+      }
+    },
+    {
+      "index": 59,
+      "ticketId": "R145",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6627858801026911,
+      "triageN": 13,
+      "triageAgree50": {
+        "agree": 11,
+        "n": 13,
+        "rate": 0.8461538461538461,
+        "ci": [
+          0.5776482949136899,
+          0.9567427368172621
+        ]
+      }
+    },
+    {
+      "index": 60,
+      "ticketId": "R228",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6627858801026911,
+      "triageN": 13,
+      "triageAgree50": {
+        "agree": 11,
+        "n": 13,
+        "rate": 0.8461538461538461,
+        "ci": [
+          0.5776482949136899,
+          0.9567427368172621
+        ]
+      }
+    },
+    {
+      "index": 61,
+      "ticketId": "R234",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6827128891400456,
+      "triageN": 14,
+      "triageAgree50": {
+        "agree": 12,
+        "n": 14,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.600580922361363,
+          0.9599069262620787
+        ]
+      }
+    },
+    {
+      "index": 62,
+      "ticketId": "R170",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.6827128891400456,
+      "triageN": 14,
+      "triageAgree50": {
+        "agree": 12,
+        "n": 14,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.600580922361363,
+          0.9599069262620787
+        ]
+      }
+    },
+    {
+      "index": 63,
+      "ticketId": "R191",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7004359571813756,
+      "triageN": 15,
+      "triageAgree50": {
+        "agree": 12,
+        "n": 14,
+        "rate": 0.8571428571428571,
+        "ci": [
+          0.600580922361363,
+          0.9599069262620787
+        ]
+      }
+    },
+    {
+      "index": 64,
+      "ticketId": "R070",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7162981900772227,
+      "triageN": 16,
+      "triageAgree50": {
+        "agree": 13,
+        "n": 15,
+        "rate": 0.8666666666666667,
+        "ci": [
+          0.6211750079348376,
+          0.9626395301086408
+        ]
+      }
+    },
+    {
+      "index": 65,
+      "ticketId": "R232",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7305757207999242,
+      "triageN": 17,
+      "triageAgree50": {
+        "agree": 14,
+        "n": 16,
+        "rate": 0.875,
+        "ci": [
+          0.6397666856325172,
+          0.9650232506629429
+        ]
+      }
+    },
+    {
+      "index": 66,
+      "ticketId": "R131",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7434930993886282,
+      "triageN": 18,
+      "triageAgree50": {
+        "agree": 15,
+        "n": 17,
+        "rate": 0.8823529411764706,
+        "ci": [
+          0.6566315750229009,
+          0.9671209199870792
+        ]
+      }
+    },
+    {
+      "index": 67,
+      "ticketId": "R256",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7434930993886282,
+      "triageN": 18,
+      "triageAgree50": {
+        "agree": 15,
+        "n": 17,
+        "rate": 0.8823529411764706,
+        "ci": [
+          0.6566315750229009,
+          0.9671209199870792
+        ]
+      }
+    },
+    {
+      "index": 68,
+      "ticketId": "R089",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.755234682871389,
+      "triageN": 19,
+      "triageAgree50": {
+        "agree": 16,
+        "n": 18,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.6719975513339578,
+          0.9689811315464172
+        ]
+      }
+    },
+    {
+      "index": 69,
+      "ticketId": "R016",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 17,
+        "n": 19,
+        "rate": 0.8947368421052632,
+        "ci": [
+          0.6860544950515831,
+          0.9706420586049034
+        ]
+      }
+    },
+    {
+      "index": 70,
+      "ticketId": "R284",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 17,
+        "n": 19,
+        "rate": 0.8947368421052632,
+        "ci": [
+          0.6860544950515831,
+          0.9706420586049034
+        ]
+      }
+    },
+    {
+      "index": 71,
+      "ticketId": "R093",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 16,
+        "n": 18,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.6719975513339578,
+          0.9689811315464172
+        ]
+      }
+    },
+    {
+      "index": 72,
+      "ticketId": "R227",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 16,
+        "n": 18,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.6719975513339578,
+          0.9689811315464172
+        ]
+      }
+    },
+    {
+      "index": 73,
+      "ticketId": "R125",
+      "route": "cloud",
+      "source": "on_device",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 16,
+        "n": 18,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.6719975513339578,
+          0.9689811315464172
+        ]
+      }
+    },
+    {
+      "index": 74,
+      "ticketId": "R075",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 16,
+        "n": 18,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.6719975513339578,
+          0.9689811315464172
+        ]
+      }
+    },
+    {
+      "index": 75,
+      "ticketId": "R021",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 16,
+        "n": 18,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.6719975513339578,
+          0.9689811315464172
+        ]
+      }
+    },
+    {
+      "index": 76,
+      "ticketId": "R119",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7659531683480951,
+      "triageN": 20,
+      "triageAgree50": {
+        "agree": 15,
+        "n": 17,
+        "rate": 0.8823529411764706,
+        "ci": [
+          0.6566315750229009,
+          0.9671209199870792
+        ]
+      }
+    },
+    {
+      "index": 77,
+      "ticketId": "R018",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7757760609265916,
+      "triageN": 21,
+      "triageAgree50": {
+        "agree": 16,
+        "n": 18,
+        "rate": 0.8888888888888888,
+        "ci": [
+          0.6719975513339578,
+          0.9689811315464172
+        ]
+      }
+    },
+    {
+      "index": 78,
+      "ticketId": "R084",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7848106308280136,
+      "triageN": 22,
+      "triageAgree50": {
+        "agree": 17,
+        "n": 19,
+        "rate": 0.8947368421052632,
+        "ci": [
+          0.6860544950515831,
+          0.9706420586049034
+        ]
+      }
+    },
+    {
+      "index": 79,
+      "ticketId": "R261",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7931477523011501,
+      "triageN": 23,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 20,
+        "rate": 0.9,
+        "ci": [
+          0.6989617935882066,
+          0.9721341060158467
+        ]
+      }
+    },
+    {
+      "index": 80,
+      "ticketId": "R056",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.7931477523011501,
+      "triageN": 23,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 20,
+        "rate": 0.9,
+        "ci": [
+          0.6989617935882066,
+          0.9721341060158467
+        ]
+      }
+    },
+    {
+      "index": 81,
+      "ticketId": "R120",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8008649057240778,
+      "triageN": 24,
+      "triageAgree50": {
+        "agree": 19,
+        "n": 21,
+        "rate": 0.9047619047619048,
+        "ci": [
+          0.7108541613925933,
+          0.9734817912030528
+        ]
+      }
+    },
+    {
+      "index": 82,
+      "ticketId": "R132",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8008649057240778,
+      "triageN": 24,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 20,
+        "rate": 0.9,
+        "ci": [
+          0.6989617935882066,
+          0.9721341060158467
+        ]
+      }
+    },
+    {
+      "index": 83,
+      "ticketId": "R237",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8008649057240778,
+      "triageN": 24,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 20,
+        "rate": 0.9,
+        "ci": [
+          0.6989617935882066,
+          0.9721341060158467
+        ]
+      }
+    },
+    {
+      "index": 84,
+      "ticketId": "R265",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8008649057240778,
+      "triageN": 24,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 19,
+        "rate": 0.9473684210526315,
+        "ci": [
+          0.7536078466345479,
+          0.99064824750947
+        ]
+      }
+    },
+    {
+      "index": 85,
+      "ticketId": "R186",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8080285468490376,
+      "triageN": 25,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 19,
+        "rate": 0.9473684210526315,
+        "ci": [
+          0.7536078466345479,
+          0.99064824750947
+        ]
+      }
+    },
+    {
+      "index": 86,
+      "ticketId": "R199",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8080285468490376,
+      "triageN": 25,
+      "triageAgree50": {
+        "agree": 17,
+        "n": 18,
+        "rate": 0.9444444444444444,
+        "ci": [
+          0.7424220019799247,
+          0.9901250641690756
+        ]
+      }
+    },
+    {
+      "index": 87,
+      "ticketId": "R062",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8146959926603958,
+      "triageN": 26,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 19,
+        "rate": 0.9473684210526315,
+        "ci": [
+          0.7536078466345479,
+          0.99064824750947
+        ]
+      }
+    },
+    {
+      "index": 88,
+      "ticketId": "R137",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.820916934541357,
+      "triageN": 27,
+      "triageAgree50": {
+        "agree": 19,
+        "n": 20,
+        "rate": 0.95,
+        "ci": [
+          0.7638641064874331,
+          0.9911187805671267
+        ]
+      }
+    },
+    {
+      "index": 89,
+      "ticketId": "R282",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.820916934541357,
+      "triageN": 27,
+      "triageAgree50": {
+        "agree": 19,
+        "n": 20,
+        "rate": 0.95,
+        "ci": [
+          0.7638641064874331,
+          0.9911187805671267
+        ]
+      }
+    },
+    {
+      "index": 90,
+      "ticketId": "R130",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.820916934541357,
+      "triageN": 27,
+      "triageAgree50": {
+        "agree": 19,
+        "n": 20,
+        "rate": 0.95,
+        "ci": [
+          0.7638641064874331,
+          0.9911187805671267
+        ]
+      }
+    },
+    {
+      "index": 91,
+      "ticketId": "R029",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.820916934541357,
+      "triageN": 27,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 19,
+        "rate": 0.9473684210526315,
+        "ci": [
+          0.7536078466345479,
+          0.99064824750947
+        ]
+      }
+    },
+    {
+      "index": 92,
+      "ticketId": "R050",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.820916934541357,
+      "triageN": 27,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 19,
+        "rate": 0.9473684210526315,
+        "ci": [
+          0.7536078466345479,
+          0.99064824750947
+        ]
+      }
+    },
+    {
+      "index": 93,
+      "ticketId": "R259",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.820916934541357,
+      "triageN": 27,
+      "triageAgree50": {
+        "agree": 17,
+        "n": 18,
+        "rate": 0.9444444444444444,
+        "ci": [
+          0.7424220019799247,
+          0.9901250641690756
+        ]
+      }
+    },
+    {
+      "index": 94,
+      "ticketId": "R090",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.820916934541357,
+      "triageN": 27,
+      "triageAgree50": {
+        "agree": 17,
+        "n": 18,
+        "rate": 0.9444444444444444,
+        "ci": [
+          0.7424220019799247,
+          0.9901250641690756
+        ]
+      }
+    },
+    {
+      "index": 95,
+      "ticketId": "R113",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8267346615519431,
+      "triageN": 28,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 19,
+        "rate": 0.9473684210526315,
+        "ci": [
+          0.7536078466345479,
+          0.99064824750947
+        ]
+      }
+    },
+    {
+      "index": 96,
+      "ticketId": "R108",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8267346615519431,
+      "triageN": 28,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 18,
+        "rate": 1,
+        "ci": [
+          0.8241154494176252,
+          1
+        ]
+      }
+    },
+    {
+      "index": 97,
+      "ticketId": "R040",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8321870563452138,
+      "triageN": 29,
+      "triageAgree50": {
+        "agree": 19,
+        "n": 19,
+        "rate": 1,
+        "ci": [
+          0.8318156346315495,
+          1
+        ]
+      }
+    },
+    {
+      "index": 98,
+      "ticketId": "R025",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8373074113629284,
+      "triageN": 30,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 99,
+      "ticketId": "R245",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8421251019189566,
+      "triageN": 31,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 100,
+      "ticketId": "R283",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8421251019189566,
+      "triageN": 31,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 101,
+      "ticketId": "R288",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8421251019189566,
+      "triageN": 31,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 102,
+      "ticketId": "R262",
+      "route": "cloud",
+      "source": "on_device",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": 0.8421251019189566,
+      "triageN": 31,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 103,
+      "ticketId": "R187",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8421251019189566,
+      "triageN": 31,
+      "triageAgree50": {
+        "agree": 19,
+        "n": 19,
+        "rate": 1,
+        "ci": [
+          0.8318156346315495,
+          1
+        ]
+      }
+    },
+    {
+      "index": 104,
+      "ticketId": "R160",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8421251019189566,
+      "triageN": 31,
+      "triageAgree50": {
+        "agree": 18,
+        "n": 18,
+        "rate": 1,
+        "ci": [
+          0.8241154494176252,
+          1
+        ]
+      }
+    },
+    {
+      "index": 105,
+      "ticketId": "R173",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8466661445273456,
+      "triageN": 32,
+      "triageAgree50": {
+        "agree": 19,
+        "n": 19,
+        "rate": 1,
+        "ci": [
+          0.8318156346315495,
+          1
+        ]
+      }
+    },
+    {
+      "index": 106,
+      "ticketId": "R271",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8509536626076599,
+      "triageN": 33,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 107,
+      "ticketId": "R202",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8509536626076599,
+      "triageN": 33,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 108,
+      "ticketId": "R033",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8509536626076599,
+      "triageN": 33,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 109,
+      "ticketId": "R200",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8509536626076599,
+      "triageN": 33,
+      "triageAgree50": {
+        "agree": 20,
+        "n": 20,
+        "rate": 1,
+        "ci": [
+          0.8388698745050667,
+          1
+        ]
+      }
+    },
+    {
+      "index": 110,
+      "ticketId": "R072",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8550082769666696,
+      "triageN": 34,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 111,
+      "ticketId": "R212",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8588484348276553,
+      "triageN": 35,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 112,
+      "ticketId": "R205",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.862490688377787,
+      "triageN": 36,
+      "triageAgree50": {
+        "agree": 22,
+        "n": 22,
+        "rate": 1,
+        "ci": [
+          0.8513404742740388,
+          1
+        ]
+      }
+    },
+    {
+      "index": 113,
+      "ticketId": "R134",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8659499316264883,
+      "triageN": 37,
+      "triageAgree50": {
+        "agree": 22,
+        "n": 22,
+        "rate": 1,
+        "ci": [
+          0.8513404742740388,
+          1
+        ]
+      }
+    },
+    {
+      "index": 114,
+      "ticketId": "R267",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8692396026635096,
+      "triageN": 38,
+      "triageAgree50": {
+        "agree": 22,
+        "n": 22,
+        "rate": 1,
+        "ci": [
+          0.8513404742740388,
+          1
+        ]
+      }
+    },
+    {
+      "index": 115,
+      "ticketId": "R220",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8692396026635096,
+      "triageN": 38,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 116,
+      "ticketId": "R209",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8723718570631975,
+      "triageN": 39,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 117,
+      "ticketId": "R166",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8723718570631975,
+      "triageN": 39,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 118,
+      "ticketId": "R060",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.875357717117974,
+      "triageN": 40,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 119,
+      "ticketId": "R214",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8782072007365322,
+      "triageN": 41,
+      "triageAgree50": {
+        "agree": 21,
+        "n": 21,
+        "rate": 1,
+        "ci": [
+          0.8453561767357979,
+          1
+        ]
+      }
+    },
+    {
+      "index": 120,
+      "ticketId": "R053",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8809294331631878,
+      "triageN": 42,
+      "triageAgree50": {
+        "agree": 22,
+        "n": 22,
+        "rate": 1,
+        "ci": [
+          0.8513404742740388,
+          1
+        ]
+      }
+    },
+    {
+      "index": 121,
+      "ticketId": "R078",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8835327441278567,
+      "triageN": 43,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 122,
+      "ticketId": "R088",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8860247525933855,
+      "triageN": 44,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 24,
+        "rate": 1,
+        "ci": [
+          0.8620194241710247,
+          1
+        ]
+      }
+    },
+    {
+      "index": 123,
+      "ticketId": "R221",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8860247525933855,
+      "triageN": 44,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 24,
+        "rate": 1,
+        "ci": [
+          0.8620194241710247,
+          1
+        ]
+      }
+    },
+    {
+      "index": 124,
+      "ticketId": "R270",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.888412440906827,
+      "triageN": 45,
+      "triageAgree50": {
+        "agree": 25,
+        "n": 25,
+        "rate": 1,
+        "ci": [
+          0.8668035060468212,
+          1
+        ]
+      }
+    },
+    {
+      "index": 125,
+      "ticketId": "R193",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.888412440906827,
+      "triageN": 45,
+      "triageAgree50": {
+        "agree": 25,
+        "n": 25,
+        "rate": 1,
+        "ci": [
+          0.8668035060468212,
+          1
+        ]
+      }
+    },
+    {
+      "index": 126,
+      "ticketId": "R077",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.888412440906827,
+      "triageN": 45,
+      "triageAgree50": {
+        "agree": 25,
+        "n": 25,
+        "rate": 1,
+        "ci": [
+          0.8668035060468212,
+          1
+        ]
+      }
+    },
+    {
+      "index": 127,
+      "ticketId": "R179",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.888412440906827,
+      "triageN": 45,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 24,
+        "rate": 1,
+        "ci": [
+          0.8620194241710247,
+          1
+        ]
+      }
+    },
+    {
+      "index": 128,
+      "ticketId": "R182",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.888412440906827,
+      "triageN": 45,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 129,
+      "ticketId": "R206",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8907022198670109,
+      "triageN": 46,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 130,
+      "ticketId": "R064",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8928999859792985,
+      "triageN": 47,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 24,
+        "rate": 1,
+        "ci": [
+          0.8620194241710247,
+          1
+        ]
+      }
+    },
+    {
+      "index": 131,
+      "ticketId": "R076",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8928999859792985,
+      "triageN": 47,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 132,
+      "ticketId": "R250",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8928999859792985,
+      "triageN": 47,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 133,
+      "ticketId": "R095",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8928999859792985,
+      "triageN": 47,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 134,
+      "ticketId": "R285",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8950111719693645,
+      "triageN": 48,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 24,
+        "rate": 1,
+        "ci": [
+          0.8620194241710247,
+          1
+        ]
+      }
+    },
+    {
+      "index": 135,
+      "ticketId": "R178",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8950111719693645,
+      "triageN": 48,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 136,
+      "ticketId": "R167",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8970407914632816,
+      "triageN": 49,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 24,
+        "rate": 1,
+        "ci": [
+          0.8620194241710247,
+          1
+        ]
+      }
+    },
+    {
+      "index": 137,
+      "ticketId": "R268",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8970407914632816,
+      "triageN": 49,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 138,
+      "ticketId": "R163",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.8989934786042848,
+      "triageN": 50,
+      "triageAgree50": {
+        "agree": 23,
+        "n": 23,
+        "rate": 1,
+        "ci": [
+          0.8568788745827373,
+          1
+        ]
+      }
+    },
+    {
+      "index": 139,
+      "ticketId": "R196",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": 0.9008735232627163,
+      "triageN": 51,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 24,
+        "rate": 1,
+        "ci": [
+          0.8620194241710247,
+          1
+        ]
+      }
+    },
+    {
+      "index": 140,
+      "ticketId": "R266",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.02,
+      "triageBound": 0.9026849024000996,
+      "triageN": 52,
+      "triageAgree50": {
+        "agree": 25,
+        "n": 25,
+        "rate": 1,
+        "ci": [
+          0.8668035060468212,
+          1
+        ]
+      }
+    },
+    {
+      "index": 141,
+      "ticketId": "R023",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.04,
+      "triageBound": 0.9044313080683319,
+      "triageN": 53,
+      "triageAgree50": {
+        "agree": 26,
+        "n": 26,
+        "rate": 1,
+        "ci": [
+          0.8712669561953783,
+          1
+        ]
+      }
+    },
+    {
+      "index": 142,
+      "ticketId": "R005",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.04,
+      "triageBound": 0.9044313080683319,
+      "triageN": 53,
+      "triageAgree50": {
+        "agree": 26,
+        "n": 26,
+        "rate": 1,
+        "ci": [
+          0.8712669561953783,
+          1
+        ]
+      }
+    },
+    {
+      "index": 143,
+      "ticketId": "R055",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.06,
+      "triageBound": 0.9061161724574014,
+      "triageN": 54,
+      "triageAgree50": {
+        "agree": 27,
+        "n": 27,
+        "rate": 1,
+        "ci": [
+          0.8754409628553642,
+          1
+        ]
+      }
+    },
+    {
+      "index": 144,
+      "ticketId": "R107",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.08,
+      "triageBound": 0.9077426903481036,
+      "triageN": 55,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 28,
+        "rate": 1,
+        "ci": [
+          0.8793527963418923,
+          1
+        ]
+      }
+    },
+    {
+      "index": 145,
+      "ticketId": "R135",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.08,
+      "triageBound": 0.9077426903481036,
+      "triageN": 55,
+      "triageAgree50": {
+        "agree": 27,
+        "n": 27,
+        "rate": 1,
+        "ci": [
+          0.8754409628553642,
+          1
+        ]
+      }
+    },
+    {
+      "index": 146,
+      "ticketId": "R149",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.08,
+      "triageBound": 0.9077426903481036,
+      "triageN": 55,
+      "triageAgree50": {
+        "agree": 27,
+        "n": 27,
+        "rate": 1,
+        "ci": [
+          0.8754409628553642,
+          1
+        ]
+      }
+    },
+    {
+      "index": 147,
+      "ticketId": "R096",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8865377505399652,
+      "triageN": 56,
+      "triageAgree50": {
+        "agree": 26,
+        "n": 27,
+        "rate": 0.9629629629629629,
+        "ci": [
+          0.8171614606584349,
+          0.9934320234669024
+        ]
+      }
+    },
+    {
+      "index": 148,
+      "ticketId": "R158",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8865377505399652,
+      "triageN": 56,
+      "triageAgree50": {
+        "agree": 25,
+        "n": 26,
+        "rate": 0.9615384615384616,
+        "ci": [
+          0.8110682300804161,
+          0.9931781910230102
+        ]
+      }
+    },
+    {
+      "index": 149,
+      "ticketId": "R248",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8865377505399652,
+      "triageN": 56,
+      "triageAgree50": {
+        "agree": 24,
+        "n": 25,
+        "rate": 0.96,
+        "ci": [
+          0.8045552759497747,
+          0.9929039496133009
+        ]
+      }
+    },
+    {
+      "index": 150,
+      "ticketId": "R241",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8884311992919993,
+      "triageN": 57,
+      "triageAgree50": {
+        "agree": 25,
+        "n": 26,
+        "rate": 0.9615384615384616,
+        "ci": [
+          0.8110682300804161,
+          0.9931781910230102
+        ]
+      }
+    },
+    {
+      "index": 151,
+      "ticketId": "R144",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8902625351296047,
+      "triageN": 58,
+      "triageAgree50": {
+        "agree": 26,
+        "n": 27,
+        "rate": 0.9629629629629629,
+        "ci": [
+          0.8171614606584349,
+          0.9934320234669024
+        ]
+      }
+    },
+    {
+      "index": 152,
+      "ticketId": "R159",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8920347628216947,
+      "triageN": 59,
+      "triageAgree50": {
+        "agree": 27,
+        "n": 28,
+        "rate": 0.9642857142857143,
+        "ci": [
+          0.8228742388150134,
+          0.9936676435024582
+        ]
+      }
+    },
+    {
+      "index": 153,
+      "ticketId": "R213",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.873213285305523,
+      "triageN": 60,
+      "triageAgree50": {
+        "agree": 27,
+        "n": 29,
+        "rate": 0.9310344827586207,
+        "ci": [
+          0.7803505240414808,
+          0.9808791359020056
+        ]
+      }
+    },
+    {
+      "index": 154,
+      "ticketId": "R188",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8751912084907842,
+      "triageN": 61,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 155,
+      "ticketId": "R068",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8771084193239513,
+      "triageN": 62,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 156,
+      "ticketId": "R128",
+      "route": "cloud",
+      "source": "on_device",
+      "verified": false,
+      "localShare50": 0.1,
+      "triageBound": 0.8771084193239513,
+      "triageN": 62,
+      "triageAgree50": {
+        "agree": 27,
+        "n": 29,
+        "rate": 0.9310344827586207,
+        "ci": [
+          0.7803505240414808,
+          0.9808791359020056
+        ]
+      }
+    },
+    {
+      "index": 157,
+      "ticketId": "R020",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8771084193239513,
+      "triageN": 62,
+      "triageAgree50": {
+        "agree": 27,
+        "n": 29,
+        "rate": 0.9310344827586207,
+        "ci": [
+          0.7803505240414808,
+          0.9808791359020056
+        ]
+      }
+    },
+    {
+      "index": 158,
+      "ticketId": "R037",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8789676684324728,
+      "triageN": 63,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 159,
+      "ticketId": "R048",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8789676684324728,
+      "triageN": 63,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 160,
+      "ticketId": "R280",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8807715429088401,
+      "triageN": 64,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 161,
+      "ticketId": "R049",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8825224782744154,
+      "triageN": 65,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 162,
+      "ticketId": "R254",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8842227694091536,
+      "triageN": 66,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 163,
+      "ticketId": "R007",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.885874580549926,
+      "triageN": 67,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 164,
+      "ticketId": "R201",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8874799544486349,
+      "triageN": 68,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 165,
+      "ticketId": "R015",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8874799544486349,
+      "triageN": 68,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 166,
+      "ticketId": "R094",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8890408207712934,
+      "triageN": 69,
+      "triageAgree50": {
+        "agree": 28,
+        "n": 30,
+        "rate": 0.9333333333333333,
+        "ci": [
+          0.7867618227892791,
+          0.9815233646723066
+        ]
+      }
+    },
+    {
+      "index": 167,
+      "ticketId": "R035",
+      "route": "cloud",
+      "source": "on_device",
+      "verified": false,
+      "localShare50": 0.1,
+      "triageBound": 0.8905590038103872,
+      "triageN": 70,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 168,
+      "ticketId": "R097",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8920362295750852,
+      "triageN": 71,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 169,
+      "ticketId": "R195",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8934741323170221,
+      "triageN": 72,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 170,
+      "ticketId": "R100",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8948742605433517,
+      "triageN": 73,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 171,
+      "ticketId": "R233",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8962380825634189,
+      "triageN": 74,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 172,
+      "ticketId": "R257",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8975669916106643,
+      "triageN": 75,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 173,
+      "ticketId": "R043",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8988623105772575,
+      "triageN": 76,
+      "triageAgree50": {
+        "agree": 30,
+        "n": 32,
+        "rate": 0.9375,
+        "ci": [
+          0.7985253275199642,
+          0.9826897968048427
+        ]
+      }
+    },
+    {
+      "index": 174,
+      "ticketId": "R112",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8988623105772575,
+      "triageN": 76,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 175,
+      "ticketId": "R168",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.8988623105772575,
+      "triageN": 76,
+      "triageAgree50": {
+        "agree": 29,
+        "n": 31,
+        "rate": 0.9354838709677419,
+        "ci": [
+          0.7928101168125355,
+          0.9821255922249368
+        ]
+      }
+    },
+    {
+      "index": 176,
+      "ticketId": "R012",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.9001252963950888,
+      "triageN": 77,
+      "triageAgree50": {
+        "agree": 30,
+        "n": 32,
+        "rate": 0.9375,
+        "ci": [
+          0.7985253275199642,
+          0.9826897968048427
+        ]
+      }
+    },
+    {
+      "index": 177,
+      "ticketId": "R171",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.1,
+      "triageBound": 0.9001252963950888,
+      "triageN": 77,
+      "triageAgree50": {
+        "agree": 30,
+        "n": 32,
+        "rate": 0.9375,
+        "ci": [
+          0.7985253275199642,
+          0.9826897968048427
+        ]
+      }
+    },
+    {
+      "index": 178,
+      "ticketId": "R061",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.12,
+      "triageBound": 0.901357144093617,
+      "triageN": 78,
+      "triageAgree50": {
+        "agree": 31,
+        "n": 33,
+        "rate": 0.9393939393939394,
+        "ci": [
+          0.8039341828220182,
+          0.983219469570929
+        ]
+      }
+    },
+    {
+      "index": 179,
+      "ticketId": "R295",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.14,
+      "triageBound": 0.9025589905619735,
+      "triageN": 79,
+      "triageAgree50": {
+        "agree": 31,
+        "n": 33,
+        "rate": 0.9393939393939394,
+        "ci": [
+          0.8039341828220182,
+          0.983219469570929
+        ]
+      }
+    },
+    {
+      "index": 180,
+      "ticketId": "R289",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.16,
+      "triageBound": 0.9037319180401631,
+      "triageN": 80,
+      "triageAgree50": {
+        "agree": 31,
+        "n": 33,
+        "rate": 0.9393939393939394,
+        "ci": [
+          0.8039341828220182,
+          0.983219469570929
+        ]
+      }
+    },
+    {
+      "index": 181,
+      "ticketId": "R223",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.16,
+      "triageBound": 0.9037319180401631,
+      "triageN": 80,
+      "triageAgree50": {
+        "agree": 31,
+        "n": 33,
+        "rate": 0.9393939393939394,
+        "ci": [
+          0.8039341828220182,
+          0.983219469570929
+        ]
+      }
+    },
+    {
+      "index": 182,
+      "ticketId": "R045",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.16,
+      "triageBound": 0.9037319180401631,
+      "triageN": 80,
+      "triageAgree50": {
+        "agree": 31,
+        "n": 33,
+        "rate": 0.9393939393939394,
+        "ci": [
+          0.8039341828220182,
+          0.983219469570929
+        ]
+      }
+    },
+    {
+      "index": 183,
+      "ticketId": "R239",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.18,
+      "triageBound": 0.9048769573618312,
+      "triageN": 81,
+      "triageAgree50": {
+        "agree": 32,
+        "n": 34,
+        "rate": 0.9411764705882353,
+        "ci": [
+          0.8090606311053629,
+          0.9837176869361575
+        ]
+      }
+    },
+    {
+      "index": 184,
+      "ticketId": "R151",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.2,
+      "triageBound": 0.9059950909690095,
+      "triageN": 82,
+      "triageAgree50": {
+        "agree": 32,
+        "n": 34,
+        "rate": 0.9411764705882353,
+        "ci": [
+          0.8090606311053629,
+          0.9837176869361575
+        ]
+      }
+    },
+    {
+      "index": 185,
+      "ticketId": "R278",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.22,
+      "triageBound": 0.9070872557172287,
+      "triageN": 83,
+      "triageAgree50": {
+        "agree": 33,
+        "n": 35,
+        "rate": 0.9428571428571428,
+        "ci": [
+          0.8139261926062996,
+          0.9841871703859559
+        ]
+      }
+    },
+    {
+      "index": 186,
+      "ticketId": "R086",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.24,
+      "triageBound": 0.9081543454878931,
+      "triageN": 84,
+      "triageAgree50": {
+        "agree": 33,
+        "n": 35,
+        "rate": 0.9428571428571428,
+        "ci": [
+          0.8139261926062996,
+          0.9841871703859559
+        ]
+      }
+    },
+    {
+      "index": 187,
+      "ticketId": "R133",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.24,
+      "triageBound": 0.9081543454878931,
+      "triageN": 84,
+      "triageAgree50": {
+        "agree": 33,
+        "n": 35,
+        "rate": 0.9428571428571428,
+        "ci": [
+          0.8139261926062996,
+          0.9841871703859559
+        ]
+      }
+    },
+    {
+      "index": 188,
+      "ticketId": "R065",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.26,
+      "triageBound": 0.9091972136231323,
+      "triageN": 85,
+      "triageAgree50": {
+        "agree": 33,
+        "n": 35,
+        "rate": 0.9428571428571428,
+        "ci": [
+          0.8139261926062996,
+          0.9841871703859559
+        ]
+      }
+    },
+    {
+      "index": 189,
+      "ticketId": "R087",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.26,
+      "triageBound": 0.9091972136231323,
+      "triageN": 85,
+      "triageAgree50": {
+        "agree": 32,
+        "n": 34,
+        "rate": 0.9411764705882353,
+        "ci": [
+          0.8090606311053629,
+          0.9837176869361575
+        ]
+      }
+    },
+    {
+      "index": 190,
+      "ticketId": "R105",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.26,
+      "triageBound": 0.910216675197044,
+      "triageN": 86,
+      "triageAgree50": {
+        "agree": 32,
+        "n": 34,
+        "rate": 0.9411764705882353,
+        "ci": [
+          0.8090606311053629,
+          0.9837176869361575
+        ]
+      }
+    },
+    {
+      "index": 191,
+      "ticketId": "R106",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.26,
+      "triageBound": 0.911213509136017,
+      "triageN": 87,
+      "triageAgree50": {
+        "agree": 32,
+        "n": 34,
+        "rate": 0.9411764705882353,
+        "ci": [
+          0.8090606311053629,
+          0.9837176869361575
+        ]
+      }
+    },
+    {
+      "index": 192,
+      "ticketId": "R074",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.28,
+      "triageBound": 0.9121884601996884,
+      "triageN": 88,
+      "triageAgree50": {
+        "agree": 33,
+        "n": 35,
+        "rate": 0.9428571428571428,
+        "ci": [
+          0.8139261926062996,
+          0.9841871703859559
+        ]
+      }
+    },
+    {
+      "index": 193,
+      "ticketId": "R136",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.26,
+      "triageBound": 0.9121884601996884,
+      "triageN": 88,
+      "triageAgree50": {
+        "agree": 32,
+        "n": 34,
+        "rate": 0.9411764705882353,
+        "ci": [
+          0.8090606311053629,
+          0.9837176869361575
+        ]
+      }
+    },
+    {
+      "index": 194,
+      "ticketId": "R142",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.24,
+      "triageBound": 0.9121884601996884,
+      "triageN": 88,
+      "triageAgree50": {
+        "agree": 31,
+        "n": 33,
+        "rate": 0.9393939393939394,
+        "ci": [
+          0.8039341828220182,
+          0.983219469570929
+        ]
+      }
+    },
+    {
+      "index": 195,
+      "ticketId": "R153",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.26,
+      "triageBound": 0.9131422408331129,
+      "triageN": 89,
+      "triageAgree50": {
+        "agree": 32,
+        "n": 34,
+        "rate": 0.9411764705882353,
+        "ci": [
+          0.8090606311053629,
+          0.9837176869361575
+        ]
+      }
+    },
+    {
+      "index": 196,
+      "ticketId": "R156",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.28,
+      "triageBound": 0.9140755328997896,
+      "triageN": 90,
+      "triageAgree50": {
+        "agree": 33,
+        "n": 35,
+        "rate": 0.9428571428571428,
+        "ci": [
+          0.8139261926062996,
+          0.9841871703859559
+        ]
+      }
+    },
+    {
+      "index": 197,
+      "ticketId": "R215",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.28,
+      "triageBound": 0.914988989304397,
+      "triageN": 91,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 198,
+      "ticketId": "R246",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.28,
+      "triageBound": 0.914988989304397,
+      "triageN": 91,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 199,
+      "ticketId": "R148",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.28,
+      "triageBound": 0.914988989304397,
+      "triageN": 91,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 200,
+      "ticketId": "R098",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.3,
+      "triageBound": 0.91588323551332,
+      "triageN": 92,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 201,
+      "ticketId": "R204",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.32,
+      "triageBound": 0.9167588709804404,
+      "triageN": 93,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 202,
+      "ticketId": "R036",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.34,
+      "triageBound": 0.9176164704849354,
+      "triageN": 94,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 203,
+      "ticketId": "R001",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.36,
+      "triageBound": 0.9184565853874227,
+      "triageN": 95,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 35,
+        "rate": 1,
+        "ci": [
+          0.9010957324106112,
+          1
+        ]
+      }
+    },
+    {
+      "index": 204,
+      "ticketId": "R042",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.38,
+      "triageBound": 0.919279744810146,
+      "triageN": 96,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 35,
+        "rate": 1,
+        "ci": [
+          0.9010957324106112,
+          1
+        ]
+      }
+    },
+    {
+      "index": 205,
+      "ticketId": "R252",
+      "route": "cloud",
+      "source": "on_device",
+      "verified": false,
+      "localShare50": 0.38,
+      "triageBound": 0.919279744810146,
+      "triageN": 96,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 34,
+        "rate": 1,
+        "ci": [
+          0.8984820937803899,
+          1
+        ]
+      }
+    },
+    {
+      "index": 206,
+      "ticketId": "R010",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.4,
+      "triageBound": 0.9200864567465568,
+      "triageN": 97,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 35,
+        "rate": 1,
+        "ci": [
+          0.9010957324106112,
+          1
+        ]
+      }
+    },
+    {
+      "index": 207,
+      "ticketId": "R203",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.4,
+      "triageBound": 0.9200864567465568,
+      "triageN": 97,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 35,
+        "rate": 1,
+        "ci": [
+          0.9010957324106112,
+          1
+        ]
+      }
+    },
+    {
+      "index": 208,
+      "ticketId": "R080",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.42,
+      "triageBound": 0.9208772091051194,
+      "triageN": 98,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 35,
+        "rate": 1,
+        "ci": [
+          0.9010957324106112,
+          1
+        ]
+      }
+    },
+    {
+      "index": 209,
+      "ticketId": "R180",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.44,
+      "triageBound": 0.9216524706918854,
+      "triageN": 99,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 210,
+      "ticketId": "R273",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.46,
+      "triageBound": 0.9224126921359497,
+      "triageN": 100,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 211,
+      "ticketId": "R249",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.48,
+      "triageBound": 0.9231583067616584,
+      "triageN": 101,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 212,
+      "ticketId": "R243",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.5,
+      "triageBound": 0.9238897314110694,
+      "triageN": 102,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 213,
+      "ticketId": "R162",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.52,
+      "triageBound": 0.9246073672199868,
+      "triageN": 103,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 214,
+      "ticketId": "R224",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.54,
+      "triageBound": 0.9253116003505468,
+      "triageN": 104,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 215,
+      "ticketId": "R009",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.54,
+      "triageBound": 0.9253116003505468,
+      "triageN": 104,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 216,
+      "ticketId": "R226",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.56,
+      "triageBound": 0.9260028026832139,
+      "triageN": 105,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 36,
+        "rate": 1,
+        "ci": [
+          0.9035781695514236,
+          1
+        ]
+      }
+    },
+    {
+      "index": 217,
+      "ticketId": "R183",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.58,
+      "triageBound": 0.9150464679405057,
+      "triageN": 106,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 218,
+      "ticketId": "R174",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.6,
+      "triageBound": 0.9158172946500751,
+      "triageN": 107,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 219,
+      "ticketId": "R138",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.62,
+      "triageBound": 0.916574263766684,
+      "triageN": 108,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 220,
+      "ticketId": "R207",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.64,
+      "triageBound": 0.9173177455174346,
+      "triageN": 109,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 221,
+      "ticketId": "R299",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.66,
+      "triageBound": 0.9180480970624014,
+      "triageN": 110,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 222,
+      "ticketId": "R124",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.68,
+      "triageBound": 0.9187656630658603,
+      "triageN": 111,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 223,
+      "ticketId": "R251",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.7,
+      "triageBound": 0.9194707762378302,
+      "triageN": 112,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 224,
+      "ticketId": "R051",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9201637578477102,
+      "triageN": 113,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 225,
+      "ticketId": "R052",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9208449182116538,
+      "triageN": 114,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 226,
+      "ticketId": "R258",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9208449182116538,
+      "triageN": 114,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 227,
+      "ticketId": "R161",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9215145571552676,
+      "triageN": 115,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 228,
+      "ticketId": "R054",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9215145571552676,
+      "triageN": 115,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 229,
+      "ticketId": "R115",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9215145571552676,
+      "triageN": 115,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 230,
+      "ticketId": "R028",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9221729644530381,
+      "triageN": 116,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 231,
+      "ticketId": "R150",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9228204202458856,
+      "triageN": 117,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 232,
+      "ticketId": "R247",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9234571954380584,
+      "triageN": 118,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 233,
+      "ticketId": "R114",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9240835520745849,
+      "triageN": 119,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 234,
+      "ticketId": "R190",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9246997437003754,
+      "triageN": 120,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 235,
+      "ticketId": "R047",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9253060157019826,
+      "triageN": 121,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 236,
+      "ticketId": "R073",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9253060157019826,
+      "triageN": 121,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 237,
+      "ticketId": "R277",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9259026056330462,
+      "triageN": 122,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 238,
+      "ticketId": "R122",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9264897435242425,
+      "triageN": 123,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 239,
+      "ticketId": "R240",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9270676521786738,
+      "triageN": 124,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 39,
+        "rate": 0.9743589743589743,
+        "ci": [
+          0.8681871352137286,
+          0.9954594139347628
+        ]
+      }
+    },
+    {
+      "index": 240,
+      "ticketId": "R290",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9276365474534318,
+      "triageN": 125,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 39,
+        "rate": 0.9743589743589743,
+        "ci": [
+          0.8681871352137286,
+          0.9954594139347628
+        ]
+      }
+    },
+    {
+      "index": 241,
+      "ticketId": "R272",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9276365474534318,
+      "triageN": 125,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 242,
+      "ticketId": "R253",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9276365474534318,
+      "triageN": 125,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 243,
+      "ticketId": "R260",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9281966385281113,
+      "triageN": 126,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 244,
+      "ticketId": "R169",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9287481281609669,
+      "triageN": 127,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 39,
+        "rate": 0.9743589743589743,
+        "ci": [
+          0.8681871352137286,
+          0.9954594139347628
+        ]
+      }
+    },
+    {
+      "index": 245,
+      "ticketId": "R081",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9287481281609669,
+      "triageN": 127,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 246,
+      "ticketId": "R229",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9292912129333615,
+      "triageN": 128,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 247,
+      "ticketId": "R041",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9292912129333615,
+      "triageN": 128,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 248,
+      "ticketId": "R030",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9298260834831542,
+      "triageN": 129,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 249,
+      "ticketId": "R022",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9298260834831542,
+      "triageN": 129,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 250,
+      "ticketId": "R197",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9298260834831542,
+      "triageN": 129,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 251,
+      "ticketId": "R293",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9303529247275724,
+      "triageN": 130,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 252,
+      "ticketId": "R063",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9308719160761403,
+      "triageN": 131,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 253,
+      "ticketId": "R127",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9313832316341633,
+      "triageN": 132,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 254,
+      "ticketId": "R255",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9318870403972612,
+      "triageN": 133,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 255,
+      "ticketId": "R111",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9323835064374235,
+      "triageN": 134,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 256,
+      "ticketId": "R034",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9328727890809592,
+      "triageN": 135,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 257,
+      "ticketId": "R177",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.933355043078816,
+      "triageN": 136,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 39,
+        "rate": 0.9743589743589743,
+        "ci": [
+          0.8681871352137286,
+          0.9954594139347628
+        ]
+      }
+    },
+    {
+      "index": 258,
+      "ticketId": "R276",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.933355043078816,
+      "triageN": 136,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 259,
+      "ticketId": "R058",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9338304187696065,
+      "triageN": 137,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 260,
+      "ticketId": "R117",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.934299062235717,
+      "triageN": 138,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 261,
+      "ticketId": "R264",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.934761115452843,
+      "triageN": 139,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 262,
+      "ticketId": "R092",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.935216716433243,
+      "triageN": 140,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 263,
+      "ticketId": "R242",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9356659993630758,
+      "triageN": 141,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 264,
+      "ticketId": "R091",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.936109094734032,
+      "triageN": 142,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 265,
+      "ticketId": "R157",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9365461294695845,
+      "triageN": 143,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 39,
+        "rate": 0.9743589743589743,
+        "ci": [
+          0.8681871352137286,
+          0.9954594139347628
+        ]
+      }
+    },
+    {
+      "index": 266,
+      "ticketId": "R146",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9369772270461112,
+      "triageN": 144,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 39,
+        "rate": 0.9743589743589743,
+        "ci": [
+          0.8681871352137286,
+          0.9954594139347628
+        ]
+      }
+    },
+    {
+      "index": 267,
+      "ticketId": "R013",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9374025076090948,
+      "triageN": 145,
+      "triageAgree50": {
+        "agree": 39,
+        "n": 39,
+        "rate": 1,
+        "ci": [
+          0.910330146399761,
+          1
+        ]
+      }
+    },
+    {
+      "index": 268,
+      "ticketId": "R039",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9378220880846599,
+      "triageN": 146,
+      "triageAgree50": {
+        "agree": 39,
+        "n": 39,
+        "rate": 1,
+        "ci": [
+          0.910330146399761,
+          1
+        ]
+      }
+    },
+    {
+      "index": 269,
+      "ticketId": "R103",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.78,
+      "triageBound": 0.9382360822866813,
+      "triageN": 147,
+      "triageAgree50": {
+        "agree": 39,
+        "n": 39,
+        "rate": 1,
+        "ci": [
+          0.910330146399761,
+          1
+        ]
+      }
+    },
+    {
+      "index": 270,
+      "ticketId": "R211",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9382360822866813,
+      "triageN": 147,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 271,
+      "ticketId": "R154",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9386446010196046,
+      "triageN": 148,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 272,
+      "ticketId": "R011",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9390477521772715,
+      "triageN": 149,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 273,
+      "ticketId": "R208",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9394456408378151,
+      "triageN": 150,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 274,
+      "ticketId": "R126",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9394456408378151,
+      "triageN": 150,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 37,
+        "rate": 1,
+        "ci": [
+          0.9059390425448562,
+          1
+        ]
+      }
+    },
+    {
+      "index": 275,
+      "ticketId": "R066",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9398383693549195,
+      "triageN": 151,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 37,
+        "rate": 1,
+        "ci": [
+          0.9059390425448562,
+          1
+        ]
+      }
+    },
+    {
+      "index": 276,
+      "ticketId": "R017",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9402260374455327,
+      "triageN": 152,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 277,
+      "ticketId": "R225",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9402260374455327,
+      "triageN": 152,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 37,
+        "rate": 1,
+        "ci": [
+          0.9059390425448562,
+          1
+        ]
+      }
+    },
+    {
+      "index": 278,
+      "ticketId": "R143",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9406087422742,
+      "triageN": 153,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 279,
+      "ticketId": "R222",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9406087422742,
+      "triageN": 153,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 280,
+      "ticketId": "R297",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9409865785342117,
+      "triageN": 154,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 281,
+      "ticketId": "R079",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9413596385256455,
+      "triageN": 155,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 282,
+      "ticketId": "R164",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9417280122304947,
+      "triageN": 156,
+      "triageAgree50": {
+        "agree": 38,
+        "n": 38,
+        "rate": 1,
+        "ci": [
+          0.90818706741616,
+          1
+        ]
+      }
+    },
+    {
+      "index": 283,
+      "ticketId": "R006",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.76,
+      "triageBound": 0.9342960136983405,
+      "triageN": 157,
+      "triageAgree50": {
+        "agree": 37,
+        "n": 38,
+        "rate": 0.9736842105263158,
+        "ci": [
+          0.8650482156319973,
+          0.9953395324464698
+        ]
+      }
+    },
+    {
+      "index": 284,
+      "ticketId": "R231",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9342960136983405,
+      "triageN": 157,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 285,
+      "ticketId": "R116",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9342960136983405,
+      "triageN": 157,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 286,
+      "ticketId": "R038",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9347032873980108,
+      "triageN": 158,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 287,
+      "ticketId": "R014",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9351055441084475,
+      "triageN": 159,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 288,
+      "ticketId": "R019",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9355028759463813,
+      "triageN": 160,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    },
+    {
+      "index": 289,
+      "ticketId": "R121",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9355028759463813,
+      "triageN": 160,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 290,
+      "ticketId": "R175",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.7,
+      "triageBound": 0.9355028759463813,
+      "triageN": 160,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 291,
+      "ticketId": "R044",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9358953727875896,
+      "triageN": 161,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 292,
+      "ticketId": "R184",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9358953727875896,
+      "triageN": 161,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 293,
+      "ticketId": "R194",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.7,
+      "triageBound": 0.9358953727875896,
+      "triageN": 161,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 294,
+      "ticketId": "R046",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.7,
+      "triageBound": 0.9362831223345915,
+      "triageN": 162,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 295,
+      "ticketId": "R059",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0.7,
+      "triageBound": 0.9362831223345915,
+      "triageN": 162,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 296,
+      "ticketId": "R002",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.7,
+      "triageBound": 0.9366662101819536,
+      "triageN": 163,
+      "triageAgree50": {
+        "agree": 34,
+        "n": 35,
+        "rate": 0.9714285714285714,
+        "ci": [
+          0.8546659090672867,
+          0.9949386386341464
+        ]
+      }
+    },
+    {
+      "index": 297,
+      "ticketId": "R298",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.937044719879216,
+      "triageN": 164,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 298,
+      "ticketId": "R026",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.72,
+      "triageBound": 0.9374187329915951,
+      "triageN": 165,
+      "triageAgree50": {
+        "agree": 35,
+        "n": 36,
+        "rate": 0.9722222222222222,
+        "ci": [
+          0.8582996626496918,
+          0.9950797197044302
+        ]
+      }
+    },
+    {
+      "index": 299,
+      "ticketId": "R263",
+      "route": "local",
+      "source": "on_device",
+      "verified": true,
+      "localShare50": 0.74,
+      "triageBound": 0.9377883291585405,
+      "triageN": 166,
+      "triageAgree50": {
+        "agree": 36,
+        "n": 37,
+        "rate": 0.972972972972973,
+        "ci": [
+          0.8617562156243666,
+          0.9952131489450925
+        ]
+      }
+    }
+  ],
+  "groups": {
+    "triage": {
+      "agree": 160,
+      "n": 166,
+      "rate": 0.963855421686747,
+      "ci": [
+        0.9233957449417391,
+        0.9833314644109752
+      ]
+    },
+    "urgency": {
+      "agree": 110,
+      "n": 122,
+      "rate": 0.9016393442622951,
+      "ci": [
+        0.8359212414818843,
+        0.9428355448272535
+      ]
+    }
+  },
+  "shadow": {
+    "eligible": 94,
+    "sampled": 20,
+    "rate": 0.2127659574468085,
+    "ci": [
+      0.14216772302859196,
+      0.305919798025847
+    ],
+    "done": 20,
+    "changed": 6
+  },
+  "cue": {
+    "fired": 85,
+    "queued": 12,
+    "unverified": 0,
+    "raised": 2,
+    "uncheckedDowngrades": 0
+  },
+  "demotions": [
+    {
+      "group": "urgency",
+      "category": "refund_request",
+      "demotedAt": 172,
+      "recoveredAt": null
+    },
+    {
+      "group": "urgency",
+      "category": "billing_charge",
+      "demotedAt": 208,
+      "recoveredAt": null
+    },
+    {
+      "group": "urgency",
+      "category": "warranty_claim",
+      "demotedAt": 297,
+      "recoveredAt": null
+    }
+  ],
+  "latency": {
+    "local": {
+      "n": 94,
+      "p50": 7207.199999988079,
+      "p90": 8421.900000035763
+    },
+    "cloud": {
+      "n": 206,
+      "p50": 2050.100000023842,
+      "p90": 8501.699999988079
+    }
+  },
+  "misses": 0,
+  "bugs": 0
+}

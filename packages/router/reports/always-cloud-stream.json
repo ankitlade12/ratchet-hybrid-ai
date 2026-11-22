@@ -1,0 +1,5776 @@
+{
+  "meta": {
+    "policy": "always-cloud",
+    "run": "stream",
+    "chrome": "Google Chrome 157.0.8103.79",
+    "nano": "2025.8.8.1141 (v3Nano 2025.06.30.1229)",
+    "lockHash": "a9199719ff894a41d4911ee447e5dd5a926491433bd457d3c98c55281fcbeec3",
+    "datasetHash": "cfdadf59ebe1040327c24cf02b91656e90705803403de34d8ae126d3009055de",
+    "seed": 20261116,
+    "shuffleSeed": null,
+    "passes": [
+      {
+        "run": "stream",
+        "tickets": 300,
+        "fixedBank": false
+      }
+    ],
+    "adapter": "recorded",
+    "labConvention": "Recorded outputs replayed in virtual time, not live calls. The replay feeds the next ticket once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and the simulated agent decides 6 s after each ticket's triage settles. Latency runs from a ticket's arrival to its first shown answer, under that answer's route."
+  },
+  "series": [
+    {
+      "index": 0,
+      "ticketId": "R001",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 1,
+      "ticketId": "R002",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 2,
+      "ticketId": "R003",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 3,
+      "ticketId": "R004",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 4,
+      "ticketId": "R005",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 5,
+      "ticketId": "R006",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 6,
+      "ticketId": "R007",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 7,
+      "ticketId": "R008",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 8,
+      "ticketId": "R009",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 9,
+      "ticketId": "R010",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 10,
+      "ticketId": "R011",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 11,
+      "ticketId": "R012",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 12,
+      "ticketId": "R013",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 13,
+      "ticketId": "R014",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 14,
+      "ticketId": "R015",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 15,
+      "ticketId": "R016",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 16,
+      "ticketId": "R017",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 17,
+      "ticketId": "R018",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 18,
+      "ticketId": "R019",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 19,
+      "ticketId": "R020",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 20,
+      "ticketId": "R021",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 21,
+      "ticketId": "R022",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 22,
+      "ticketId": "R023",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 23,
+      "ticketId": "R024",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 24,
+      "ticketId": "R025",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 25,
+      "ticketId": "R026",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 26,
+      "ticketId": "R027",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 27,
+      "ticketId": "R028",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 28,
+      "ticketId": "R029",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 29,
+      "ticketId": "R030",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 30,
+      "ticketId": "R031",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 31,
+      "ticketId": "R032",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 32,
+      "ticketId": "R033",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 33,
+      "ticketId": "R034",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 34,
+      "ticketId": "R035",
+      "route": "deferred",
+      "source": "none",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 35,
+      "ticketId": "R036",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 36,
+      "ticketId": "R037",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 37,
+      "ticketId": "R038",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 38,
+      "ticketId": "R039",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 39,
+      "ticketId": "R040",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 40,
+      "ticketId": "R041",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 41,
+      "ticketId": "R042",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 42,
+      "ticketId": "R043",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 43,
+      "ticketId": "R044",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 44,
+      "ticketId": "R045",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 45,
+      "ticketId": "R046",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 46,
+      "ticketId": "R047",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 47,
+      "ticketId": "R048",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 48,
+      "ticketId": "R049",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 49,
+      "ticketId": "R050",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 50,
+      "ticketId": "R051",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 51,
+      "ticketId": "R052",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 52,
+      "ticketId": "R053",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 53,
+      "ticketId": "R054",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 54,
+      "ticketId": "R055",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 55,
+      "ticketId": "R056",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 56,
+      "ticketId": "R057",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 57,
+      "ticketId": "R058",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 58,
+      "ticketId": "R059",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 59,
+      "ticketId": "R060",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 60,
+      "ticketId": "R061",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 61,
+      "ticketId": "R062",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 62,
+      "ticketId": "R063",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 63,
+      "ticketId": "R064",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 64,
+      "ticketId": "R065",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 65,
+      "ticketId": "R066",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 66,
+      "ticketId": "R067",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 67,
+      "ticketId": "R068",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 68,
+      "ticketId": "R069",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 69,
+      "ticketId": "R070",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 70,
+      "ticketId": "R071",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 71,
+      "ticketId": "R072",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 72,
+      "ticketId": "R073",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 73,
+      "ticketId": "R074",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 74,
+      "ticketId": "R075",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 75,
+      "ticketId": "R076",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 76,
+      "ticketId": "R077",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 77,
+      "ticketId": "R078",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 78,
+      "ticketId": "R079",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 79,
+      "ticketId": "R080",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 80,
+      "ticketId": "R081",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 81,
+      "ticketId": "R082",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 82,
+      "ticketId": "R083",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 83,
+      "ticketId": "R084",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 84,
+      "ticketId": "R085",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 85,
+      "ticketId": "R086",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 86,
+      "ticketId": "R087",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 87,
+      "ticketId": "R088",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 88,
+      "ticketId": "R089",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 89,
+      "ticketId": "R090",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 90,
+      "ticketId": "R091",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 91,
+      "ticketId": "R092",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 92,
+      "ticketId": "R093",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 93,
+      "ticketId": "R094",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 94,
+      "ticketId": "R095",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 95,
+      "ticketId": "R096",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 96,
+      "ticketId": "R097",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 97,
+      "ticketId": "R098",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 98,
+      "ticketId": "R099",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 99,
+      "ticketId": "R100",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 100,
+      "ticketId": "R101",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 101,
+      "ticketId": "R102",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 102,
+      "ticketId": "R103",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 103,
+      "ticketId": "R104",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 104,
+      "ticketId": "R105",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 105,
+      "ticketId": "R106",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 106,
+      "ticketId": "R107",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 107,
+      "ticketId": "R108",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 108,
+      "ticketId": "R109",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 109,
+      "ticketId": "R110",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 110,
+      "ticketId": "R111",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 111,
+      "ticketId": "R112",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 112,
+      "ticketId": "R113",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 113,
+      "ticketId": "R114",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 114,
+      "ticketId": "R115",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 115,
+      "ticketId": "R116",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 116,
+      "ticketId": "R117",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 117,
+      "ticketId": "R118",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 118,
+      "ticketId": "R119",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 119,
+      "ticketId": "R120",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 120,
+      "ticketId": "R121",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 121,
+      "ticketId": "R122",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 122,
+      "ticketId": "R123",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 123,
+      "ticketId": "R124",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 124,
+      "ticketId": "R125",
+      "route": "deferred",
+      "source": "none",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 125,
+      "ticketId": "R126",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 126,
+      "ticketId": "R127",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 127,
+      "ticketId": "R128",
+      "route": "deferred",
+      "source": "none",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 128,
+      "ticketId": "R129",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 129,
+      "ticketId": "R130",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 130,
+      "ticketId": "R131",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 131,
+      "ticketId": "R132",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 132,
+      "ticketId": "R133",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 133,
+      "ticketId": "R134",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 134,
+      "ticketId": "R135",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 135,
+      "ticketId": "R136",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 136,
+      "ticketId": "R137",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 137,
+      "ticketId": "R138",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 138,
+      "ticketId": "R139",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 139,
+      "ticketId": "R140",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 140,
+      "ticketId": "R141",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 141,
+      "ticketId": "R142",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 142,
+      "ticketId": "R143",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 143,
+      "ticketId": "R144",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 144,
+      "ticketId": "R145",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 145,
+      "ticketId": "R146",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 146,
+      "ticketId": "R147",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 147,
+      "ticketId": "R148",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 148,
+      "ticketId": "R149",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 149,
+      "ticketId": "R150",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 150,
+      "ticketId": "R151",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 151,
+      "ticketId": "R152",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 152,
+      "ticketId": "R153",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 153,
+      "ticketId": "R154",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 154,
+      "ticketId": "R155",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 155,
+      "ticketId": "R156",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 156,
+      "ticketId": "R157",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 157,
+      "ticketId": "R158",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 158,
+      "ticketId": "R159",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 159,
+      "ticketId": "R160",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 160,
+      "ticketId": "R161",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 161,
+      "ticketId": "R162",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 162,
+      "ticketId": "R163",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 163,
+      "ticketId": "R164",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 164,
+      "ticketId": "R165",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 165,
+      "ticketId": "R166",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 166,
+      "ticketId": "R167",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 167,
+      "ticketId": "R168",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 168,
+      "ticketId": "R169",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 169,
+      "ticketId": "R170",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 170,
+      "ticketId": "R171",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 171,
+      "ticketId": "R172",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 172,
+      "ticketId": "R173",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 173,
+      "ticketId": "R174",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 174,
+      "ticketId": "R175",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 175,
+      "ticketId": "R176",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 176,
+      "ticketId": "R177",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 177,
+      "ticketId": "R178",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 178,
+      "ticketId": "R179",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 179,
+      "ticketId": "R180",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 180,
+      "ticketId": "R181",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 181,
+      "ticketId": "R182",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 182,
+      "ticketId": "R183",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 183,
+      "ticketId": "R184",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 184,
+      "ticketId": "R185",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 185,
+      "ticketId": "R186",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 186,
+      "ticketId": "R187",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 187,
+      "ticketId": "R188",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 188,
+      "ticketId": "R189",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 189,
+      "ticketId": "R190",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 190,
+      "ticketId": "R191",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 191,
+      "ticketId": "R192",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 192,
+      "ticketId": "R193",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 193,
+      "ticketId": "R194",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 194,
+      "ticketId": "R195",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 195,
+      "ticketId": "R196",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 196,
+      "ticketId": "R197",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 197,
+      "ticketId": "R198",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 198,
+      "ticketId": "R199",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 199,
+      "ticketId": "R200",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 200,
+      "ticketId": "R201",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 201,
+      "ticketId": "R202",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 202,
+      "ticketId": "R203",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 203,
+      "ticketId": "R204",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 204,
+      "ticketId": "R205",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 205,
+      "ticketId": "R206",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 206,
+      "ticketId": "R207",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 207,
+      "ticketId": "R208",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 208,
+      "ticketId": "R209",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 209,
+      "ticketId": "R210",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 210,
+      "ticketId": "R211",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 211,
+      "ticketId": "R212",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 212,
+      "ticketId": "R213",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 213,
+      "ticketId": "R214",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 214,
+      "ticketId": "R215",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 215,
+      "ticketId": "R216",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 216,
+      "ticketId": "R217",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 217,
+      "ticketId": "R218",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 218,
+      "ticketId": "R219",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 219,
+      "ticketId": "R220",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 220,
+      "ticketId": "R221",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 221,
+      "ticketId": "R222",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 222,
+      "ticketId": "R223",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 223,
+      "ticketId": "R224",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 224,
+      "ticketId": "R225",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 225,
+      "ticketId": "R226",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 226,
+      "ticketId": "R227",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 227,
+      "ticketId": "R228",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 228,
+      "ticketId": "R229",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 229,
+      "ticketId": "R230",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 230,
+      "ticketId": "R231",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 231,
+      "ticketId": "R232",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 232,
+      "ticketId": "R233",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 233,
+      "ticketId": "R234",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 234,
+      "ticketId": "R235",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 235,
+      "ticketId": "R236",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 236,
+      "ticketId": "R237",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 237,
+      "ticketId": "R238",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 238,
+      "ticketId": "R239",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 239,
+      "ticketId": "R240",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 240,
+      "ticketId": "R241",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 241,
+      "ticketId": "R242",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 242,
+      "ticketId": "R243",
+      "route": "deferred",
+      "source": "none",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 243,
+      "ticketId": "R244",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 244,
+      "ticketId": "R245",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 245,
+      "ticketId": "R246",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 246,
+      "ticketId": "R247",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 247,
+      "ticketId": "R248",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 248,
+      "ticketId": "R249",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 249,
+      "ticketId": "R250",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 250,
+      "ticketId": "R251",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 251,
+      "ticketId": "R252",
+      "route": "deferred",
+      "source": "none",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 252,
+      "ticketId": "R253",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 253,
+      "ticketId": "R254",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 254,
+      "ticketId": "R255",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 255,
+      "ticketId": "R256",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 256,
+      "ticketId": "R257",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 257,
+      "ticketId": "R258",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 258,
+      "ticketId": "R259",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 259,
+      "ticketId": "R260",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 260,
+      "ticketId": "R261",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 261,
+      "ticketId": "R262",
+      "route": "deferred",
+      "source": "none",
+      "verified": false,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 262,
+      "ticketId": "R263",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 263,
+      "ticketId": "R264",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 264,
+      "ticketId": "R265",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 265,
+      "ticketId": "R266",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 266,
+      "ticketId": "R267",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 267,
+      "ticketId": "R268",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 268,
+      "ticketId": "R269",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 269,
+      "ticketId": "R270",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 270,
+      "ticketId": "R271",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 271,
+      "ticketId": "R272",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 272,
+      "ticketId": "R273",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 273,
+      "ticketId": "R274",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 274,
+      "ticketId": "R275",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 275,
+      "ticketId": "R276",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 276,
+      "ticketId": "R277",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 277,
+      "ticketId": "R278",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 278,
+      "ticketId": "R279",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 279,
+      "ticketId": "R280",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 280,
+      "ticketId": "R281",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 281,
+      "ticketId": "R282",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 282,
+      "ticketId": "R283",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 283,
+      "ticketId": "R284",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 284,
+      "ticketId": "R285",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 285,
+      "ticketId": "R286",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 286,
+      "ticketId": "R287",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 287,
+      "ticketId": "R288",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 288,
+      "ticketId": "R289",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 289,
+      "ticketId": "R290",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 290,
+      "ticketId": "R291",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 291,
+      "ticketId": "R292",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 292,
+      "ticketId": "R293",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 293,
+      "ticketId": "R294",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 294,
+      "ticketId": "R295",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 295,
+      "ticketId": "R296",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 296,
+      "ticketId": "R297",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 297,
+      "ticketId": "R298",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 298,
+      "ticketId": "R299",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "index": 299,
+      "ticketId": "R300",
+      "route": "cloud",
+      "source": "in_cloud",
+      "verified": true,
+      "localShare50": 0,
+      "triageBound": null,
+      "triageN": 0,
+      "triageAgree50": {
+        "agree": 0,
+        "n": 0,
+        "rate": null,
+        "ci": [
+          0,
+          1
+        ]
+      }
+    }
+  ],
+  "groups": {
+    "triage": {
+      "agree": 0,
+      "n": 0,
+      "rate": null,
+      "ci": [
+        0,
+        1
+      ]
+    },
+    "urgency": {
+      "agree": 0,
+      "n": 0,
+      "rate": null,
+      "ci": [
+        0,
+        1
+      ]
+    }
+  },
+  "shadow": {
+    "eligible": 0,
+    "sampled": 0,
+    "rate": null,
+    "ci": [
+      0,
+      1
+    ],
+    "done": 0,
+    "changed": 0
+  },
+  "cue": {
+    "fired": 85,
+    "queued": 0,
+    "unverified": 0,
+    "raised": 0,
+    "uncheckedDowngrades": 0
+  },
+  "demotions": [],
+  "latency": {
+    "local": {
+      "n": 0,
+      "p50": null,
+      "p90": null
+    },
+    "cloud": {
+      "n": 294,
+      "p50": 1909.5999999642372,
+      "p90": 3283.600000023842
+    }
+  },
+  "misses": 0,
+  "bugs": 0
+}
