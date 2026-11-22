@@ -107,6 +107,117 @@ describe('Confirm', () => {
     );
     expect(needs).toEqual(['high_check_pending', 'high_unverified']);
   });
+
+  test('while the check is pending, the chosen High becomes the final urgency, confirmed', () => {
+    const at = ANSWER_AT + 1500;
+    const decision = confirmDecision(
+      ticket({ urgencyState: 'high_check_pending' }).view(),
+      'high',
+      at,
+    );
+    expect(decision).toEqual({
+      label: { ...NANO, urgency: 'high' },
+      reason: 'confirmed',
+      at,
+      urgencyChanged: false,
+    });
+    // Nano said medium and the agent's final answer is high: an urgency disagreement.
+    expect(recorded(decision)).toEqual({ record: true, triage: true, urgency: false });
+  });
+
+  test('another chosen urgency becomes the final label’s urgency', () => {
+    const decision = confirmDecision(
+      ticket({ urgencyState: 'high_unverified' }).view(),
+      'medium',
+      ANSWER_AT + 1500,
+    );
+    expect(decision).toMatchObject({ label: NANO, reason: 'confirmed', urgencyChanged: true });
+  });
+
+  test('Esc in the urgency picker (no choice) yields no decision', () => {
+    for (const urgencyState of ['high_check_pending', 'high_unverified'] as const) {
+      expect(confirmDecision(ticket({ urgencyState }).view(), null, ANSWER_AT + 1500)).toBeNull();
+    }
+  });
+
+  test('after any review, Confirm gives way and builds nothing', () => {
+    const t = ticket();
+    t.push({ type: 'finalized', reason: 'corrected', label: NANO }, ANSWER_AT + 500);
+    expect(confirmDecision(t.view(), null, ANSWER_AT + 900)).toBeNull();
+  });
+});
+
+describe('before the answer', () => {
+  test('there is nothing to confirm, correct or copy', () => {
+    const streaming = initView({
+      id: 't-1',
+      text: TEXT,
+      source: { kind: 'paste' },
+      localOnly: false,
+      createdAt: 0,
+    });
+    const at = ANSWER_AT + MIN_DWELL_MS;
+    expect(confirmDecision(streaming, null, at)).toBeNull();
+    expect(
+      correctionDecision(streaming, { key: 'category', value: 'damaged_item' }, at),
+    ).toBeNull();
+    expect(copyDecision(streaming, at, MIN_DWELL_MS)).toBeNull();
+  });
+});
+
+describe('a field edit', () => {
+  test('finalizes as corrected with exactly the typed string, trimmed at both ends', () => {
+    const decision = correctionDecision(
+      ticket().view(),
+      { key: 'order_id', value: '  NW-20419 \t' },
+      ANSWER_AT + 900,
+    );
+    expect(decision).toMatchObject({
+      label: { ...NANO, order_id: 'NW-20419' },
+      reason: 'corrected',
+      urgencyChanged: false,
+    });
+  });
+
+  test('a value equal to the shown one after trimming records nothing', () => {
+    expect(
+      correctionDecision(ticket().view(), { key: 'order_id', value: ' NW-20417  ' }, ANSWER_AT),
+    ).toBeNull();
+  });
+
+  test('an amount stays verbatim, and clearing a field records the empty value', () => {
+    const view = ticket().view();
+    expect(
+      correctionDecision(view, { key: 'amount', value: '$64.5' }, ANSWER_AT)?.label.amount,
+    ).toBe('$64.5');
+    expect(
+      correctionDecision(view, { key: 'customer_name', value: '   ' }, ANSWER_AT)?.label
+        .customer_name,
+    ).toBe('');
+  });
+
+  test('a category correction while the check is pending keeps the fail-safe High', () => {
+    const decision = correctionDecision(
+      ticket({ urgencyState: 'high_check_pending' }).view(),
+      { key: 'category', value: 'damaged_item' },
+      ANSWER_AT + 900,
+    );
+    expect(decision).toMatchObject({
+      label: { ...NANO, category: 'damaged_item', urgency: 'high' },
+      urgencyChanged: false,
+    });
+    expect(recorded(decision).urgency).toBeNull();
+  });
+
+  test('an explicit urgency choice while the check is pending counts, even back to Nano’s value', () => {
+    const decision = correctionDecision(
+      ticket({ urgencyState: 'high_check_pending' }).view(),
+      { key: 'urgency', value: 'medium' },
+      ANSWER_AT + 900,
+    );
+    expect(decision).toMatchObject({ label: NANO, reason: 'corrected', urgencyChanged: true });
+    expect(recorded(decision).urgency).toBe(true);
+  });
 });
 
 describe('a correction', () => {
