@@ -78,6 +78,8 @@ export type AnswerView = {
   verified: boolean;
   route: Route;
   urgencyState: UrgencyState;
+  // The answer event's time: a Copy counts only MIN_DWELL_MS after it (D-19).
+  at: number;
 };
 export type FinalizedView = {
   reason: FinalizeReason;
@@ -418,6 +420,7 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         verified: event.verified,
         route: event.route,
         urgencyState: event.urgencyState,
+        at: event.at,
       };
       const base = { ...view, answer, urgencyState: event.urgencyState, route: event.route };
       if (event.answer === null) {

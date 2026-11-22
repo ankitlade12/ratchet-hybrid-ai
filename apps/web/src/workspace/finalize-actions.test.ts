@@ -2,7 +2,6 @@
 // decision the record card (and later the draft card) can send is fed to finalizeOutcomes here, and
 // the router-backed cases drive Phase 2's router with them: only a correction, a Confirm or a Copy
 // after the dwell reaches the bank, and moving on or an early Copy leaves it untouched.
-import { createHash } from 'node:crypto';
 import {
   createMemoryExampleStore,
   createMemoryTicketStore,
@@ -15,6 +14,7 @@ import {
   MIN_DWELL_MS,
   type ModelAdapter,
   POLICIES,
+  sha256Hex,
   type TicketEvent,
   type TicketEventBody,
   type TriageAnswer,
@@ -146,7 +146,9 @@ describe('a correction', () => {
     expect(
       correctionDecision(view, { key: 'category', value: 'shipping_delay' }, ANSWER_AT + 900),
     ).toBeNull();
-    expect(correctionDecision(view, { key: 'urgency', value: 'medium' }, ANSWER_AT + 900)).toBeNull();
+    expect(
+      correctionDecision(view, { key: 'urgency', value: 'medium' }, ANSWER_AT + 900),
+    ).toBeNull();
   });
 
   test('a further change is a revision of the final label, never of the first answer', () => {
@@ -260,7 +262,7 @@ function routerRig() {
     config: POLICIES.ratchet.config,
     clock: createRealClock(),
     rng: { next: () => 0.99 },
-    hash: async (text) => createHash('sha256').update(text).digest('hex'),
+    hash: sha256Hex,
     versionKeys: { triage: 'v-triage', urgency: 'v-urgency', draft: 'v-draft' },
   });
   const views = new Map<string, WorkspaceView>();
