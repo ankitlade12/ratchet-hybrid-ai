@@ -686,7 +686,8 @@ function Card({
               type="button"
               class="text-button receipt-explain"
               aria-expanded={explainerOpen ? 'true' : 'false'}
-              aria-controls={explainerId}
+              // Only while the explainer is there to name (code review B IN-09).
+              aria-controls={explainerOpen ? explainerId : undefined}
               onClick={() => setExplainerOpen((open) => !open)}
             >
               Explain this draft

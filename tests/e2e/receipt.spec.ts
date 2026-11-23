@@ -196,6 +196,22 @@ test('E toggles the explainer, and a click on the receipt opens it too', async (
   await expect(explainer).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(explainer).toHaveCount(0);
+
+  // aria-controls names the explainer only while it is there to name (code review B IN-09), on
+  // the triage receipt and on the draft's.
+  for (const [where, name] of [
+    [record, 'Explain this answer'],
+    [page.getByRole('region', { name: 'Draft reply' }), 'Explain this draft'],
+  ] as const) {
+    const toggle = where.getByRole('button', { name });
+    await expect(toggle).not.toHaveAttribute('aria-controls');
+    await toggle.click();
+    const id = await toggle.getAttribute('aria-controls');
+    expect(id).not.toBeNull();
+    await expect(page.locator(`[id="${id}"]`)).toBeVisible();
+    await toggle.click();
+    await expect(toggle).not.toHaveAttribute('aria-controls');
+  }
 });
 
 test('term help opens with Enter, takes focus, and closes with Esc back to its “?”', async ({
