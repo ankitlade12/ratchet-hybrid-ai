@@ -166,16 +166,20 @@ function whereTextWent({ view, online }: ReceiptInput): ReceiptLines['line2'] {
 }
 
 // W14's record card note for Local only turned on mid-ticket (D-23, the honest "already sent"):
-// when, then what was sent before and when, from the ledger, or that nothing was. Null for a ticket
-// that was Local only from the start or isn't Local only.
+// when, then what was sent before and when, or that nothing was. Null for a ticket that was Local
+// only from the start or isn't Local only. It names the sends line 2 names (sentKinds: the ledger
+// and any cloud.send its read hasn't caught up with), with no time filter: nothing is sent once the
+// router's flag is set, and a write-ahead that lands after the click is one it then cancelled,
+// which the conservative ledger still counts (code review B WR-01).
 export function localOnlyNote(view: WorkspaceView, now: number): string | null {
   const since = view.localOnlySince;
   if (since === null) return null;
   const from = `Local only from ${formatTime(since, now)}.`;
-  const before = view.ledger.filter((entry) => entry.at <= since);
-  if (before.length === 0) return `${from} Nothing was sent to the cloud.`;
-  const times = [...new Set(before.map((entry) => formatTime(entry.at, now)))];
-  return `${from} Already sent before that: ${kindsPhrase(before.map((entry) => entry.kind))}, ${joinPhrases(times)}.`;
+  const kinds = sentKinds(view);
+  if (kinds.length === 0) return `${from} Nothing was sent to the cloud.`;
+  const times = [...new Set(view.ledger.map((entry) => formatTime(entry.at, now)))];
+  const when = times.length === 0 ? '' : `, ${joinPhrases(times)}`;
+  return `${from} Already sent before that: ${kindsPhrase(kinds)}${when}.`;
 }
 
 // W7c's trust text: the low end floored, always with n; at n = 0 never the prior's 10%.

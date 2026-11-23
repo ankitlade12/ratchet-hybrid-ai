@@ -459,6 +459,42 @@ describe('Local only turned on mid-ticket (W14, R15)', () => {
     expect(lines(view).line2.text).toBe('Text stayed on this device (local only)');
   });
 
+  // The note and the receipt read the same sends: never "Nothing was sent" over a receipt that says
+  // text was sent (code review B WR-01; T-03-11, nothing ever understates a send).
+  test('a send the ledger read hasn’t caught up with is named, as line 2 names it', () => {
+    const view = viewOf([
+      trustAt(PRACTICING),
+      received(),
+      retrieved(),
+      gate(1, ['trust_low']),
+      routed('cloud', ['trust_low']),
+      ...cloudCall('triage'),
+      answered('in_cloud', true, 'cloud'),
+      { kind: 'local-only-on', at: at(45) },
+    ]);
+    expect(lines(view).line2.text).toBe(
+      'Text sent to the cloud for triage before you turned on Local only. Nothing more will be sent.',
+    );
+    expect(localOnlyNote(view, now)).toBe(
+      'Local only from 10:45 AM. Already sent before that: triage.',
+    );
+  });
+
+  test('a write-ahead that landed just after the click is named too, with its time', () => {
+    const view = cloudAnswered({
+      extra: [
+        { kind: 'local-only-on', at: at(45) },
+        ledger(sent('triage', at(41)), sent('cue', at(46))),
+      ],
+    });
+    expect(lines(view).line2.text).toBe(
+      'Text sent to the cloud for triage and an urgency check before you turned on Local only. Nothing more will be sent.',
+    );
+    expect(localOnlyNote(view, now)).toBe(
+      'Local only from 10:45 AM. Already sent before that: triage and an urgency check, 10:41 AM and 10:46 AM.',
+    );
+  });
+
   test('a ticket Local only from the start has no note', () => {
     expect(
       localOnlyNote(viewOf([received({ localOnly: true })], { localOnly: true }), START),
