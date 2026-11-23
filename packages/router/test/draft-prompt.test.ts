@@ -34,7 +34,7 @@ const FIXTURE_LABEL: TriageAnswer = {
 // Every released draft prompt version with its golden hash. A changed render under a version
 // already here fails; a new version joins with its own hash (and moves the draft trust key).
 const RELEASED: Readonly<Record<string, string>> = {
-  'draft-1': '0000000000000000000000000000000000000000000000000000000000000000',
+  'draft-1': 'f658a707a2a8ef198a7562d7ddd7b1e1b21a0575864b83013e1a0db2a0a703f2',
 };
 
 function golden(parts: { version?: string; system?: string; render?: string; reserve?: number }) {

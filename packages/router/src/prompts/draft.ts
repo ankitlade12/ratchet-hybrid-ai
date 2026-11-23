@@ -4,6 +4,8 @@
 // question to the customer. The ticket goes in Phase 2's escaped nonce delimiters, with the label
 // the agent was shown. Phase 3 freezes it in its own golden test and version key, never in
 // prompts.lock.json (D-06): changing it moves only the draft group's trust.
+import { DRAFT_OUTPUT_RESERVE } from '../runtime/draft-constants.ts';
+import { DEVICE_TOKEN_CAP, estimateTokens } from './fit.ts';
 import { answerJson, type PromptTicket, ticketBlock } from './prompt.ts';
 import { type Category, FIELDS, type FieldKey, STORE, type TriageAnswer } from './taxonomy.ts';
 
@@ -77,8 +79,15 @@ export function buildDraftPrompt(
   ].join('\n');
 }
 
-// Plan 03-12 Task 2: contract stubs until the draft prompt is pinned and fitted.
-export const DRAFT_GROUP_HASH: string = 'unpinned';
-export function draftFitsDevice(_prompt: string): boolean {
-  return true;
+// The draft group's hash (D-05, D-06): sha256 of the canonical JSON of the version, the system
+// prompt, test/draft-prompt.test.ts's fixed render and the output reserve, written from the test's
+// computed value. It feeds the draft trust version key, so a new value restarts only draft trust.
+export const DRAFT_GROUP_HASH: string =
+  'f658a707a2a8ef198a7562d7ddd7b1e1b21a0575864b83013e1a0db2a0a703f2';
+
+// Whether a draft prompt fits Nano (D-10): its estimate, with the system prompt, by ceil(chars / 3),
+// within the device cap less the draft's output reserve. One that doesn't drafts in the cloud, or
+// is too long for the device when the ticket can't use the cloud.
+export function draftFitsDevice(prompt: string): boolean {
+  return estimateTokens(SYSTEM_PROMPT_DRAFT, prompt) <= DEVICE_TOKEN_CAP - DRAFT_OUTPUT_RESERVE;
 }

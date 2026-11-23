@@ -497,7 +497,13 @@ export default function Workspace() {
                 }
               />
               {/* W11: the draft follows the record, in the panel's column and the tab's right one. */}
-              <DraftCard view={view} runtime={runtime} interactive purged={view.text === ''} />
+              <DraftCard
+                view={view}
+                runtime={runtime}
+                interactive
+                purged={view.text === ''}
+                cloud={{ online: shellView.online, ...shellView.cloud }}
+              />
             </>
           ) : (
             <div class="card teaching-card">

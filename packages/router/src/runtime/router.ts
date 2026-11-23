@@ -67,6 +67,7 @@ import { cleanTicket } from '../prompts/clean.ts';
 import {
   buildDraftPrompt,
   DRAFT_PROMPT_VERSION,
+  draftFitsDevice,
   missingDetails,
   SYSTEM_PROMPT_DRAFT,
 } from '../prompts/draft.ts';
@@ -187,6 +188,10 @@ type TicketState = {
   // is running for it in this instance.
   draft: DraftRecord | null;
   drafting: boolean;
+  // The Regenerates asked for on this revision, and the label the agent last finalized, which a
+  // draft drafts from once there is one (the label the agent sees).
+  regenerations: number;
+  label: TriageAnswer | null;
 };
 // The device request's prompt as a retried sample rebuilds it (ROUTE-08): the prompt, its hash and
 // how many bank examples it carries.
@@ -262,6 +267,8 @@ export function createRouter(deps: RouterDeps): Router {
       devicePrompt: null,
       draft: null,
       drafting: false,
+      regenerations: 0,
+      label: null,
       flagged: false,
       exampleIds: [],
       gate1: null,
@@ -316,6 +323,7 @@ export function createRouter(deps: RouterDeps): Router {
           }),
       // Only a ticket with a finished draft keeps one (plan 03-12).
       ...(state.draft === null ? {} : { draft: { ...state.draft } }),
+      ...(state.label === null ? {} : { label: { ...state.label } }),
     };
   }
 
@@ -360,6 +368,8 @@ export function createRouter(deps: RouterDeps): Router {
             },
       draft: snapshot.draft === undefined ? null : { ...snapshot.draft },
       drafting: false,
+      regenerations: snapshot.draft?.regenerations ?? 0,
+      label: snapshot.label === undefined ? null : { ...snapshot.label },
     };
     states.set(ticketId, state);
     return state;
@@ -984,6 +994,7 @@ export function createRouter(deps: RouterDeps): Router {
     });
     if (!outcomes.record) return;
     state.finalized = true;
+    state.label = { ...decision.label };
     state.emit({ type: 'finalized', reason: decision.reason, label: decision.label });
     if (
       decision.reason === 'confirmed' ||
@@ -1500,7 +1511,7 @@ export function createRouter(deps: RouterDeps): Router {
       if (request.reason === 'auto' && state.draft !== null) return;
       state.drafting = true;
       try {
-        await runDraft(state, request.reason, state.shown);
+        await runDraft(state, request.reason, state.label ?? state.shown);
       } finally {
         state.drafting = false;
       }
@@ -1521,12 +1532,45 @@ export function createRouter(deps: RouterDeps): Router {
       label,
       missingDetails(label),
     );
-    const deviceAnswered = state.source === 'on_device' || state.source === 'vote';
-    if (deviceAnswered && reason !== 'regenerate' && reason !== 'fallback') {
-      await deviceDraft(state, reason, prompt, emit, live);
+    const block = draftCloudBlock(state);
+    if (reason === 'regenerate') {
+      // Regenerate always uses the cloud (D-09): refused, with nothing written, where the ticket's
+      // text can't leave the device. It is the agent's miss for the draft it replaces (D-11).
+      if (block !== null) {
+        emit({ type: 'draft.unavailable', reason: block, error: null });
+        return;
+      }
+      await recordDraftOutcome(state, {
+        action: 'regenerated',
+        finalText: '',
+        at: deps.clock.now(),
+      });
+      state.regenerations += 1;
+      if (state.draft !== null)
+        state.draft = { ...state.draft, regenerations: state.regenerations };
+      if (emit({ type: 'draft.regenerate' }) === null) return;
+      await save(state);
+      await cloudDraft(state, reason, prompt, emit, live);
       return;
     }
-    await cloudDraft(state, reason, prompt, emit, live);
+    // Offline or Local only, the draft runs on the device only; otherwise it follows the answer.
+    const onDevice =
+      reason !== 'fallback' &&
+      (block !== null || state.source === 'on_device' || state.source === 'vote');
+    if (!onDevice) {
+      await cloudDraft(state, reason, prompt, emit, live);
+      return;
+    }
+    if (!draftFitsDevice(prompt)) {
+      if (block !== null) {
+        emit({ type: 'draft.unavailable', reason: 'too_long_for_device', error: null });
+        return;
+      }
+      // Too long for Nano's draft limit: the cloud drafts it, under the reason it was asked for.
+      await cloudDraft(state, reason, prompt, emit, live);
+      return;
+    }
+    await deviceDraft(state, reason, prompt, emit, live);
   }
 
   // A device draft: the probe, then the lane's draft class, then one call with the draft watchdog
@@ -1546,12 +1590,15 @@ export function createRouter(deps: RouterDeps): Router {
       state.policy,
       deps.hash,
     );
-    const failed = (error: CapturedError | null): void => {
-      emit({
-        type: 'draft.unavailable',
-        reason: draftCloudBlock(state) ?? 'nano_unavailable',
-        error,
-      });
+    // Nano couldn't draft it: the cloud does, labeled, when the ticket may use the cloud now
+    // (D-09); offline or Local only, the draft is unavailable on this device, never the cloud.
+    const failed = async (error: CapturedError | null): Promise<void> => {
+      const block = draftCloudBlock(state);
+      if (block !== null) {
+        emit({ type: 'draft.unavailable', reason: block, error });
+        return;
+      }
+      await cloudDraft(state, 'fallback', prompt, emit, live);
     };
     if (lane.zombie()) return failed(null);
     let availability: Availability = 'unavailable';
@@ -1595,7 +1642,14 @@ export function createRouter(deps: RouterDeps): Router {
       lane.markZombie(call);
       return failed(null);
     }
-    if (!outcome.ok) return failed(captureError('device', outcome.error));
+    if (!outcome.ok) {
+      // A bug row (D-41) is said as one, as triage says it, and the draft still falls back.
+      const failure = failureEvent('device', outcome.error);
+      if (failure.type === 'error.bug') {
+        emit({ type: 'error.bug', error: failure.error, where: 'draft:device.generate' });
+      }
+      return failed(captureError('device', outcome.error));
+    }
     if (outcome.value.text.trim() === '') return failed(emptyDraft('device').captured);
     await finishDraft(state, emit, 'device', reason, request.promptHash, outcome.value);
   }
@@ -1640,7 +1694,7 @@ export function createRouter(deps: RouterDeps): Router {
     });
     // A newer revision or Local only can arrive while the entry is written.
     if (!live()) return;
-    if (permitCloud(ticket, 'draft') === null) return unavailable('local_only');
+    if (permitCloud(state.input, 'draft') === null) return unavailable('local_only');
     emit({ type: 'draft.started', tier: 'cloud', reason, promptHash: request.promptHash });
     emit({ type: 'cloud.send', kind: 'draft', promptHash: request.promptHash });
     const controller = new AbortController();
@@ -1716,7 +1770,7 @@ export function createRouter(deps: RouterDeps): Router {
       textHash,
       doneAt: done.at,
       latencyMs: result.latencyMs,
-      regenerations: state.draft?.regenerations ?? 0,
+      regenerations: state.regenerations,
     };
     await save(state);
   }

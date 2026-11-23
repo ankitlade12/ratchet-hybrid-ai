@@ -1,4 +1,4 @@
-import { type FieldGroup, versionKey } from '@ratchet/router';
+import { DRAFT_GROUP_HASH, type FieldGroup, versionKey } from '@ratchet/router';
 // The committed freeze, imported at build time and never written (D-05, D-06): its lockHash is
 // stamped into the overnight recordings.
 import lock from '../../../../packages/router/prompts.lock.json' with { type: 'json' };
@@ -46,9 +46,10 @@ export function browserParts(nav: NavigatorLike | undefined): BrowserParts {
 }
 
 // Production trust version keys (D-05): triage and urgency from the lock's group hashes, draft from
-// the lock's draft hash ("unfrozen" until plan 03-12 adds the draft golden hash), the clamped
-// teacher model ID, and the browser parts. A lock that fails lockVersions' checks throws, so the
-// Workspace never learns under a key it cannot vouch for.
+// the draft prompt's own golden hash (plan 03-12, D-06: the lock's draft group stays "unfrozen" and
+// is still checked, but no longer used for the key), the clamped teacher model ID, and the browser
+// parts. A lock that fails lockVersions' checks throws, so the Workspace never learns under a key it
+// cannot vouch for.
 export function productionVersionKeys(
   frozen: PromptsLockLike,
   env: { teacherModelId: string } & BrowserParts,
@@ -64,7 +65,7 @@ export function productionVersionKeys(
     if (!valid) throw new TypeError(`prompts-lock.groups.${group}.hash is missing or malformed`);
     keys[group] = versionKey(group, {
       teacherModelId: part(env.teacherModelId),
-      groupHash: hash,
+      groupHash: group === 'draft' ? DRAFT_GROUP_HASH : hash,
       chromeMajor: part(env.chromeMajor),
       browserBrand: part(env.browserBrand),
     });

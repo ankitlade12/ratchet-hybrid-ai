@@ -185,6 +185,9 @@ export type TicketSnapshot = {
   // Regenerate, so another instance can record its draft trust outcome or regenerate it. Written
   // only once a draft exists; plan 03-13 blanks its text at purge.
   draft?: DraftRecord;
+  // Plan 03-12: the label the agent last finalized, so a later draft (a Regenerate after a
+  // correction) drafts from what the card shows. Written only after a finalize.
+  label?: TriageAnswer;
 };
 
 // The draft a ticket's snapshot keeps (D-11): who drafted it and why, the prompt's hash, the text

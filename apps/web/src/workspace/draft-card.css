@@ -100,3 +100,33 @@
   font-variant-numeric: tabular-nums lining-nums;
   color: var(--color-ink-secondary);
 }
+
+/* W11: a draft that couldn't run is a caution notice (§9.7), with Retry draft as its one action. */
+.draft-unavailable .disabled-reason {
+  margin-block-start: calc(-1 * var(--space-1));
+}
+
+/* W11: a draft that stopped before it finished: the note, then its one action. */
+.draft-stopped {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+/* "Copy draft" and "Copied" (W11) share one grid cell; the hidden one keeps the width and leaves
+   the accessible name. */
+.draft-copy-label {
+  display: inline-grid;
+}
+
+.draft-copy-label > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.draft-copy-label > .is-hidden {
+  visibility: hidden;
+}
