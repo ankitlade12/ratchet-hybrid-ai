@@ -190,10 +190,13 @@ export function cloudAnswered(
 
 // R4 and R5: a cloud route whose triage was sent and then timed out or failed, so Nano's answer is
 // shown, unverified.
-export function deadlineFallback(failure: 'timeout' | 'error'): WorkspaceView {
+export function deadlineFallback(
+  failure: 'timeout' | 'error',
+  options: { deadlineMs?: number; status?: number; extra?: Step[] } = {},
+): WorkspaceView {
   const ended: Step =
     failure === 'timeout'
-      ? { type: 'cloud.timeout', kind: 'triage', deadlineMs: 8000 }
+      ? { type: 'cloud.timeout', kind: 'triage', deadlineMs: options.deadlineMs ?? 8000 }
       : {
           type: 'cloud.unavailable',
           kind: 'triage',
@@ -201,7 +204,7 @@ export function deadlineFallback(failure: 'timeout' | 'error'): WorkspaceView {
             tier: 'cloud',
             name: 'FirebaseError',
             code: 'fetch-error',
-            status: 500,
+            status: options.status ?? 500,
             message: '',
           },
         };
@@ -217,6 +220,7 @@ export function deadlineFallback(failure: 'timeout' | 'error'): WorkspaceView {
     gate(3),
     ended,
     answered('on_device', false, 'cloud'),
+    ...(options.extra ?? []),
   ]);
 }
 
@@ -234,4 +238,171 @@ export function offlineAnswer(trust: TrustSnapshot, extra: Step[] = []): Workspa
     answered('on_device', !failed, 'local'),
     ...extra,
   ]);
+}
+
+// R2: a double-check was picked and sent; R2a and R2b once it came back the same or different.
+export function doubleChecked(result?: 'same' | 'changed', online = true): WorkspaceView {
+  const extra: Step[] = [{ type: 'check.queued', kind: 'shadow' }];
+  if (online) {
+    extra.push(ledger(sent('shadow', START + 1_500)), {
+      type: 'cloud.send',
+      kind: 'shadow',
+      promptHash: 'h-shadow',
+    });
+  }
+  if (result !== undefined) {
+    extra.push(
+      { type: 'cloud.done', kind: 'shadow', latencyMs: 1700 },
+      {
+        type: 'check.done',
+        kind: 'shadow',
+        result,
+        answer: result === 'same' ? NANO : { ...NANO, category: 'wrong_item' },
+        urgency: null,
+      },
+    );
+  }
+  return deviceVerified(TRUSTED, extra);
+}
+
+// R6: the cloud was known down before anything was sent, so Nano's answer shows, unverified.
+export function cloudPaused(): WorkspaceView {
+  return viewOf([
+    trustAt(PRACTICING),
+    received(),
+    retrieved(),
+    gate(1, ['trust_low']),
+    routed('cloud', ['trust_low']),
+    { type: 'cloud.unavailable', kind: 'triage', error: null },
+    ...deviceRun(),
+    gate(3),
+    answered('on_device', false, 'cloud'),
+  ]);
+}
+
+// R8: offline with no usable Nano: the ticket waits, queued for the cloud.
+export function offlineWaiting(): WorkspaceView {
+  return viewOf([
+    trustAt(PRACTICING),
+    received({ online: false }),
+    retrieved(),
+    gate(1, ['nano_missing', 'trust_low']),
+    routed('local', ['offline']),
+    { type: 'device.unavailable', reason: 'nano_missing', detail: 'missing', error: null },
+    answered('none', false, 'deferred', null),
+    { type: 'check.queued', kind: 'cloud_triage' },
+  ]);
+}
+
+// R9 and R10: a Local only ticket Nano answered, verified only if every test passed.
+export function localOnlyAnswer(trust: TrustSnapshot): WorkspaceView {
+  const failed = trust.bound < 0.9;
+  return viewOf(
+    [
+      trustAt(trust),
+      received({ localOnly: true }),
+      retrieved(),
+      gate(1, failed ? ['trust_low'] : []),
+      routed('local', ['local_only']),
+      ...deviceRun(),
+      gate(3),
+      answered('on_device', !failed, 'local'),
+    ],
+    { localOnly: true },
+  );
+}
+
+// R11: a Local only ticket with no usable Nano: nothing ran.
+export function localOnlyNoNano(): WorkspaceView {
+  return viewOf(
+    [
+      trustAt(PRACTICING),
+      received({ localOnly: true }),
+      retrieved(),
+      gate(1, ['nano_missing', 'trust_low']),
+      routed('local', ['local_only']),
+      { type: 'device.unavailable', reason: 'nano_missing', detail: 'missing', error: null },
+      answered('none', false, 'local', null),
+    ],
+    { localOnly: true },
+  );
+}
+
+// R14: a browser without Nano: the cloud answers every ticket.
+export function cloudOnly(): WorkspaceView {
+  const reasons: ReasonCode[] = ['nano_missing', 'bank_too_small', 'trust_low'];
+  return viewOf([
+    trustAt(snapshot(0, 0)),
+    received(),
+    retrieved([], null),
+    gate(1, reasons),
+    routed('cloud', reasons),
+    { type: 'device.unavailable', reason: 'nano_missing', detail: 'missing', error: null },
+    ledger(sent('triage', START + 600)),
+    ...cloudCall('triage'),
+    answered('in_cloud', true, 'cloud'),
+  ]);
+}
+
+// A cloud route whose cloud call failed with no answer from Nano to stand in: the ticket waits.
+export function cloudFailed(status: number | undefined, queued = true): WorkspaceView {
+  return viewOf([
+    trustAt(PRACTICING),
+    received(),
+    retrieved(),
+    gate(1, ['trust_low']),
+    routed('cloud', ['trust_low']),
+    ledger(sent('triage', START + 600)),
+    { type: 'cloud.send', kind: 'triage', promptHash: 'h-triage' },
+    {
+      type: 'cloud.unavailable',
+      kind: 'triage',
+      error: {
+        tier: 'cloud',
+        name: 'FirebaseError',
+        code: status === undefined ? 'error' : 'fetch-error',
+        ...(status === undefined ? {} : { status }),
+        message: '',
+      },
+    },
+    { type: 'device.started', promptHash: 'h-device', examples: 3 },
+    { type: 'device.done', latencyMs: 6000, firstTextMs: 900, categoryMs: null },
+    gate(3, ['invalid_output']),
+    routed('deferred', ['cloud_unavailable']),
+    ...(queued ? [{ type: 'check.queued', kind: 'cloud_triage' } as Step] : []),
+    answered('none', false, 'deferred', null),
+  ]);
+}
+
+// Every answer-label state, with the connectivity it is read under: the receipt, explainer and
+// meter tests, and the scan for internal identifiers, all read this one catalogue.
+export function answerStates(): Record<string, { view: WorkspaceView; online: boolean }> {
+  const cue: Step[] = [
+    { type: 'check.queued', kind: 'cue' },
+    ledger(sent('cue', START + 1_500)),
+    { type: 'cloud.send', kind: 'cue', promptHash: 'h-cue' },
+  ];
+  return {
+    R1: { view: deviceVerified(), online: true },
+    R2: { view: doubleChecked(), online: true },
+    R2a: { view: doubleChecked('same'), online: true },
+    R2b: { view: doubleChecked('changed'), online: true },
+    R3: { view: cloudAnswered(), online: true },
+    R4: { view: deadlineFallback('timeout'), online: true },
+    R5: { view: deadlineFallback('error'), online: true },
+    R6: { view: cloudPaused(), online: true },
+    R7: { view: offlineAnswer(PRACTICING, [{ type: 'check.queued', kind: 'cue' }]), online: false },
+    R7a: { view: offlineAnswer(TRUSTED), online: false },
+    R8: { view: offlineWaiting(), online: false },
+    R9: { view: localOnlyAnswer(TRUSTED), online: true },
+    R10: { view: localOnlyAnswer(PRACTICING), online: true },
+    R11: { view: localOnlyNoNano(), online: true },
+    R12: { view: deviceVerified(TRUSTED, cue), online: true },
+    R13: { view: cloudAnswered({ gate1: ['kill_switch', 'trust_low'] }), online: true },
+    R14: { view: cloudOnly(), online: true },
+    R15: {
+      view: cloudAnswered({ extra: [{ kind: 'local-only-on', at: START + 3_000 }] }),
+      online: true,
+    },
+  };
 }

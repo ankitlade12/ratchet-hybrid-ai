@@ -329,3 +329,8 @@ export function receiptLines(input: ReceiptInput): ReceiptLines {
 export function line3Text(line3: Line3): string {
   return [line3.text, ...line3.tags].filter((part) => part !== '').join(' · ');
 }
+
+// RED stub: the sentence form (W7d) arrives with plan 03-04 Task 2.
+export function receiptSentence(_lines: ReceiptLines): string {
+  return '';
+}
