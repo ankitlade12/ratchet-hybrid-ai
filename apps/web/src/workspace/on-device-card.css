@@ -1,0 +1,78 @@
+/* The OnDeviceCard (UI-SPEC §12, §9.11), tokens only: the state's title, then its body in the label
+   size, then its actions 16px below. In the Workspace it is a card of its own; in Settings it sits
+   inside the On-device AI section, with its title one step down and no card around it. */
+
+.on-device-card,
+.on-device-state {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.on-device-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  text-wrap: balance;
+}
+
+.on-device-state .on-device-title {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.on-device-body {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink);
+}
+
+.on-device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+/* §9.11: a 4px track in the rule colour, filled with the device colour. Determinate while Chrome
+   downloads, its fill easing to each new value; while it unpacks, a quarter-width segment sweeps
+   across it, and under reduced motion the track stays still and the words carry the state. */
+.progress {
+  justify-self: stretch;
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  background: var(--color-rule);
+}
+
+.progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-device);
+  transition: width var(--dur-base) var(--ease);
+}
+
+.progress.is-indeterminate .progress-fill {
+  width: 25%;
+  animation: progress-sweep 1200ms linear infinite;
+}
+
+@keyframes progress-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress.is-indeterminate .progress-fill {
+    visibility: hidden;
+  }
+}

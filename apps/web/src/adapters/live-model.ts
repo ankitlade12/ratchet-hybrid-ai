@@ -66,8 +66,22 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     deps.languageModel ??
     (() => (typeof LanguageModel === 'undefined' ? undefined : LanguageModel));
   const now = deps.now ?? (() => performance.now());
-  let deviceModel: StreamModel | undefined;
+  let deviceModel: SdkModel | undefined;
   const cloudModels = new Map<string, StreamModel>();
+
+  // The one triage device model: what triage prompts and what a download warms up (D-27). Callers
+  // build it only with a LanguageModel present, because a model the SDK built without one answers
+  // from the cloud, even in ONLY_ON_DEVICE.
+  function triageDeviceModel(): SdkModel {
+    deviceModel ??= factory(deps.ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: {
+        createOptions: CREATE_OPTIONS,
+        promptOptions: { responseConstraint: TRIAGE_SCHEMA },
+      },
+    });
+    return deviceModel;
+  }
 
   async function availability(): Promise<Availability> {
     try {
@@ -85,14 +99,7 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     const run = async () => {
       // Re-probe inside the lock: another tab may have held it for an arbitrarily long time.
       if ((await availability()) !== 'available' || !languageModel()) throw nanoMissing();
-      deviceModel ??= factory(deps.ai, {
-        mode: InferenceMode.ONLY_ON_DEVICE,
-        onDeviceParams: {
-          createOptions: CREATE_OPTIONS,
-          promptOptions: { responseConstraint: TRIAGE_SCHEMA },
-        },
-      });
-      return consume(deviceModel, request, io, now);
+      return consume(triageDeviceModel(), request, io, now);
     };
     if (deps.locks) return deps.locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
     const locks = globalThis.navigator?.locks;
@@ -122,11 +129,30 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     return consume(model, request, io, now);
   }
 
+  // The consented download (ONB-02, D-27): only a click on "Enable on-device AI" or "Show progress"
+  // reaches here. The SDK's call comes before any await, so Chrome still sees the click when the SDK
+  // calls create(). The SDK downloads only a downloadable or downloading model, refuses an
+  // unavailable one, and never prompts, so this is never a warm-up.
+  function initializeDeviceModel(onProgress: (loaded: number) => void): Promise<void> {
+    if (!languageModel()) return Promise.reject(nanoMissing());
+    let download: Promise<void>;
+    try {
+      download = triageDeviceModel().initializeDeviceModel((loaded) => {
+        // The monitor reports 0 to 1; anything else is not progress the page can show.
+        if (Number.isFinite(loaded)) onProgress(Math.min(1, Math.max(0, loaded)));
+      });
+    } catch (error) {
+      return Promise.reject(capturedError(error, 'device'));
+    }
+    return download.catch((error: unknown) => {
+      throw capturedError(error, 'device');
+    });
+  }
+
   return {
     kind: 'live',
     availability,
-    // Contract stub (03-08 Task 1 RED): replaced by the SDK's consented download.
-    async initializeDeviceModel() {},
+    initializeDeviceModel,
     async generate(request, io) {
       try {
         return await (request.tier === 'device' ? device(request, io) : cloud(request, io));

@@ -2,7 +2,28 @@ import { test as base, expect, type Page } from '@playwright/test';
 import type { RatchetScript } from '../../apps/web/src/app/scripted-model.ts';
 
 // What the fake on-device model reports and streams. The default is a browser without Nano.
-export type NanoConfig = { availability: string; chunks: string[]; delayMs: number };
+// A create() on a downloadable or downloading model plays a scripted download instead of a real one:
+// availability() reads 'downloading' while it runs, the monitor gets `downloadProgress` (by
+// default 0, 0.5 and 1) `downloadStepMs` apart, and one more step later create() settles. With
+// `becomeAvailableAfterCreate` the model is available from then on; with `failCreate` create()
+// rejects; otherwise availability() reads as configured again.
+export type NanoConfig = {
+  availability: string;
+  chunks: string[];
+  delayMs: number;
+  becomeAvailableAfterCreate?: boolean;
+  failCreate?: boolean;
+  downloadProgress?: number[];
+  downloadStepMs?: number;
+};
+
+// How many times the page called the fake's create(), from its own count.
+export function fakeNanoCreates(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      (globalThis as { __ratchetFakeNano?: { creates: number } }).__ratchetFakeNano?.creates ?? 0,
+  );
+}
 
 // A fake Prompt API. Playwright serializes this function into each page, so it must stay
 // self-contained. It drives the SDK's real on-device branch, which reads the global LanguageModel
@@ -10,6 +31,9 @@ export type NanoConfig = { availability: string; chunks: string[]; delayMs: numb
 // real LanguageModel, and a throwaway profile may report the model downloadable, where one create()
 // would start a 4 GB download; the fake replaces it before any page script runs (T-03-03).
 export function fakeNano(cfg: NanoConfig) {
+  const fake = { creates: 0, availability: cfg.availability };
+  Object.assign(globalThis, { __ratchetFakeNano: fake });
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const session = () => ({
     promptStreaming: () =>
       new ReadableStream<string>({
@@ -28,13 +52,30 @@ export function fakeNano(cfg: NanoConfig) {
     configurable: true,
     writable: true,
     value: {
-      availability: async () => cfg.availability,
+      availability: async () => fake.availability,
       create: async (o?: { monitor?: (m: EventTarget) => void }) => {
+        fake.creates += 1;
         const m = new EventTarget();
         o?.monitor?.(m);
-        for (const loaded of [0, 0.5, 1]) {
+        const progress = (loaded: number) =>
           m.dispatchEvent(Object.assign(new Event('downloadprogress'), { loaded }));
+        if (fake.availability !== 'downloadable' && fake.availability !== 'downloading') {
+          for (const loaded of [0, 0.5, 1]) progress(loaded);
+          return session();
         }
+        fake.availability = 'downloading';
+        const step = cfg.downloadStepMs ?? 0;
+        for (const loaded of cfg.downloadProgress ?? [0, 0.5, 1]) {
+          await wait(step);
+          progress(loaded);
+        }
+        // Chrome unpacks the model after the last byte, before create() settles.
+        await wait(step);
+        if (cfg.failCreate) {
+          fake.availability = cfg.availability;
+          throw new DOMException('The download stopped.', 'NetworkError');
+        }
+        fake.availability = cfg.becomeAvailableAfterCreate ? 'available' : cfg.availability;
         return session();
       },
     },

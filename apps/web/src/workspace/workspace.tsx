@@ -20,6 +20,8 @@ import { swUpdate } from '../platform/sw-update.ts';
 import { formatCount } from './format.ts';
 import { NoticeStack } from './notice-stack.tsx';
 import { type Notice, type NoticeId, type StartNotice, shellNotices } from './notices.ts';
+import { OnDeviceCard } from './on-device-card.tsx';
+import { onDeviceState } from './on-device-state.ts';
 import { RecordCard } from './record-card.tsx';
 import { ReviewStrip } from './review-strip.tsx';
 import { SampleList } from './sample-list.tsx';
@@ -245,6 +247,15 @@ export default function Workspace() {
 
   const shortcut = boot.kind === 'ready' ? boot.bridge.shortcut.value : null;
   const cloudOnly = runtime?.availability.value === 'unavailable';
+  // On-device AI's state (§12); the Workspace shows its card only in the states §12 gives it.
+  const onDevice =
+    runtime === null
+      ? null
+      : onDeviceState({
+          ...runtime.onDevice.value,
+          availability: runtime.availability.value,
+          now: runtime.clock.now(),
+        });
   // Internal links keep the panel's ?surface= hint (§7).
   const linkSurface = panelHint ? 'panel' : 'tab';
   const triageHint = shortcutHint('triage');
@@ -277,6 +288,15 @@ export default function Workspace() {
         <h1 class="visually-hidden">Ratchet Workspace</h1>
         <NoticeStack notices={notices} onAction={runNoticeAction} class="workspace-notices" />
         <div class="workspace-ticket">
+          {runtime !== null && onDevice?.inWorkspace === true && (
+            <OnDeviceCard
+              id={onDevice.id}
+              progress={runtime.onDevice.value.progress}
+              where="workspace"
+              // Synchronously inside the click: the download starts within the gesture (D-27).
+              onEnable={() => void runtime.enableOnDevice()}
+            />
+          )}
           {view !== null ? (
             <TicketView
               view={view}

@@ -1,4 +1,4 @@
-import { type Signal, signal } from '@preact/signals';
+import { type ReadonlySignal, type Signal, signal } from '@preact/signals';
 import {
   type Availability,
   type ClampSource,
@@ -32,6 +32,11 @@ import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { announce as announceLive } from '../workspace/live-regions.tsx';
+import {
+  DONE_SHOWS_MS,
+  type DownloadOwner,
+  type OnDeviceFacts,
+} from '../workspace/on-device-state.ts';
 import { RECENT_LIMIT, type RecentRow, recentRows } from '../workspace/recent.ts';
 import { arrivalMessage, type ReviewItem, reviewKey } from '../workspace/review-items.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
@@ -56,11 +61,21 @@ export type HintChannel = Pick<
   'postMessage' | 'addEventListener' | 'removeEventListener'
 >;
 
+// The model adapter as the runtime holds it: any adapter, and the live one's consented download of
+// Gemini Nano (ONB-02, D-27). The scripted test adapter has none, so its download stops (O10).
+export type RuntimeAdapter = ModelAdapter & {
+  initializeDeviceModel?(onProgress: (loaded: number) => void): Promise<void>;
+};
+
+// meta: which surface started this device's download, and when (D-27), so another Ratchet tab or
+// panel says the download is under way instead of offering it again.
+export const DOWNLOAD_OWNER_KEY = 'download:owner';
+
 // Everything the runtime needs from its composition root (live-root.ts), so a test or the scripted
 // test build can pass its own.
 export type RuntimeParts = {
   db: IDBPDatabase<RatchetDB>;
-  adapter: ModelAdapter;
+  adapter: RuntimeAdapter;
   policy: PolicySource & { sources(): Record<PolicyKey, ClampSource> };
   clock: Clock;
   rng: Rng;
@@ -93,6 +108,14 @@ export type WorkspaceRuntime = {
   view: Signal<WorkspaceView | null>;
   availability: Signal<Availability | 'checking'>;
   probeAvailability(): Promise<void>;
+  adapter: RuntimeAdapter;
+  // On-device AI beyond availability (UI-SPEC §12): this page's download and its progress, and what
+  // this device recorded. onDeviceState() turns it into O1 to O11.
+  onDevice: ReadonlySignal<OnDeviceFacts>;
+  // The download, only ever from a click on "Enable on-device AI" or "Show progress" (D-27). The
+  // click handler calls it synchronously: its first act is the SDK's download, inside the gesture.
+  // A page runs one download at a time; a second call returns the first.
+  enableOnDevice(): Promise<void>;
   // Starts a new current ticket and triages it; resolves with its ID once triage settles.
   startTicket(input: { text: string; source: TicketSource; localOnly: boolean }): Promise<string>;
   // Triages the current ticket again (a new revision), with its ID, text and sticky Local only.
@@ -216,6 +239,21 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   let runner: JobRunner | null = null;
   const reviewItems = signal<ReviewItem[]>([]);
   const say = parts.announce ?? announceLive;
+  const onDevice = signal<OnDeviceFacts>({
+    progress: null,
+    owner: null,
+    startedHere: false,
+    wasAvailable: false,
+    hiddenInWorkspace: false,
+    error: false,
+    doneAt: null,
+  });
+  // This page's download while it runs: one at a time, so a second click starts nothing (ONB-02).
+  let download: Promise<void> | null = null;
+
+  function setOnDevice(next: Partial<OnDeviceFacts>): void {
+    onDevice.value = { ...onDevice.peek(), ...next };
+  }
 
   // The tickets this page is triaging or finalizing: another page's hint never replaces their live
   // view, and the router keeps their state (evict refuses them too).
@@ -491,17 +529,95 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     report,
   });
 
+  // availability() with the triage create options (D-26); a probe that fails reads unavailable.
+  async function probeAvailability(): Promise<void> {
+    try {
+      availability.value = await parts.adapter.availability();
+    } catch (error) {
+      report('on-device availability', error);
+      availability.value = 'unavailable';
+    }
+  }
+
+  // The monitor's progress, 0 to 1, as Chrome reports it; it never moves back.
+  function onProgress(loaded: number): void {
+    const previous = onDevice.peek().progress;
+    setOnDevice({ progress: previous === null ? loaded : Math.max(previous, loaded) });
+  }
+
+  // Other contexts read the record to show the download as under way (O7). Best effort: without it
+  // they still see Chrome's own 'downloading'.
+  async function recordOwner(owner: DownloadOwner): Promise<void> {
+    try {
+      await parts.db.put('meta', { key: DOWNLOAD_OWNER_KEY, value: owner });
+      setOnDevice({ owner });
+    } catch (error) {
+      report('download owner save', error);
+    }
+  }
+
+  // Once this page's download settles, its record goes, unless a later download replaced it.
+  async function clearOwner(owner: DownloadOwner): Promise<void> {
+    try {
+      const stored = (await parts.db.get('meta', DOWNLOAD_OWNER_KEY))?.value as
+        | Partial<DownloadOwner>
+        | undefined;
+      if (stored?.at === owner.at && stored.surface === owner.surface) {
+        await parts.db.delete('meta', DOWNLOAD_OWNER_KEY);
+      }
+      setOnDevice({ owner: null });
+    } catch (error) {
+      report('download owner clear', error);
+    }
+  }
+
+  // The download has settled: Chrome says whether the model is here now. Available is O11 for its
+  // 6 s; anything else, a rejection included, is a stopped download (O10), unless Chrome still
+  // reads 'downloading' (O7).
+  async function settleDownload(failure: unknown): Promise<void> {
+    if (failure !== undefined) report('on-device download', failure);
+    await probeAvailability();
+    if (availability.peek() !== 'available') {
+      setOnDevice({ startedHere: false, progress: null, error: true });
+      return;
+    }
+    const doneAt = parts.clock.now();
+    setOnDevice({ startedHere: false, progress: null, error: false, doneAt });
+    void parts.clock.sleep(DONE_SHOWS_MS).then(() => {
+      if (onDevice.peek().doneAt === doneAt) setOnDevice({ doneAt: null });
+    });
+  }
+
+  function enableOnDevice(): Promise<void> {
+    if (download !== null) return download;
+    // First and synchronously, inside the click: Chrome starts a download from create() only
+    // during the user's gesture, and the SDK's call is what reaches create() (D-27).
+    const started =
+      parts.adapter.initializeDeviceModel?.(onProgress) ??
+      Promise.reject(new Error('This adapter has no on-device download'));
+    const owner: DownloadOwner = { surface, at: parts.clock.now() };
+    setOnDevice({ startedHere: true, error: false, doneAt: null });
+    void recordOwner(owner);
+    const running = started
+      .then(
+        () => settleDownload(undefined),
+        (error: unknown) => settleDownload(error),
+      )
+      .finally(() => {
+        download = null;
+        void clearOwner(owner);
+      });
+    download = running;
+    return running;
+  }
+
   return {
     view,
     availability,
-    async probeAvailability() {
-      try {
-        availability.value = await parts.adapter.availability();
-      } catch (error) {
-        report('on-device availability', error);
-        availability.value = 'unavailable';
-      }
-    },
+    probeAvailability,
+    adapter: parts.adapter,
+    onDevice,
+    enableOnDevice,
     async startTicket(input) {
       const ticket: CurrentTicket = {
         id: crypto.randomUUID(),

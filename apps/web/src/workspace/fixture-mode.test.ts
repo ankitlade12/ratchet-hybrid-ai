@@ -267,6 +267,9 @@ const ENTRIES = [
   'status-strip.tsx',
   'notice-stack.tsx',
   '../brand/lockup.tsx',
+  // On-device AI's card and its pure state (plan 03-08).
+  'on-device-card.tsx',
+  'on-device-state.ts',
 ].map((file) => normalize(`${HERE}/${file}`));
 
 type ImportRef = { from: string; typeOnly: boolean };
