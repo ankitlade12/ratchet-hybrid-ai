@@ -1,6 +1,7 @@
-/* The tracer surfaces on the trial-record tokens (UI-SPEC §6 to §9, W4, W7, W19), tokens only.
-   The record card's part now lives in workspace/record-card.css (03-03); plans 03-04 (receipt) and
-   03-05 (Workspace shell) move theirs into each component's own file; the shared primitives stay. */
+/* The tracer surfaces on the trial-record tokens (UI-SPEC §6 to §9, W4, W19), tokens only.
+   The record card's part now lives in workspace/record-card.css (03-03) and the receipt's in
+   workspace/receipt.css (03-04); plan 03-05 (Workspace shell) moves its part into its own file;
+   the shared primitives stay. */
 
 ::selection {
   background: var(--color-rule);
@@ -262,49 +263,4 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
-}
-
-/* W7: the route receipt, three facts under a hairline. */
-.receipt {
-  display: grid;
-  gap: var(--space-1);
-  padding-block: var(--space-2);
-  border-top: var(--rule-hair);
-}
-
-.receipt-line {
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-.receipt-who {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.receipt-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-rule-strong);
-}
-
-.receipt-who.is-device {
-  color: var(--color-device-ink);
-}
-
-.receipt-who.is-device .receipt-dot {
-  background: var(--color-device);
-}
-
-.receipt-who.is-cloud {
-  color: var(--color-cloud-ink);
-}
-
-.receipt-who.is-cloud .receipt-dot {
-  background: var(--color-cloud);
 }

@@ -1,0 +1,84 @@
+// The practice meter (UI-SPEC W10; WORK-10, D-22): on a cloud answer, inside the record card below
+// the receipt, Nano's practice on this device as a card-wide whisker and one line, from the live
+// triage trust snapshot. A live meter reads the trust store on mount and again whenever this
+// ticket's trust changes; a fixture takes its snapshot as a prop. Every word comes from
+// meterLines. Fixture-safe: types from the router and the runtime, values only from
+// dependency-free modules; with interactive false it holds no focusable control.
+import type { TrustSnapshot } from '@ratchet/router';
+import { useEffect, useId, useState } from 'preact/hooks';
+import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { reportFailure } from '../platform/errors.ts';
+import { meterLines } from './meter-text.ts';
+import { receiptPolicy } from './receipt-text.ts';
+import { TrustWhisker } from './trust-whisker.tsx';
+import type { WorkspaceView } from './view-model.ts';
+
+export type PracticeMeterProps = {
+  view: WorkspaceView;
+  runtime: Pick<WorkspaceRuntime, 'stores' | 'versionKeys' | 'availability' | 'policy'> | null;
+  // Fixture mode (no runtime): the snapshot a live meter would read.
+  snapshot?: Pick<TrustSnapshot, 'bound' | 'n' | 'agree' | 'demoted'> | null;
+  interactive: boolean;
+};
+
+export function PracticeMeter({ view, runtime, snapshot, interactive }: PracticeMeterProps) {
+  const titleId = useId();
+  const [live, setLive] = useState<TrustSnapshot | null>(null);
+  const changed = view.trust.triage;
+  useEffect(() => {
+    if (runtime === null) return;
+    let current = true;
+    runtime.stores.trust.snapshot('triage', runtime.versionKeys.triage).then(
+      (next) => {
+        if (current) setLive(next);
+      },
+      (error: unknown) => reportFailure('trust read', error),
+    );
+    return () => {
+      current = false;
+    };
+  }, [runtime, changed]);
+
+  const policy = receiptPolicy(runtime?.policy.snapshot() ?? null);
+  const meter = meterLines({
+    view,
+    snapshot: runtime === null ? (snapshot ?? null) : live,
+    policy,
+    availability: runtime?.availability.value ?? null,
+  });
+  const loading = meter.lines.length === 0;
+  return (
+    <section
+      class="practice-meter"
+      aria-labelledby={titleId}
+      aria-busy={loading ? 'true' : undefined}
+    >
+      <p class="meter-title">
+        <span id={titleId}>{meter.title}</span>
+      </p>
+      {meter.whisker !== null && (
+        <TrustWhisker
+          numbers={meter.whisker}
+          tau={policy.tau}
+          size="meter"
+          demoted={meter.demoted}
+        />
+      )}
+      {loading && <span class="skeleton-line" aria-hidden="true" />}
+      {meter.lines.map((line) => (
+        <p key={line} class="meter-line">
+          {line}
+        </p>
+      ))}
+      {meter.action !== null &&
+        (interactive ? (
+          <a class="text-button meter-action" href={meter.action.href}>
+            {meter.action.label}
+          </a>
+        ) : (
+          <span class="meter-action">{meter.action.label}</span>
+        ))}
+      {meter.outcome !== null && <p class="meter-outcome">{meter.outcome}</p>}
+    </section>
+  );
+}

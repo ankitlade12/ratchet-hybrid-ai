@@ -121,6 +121,9 @@ export type WorkspaceView = {
   checks: Partial<Record<JobKind, CheckView>>;
   finalized: FinalizedView | null;
   trust: Partial<Record<FieldGroup, TrustNumbers>>;
+  // This ticket's own trust outcome per field group, from its trust.updated events: whether Nano's
+  // answer matched the final one (the practice meter's per-ticket line, UI-SPEC W10).
+  trustOutcomes: Partial<Record<FieldGroup, boolean>>;
   // The trust snapshot read just before routing, kept so the receipt shows the trust its route was
   // decided on.
   trustAtRouting: TrustNumbers | null;
@@ -208,6 +211,7 @@ export function initView(ticket: InitTicket): WorkspaceView {
     checks: {},
     finalized: null,
     trust: {},
+    trustOutcomes: {},
     trustAtRouting: null,
     bank: { inBank: false, excluded: false },
     bugs: [],
@@ -474,6 +478,7 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
     case 'trust.updated':
       return {
         ...view,
+        trustOutcomes: { ...view.trustOutcomes, [event.group]: event.agree },
         trust: {
           ...view.trust,
           [event.group]: trustNumbers({

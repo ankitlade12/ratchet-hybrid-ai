@@ -1,0 +1,156 @@
+/* The route receipt, the trust whisker and the practice meter (UI-SPEC W7, W10, §10; 03-DESIGN.md
+   §3), tokens only. The receipt and the meter span the record card's width under a hairline, so
+   their rules run edge to edge like a printed record's; their lines are small text, 4px apart,
+   with tabular figures. */
+
+.receipt,
+.practice-meter {
+  display: grid;
+  gap: var(--space-1);
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  border-top: var(--rule-hair);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.receipt-line {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Line 1: the dot and who answered, in the arm's ink. */
+.receipt-who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.receipt-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-rule-strong);
+}
+
+.receipt-who.is-device {
+  color: var(--color-device-ink);
+}
+
+.receipt-who.is-device .receipt-dot {
+  background: var(--color-device);
+}
+
+.receipt-who.is-cloud {
+  color: var(--color-cloud-ink);
+}
+
+.receipt-who.is-cloud .receipt-dot {
+  background: var(--color-cloud);
+}
+
+/* Line 3: the small whisker, then trust and its tags; it wraps under the whisker when narrow. */
+.receipt-trust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+}
+
+.receipt-trust-text {
+  min-width: 0;
+}
+
+/* Calm and neutral tags read in secondary ink; caution tags in caution ink. "Verified" has no
+   colour of its own: a verified answer is simply calm. */
+.receipt-tag {
+  color: var(--color-ink-secondary);
+}
+
+.receipt-tag.is-caution {
+  color: var(--color-caution-ink);
+}
+
+/* The trust whisker (§10): hairline axis and ticks, the trust-needed line, the 80% interval and
+   the point. Practicing draws in secondary ink with a dashed line; trusted in the device arm's
+   colour with a solid one. The interval eases to new ends; the line's change is instant. */
+.whisker {
+  display: block;
+  flex: none;
+}
+
+.whisker-axis {
+  stroke: var(--color-rule-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.whisker-tick {
+  stroke: var(--color-rule);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.whisker-gate {
+  stroke: var(--color-gate);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.whisker-interval {
+  fill: var(--color-ink-secondary);
+  transition:
+    x var(--dur-base) var(--ease),
+    width var(--dur-base) var(--ease);
+}
+
+.whisker-point,
+.whisker-clip {
+  fill: var(--color-ink-secondary);
+}
+
+.whisker.is-trusted .whisker-interval,
+.whisker.is-trusted .whisker-point,
+.whisker.is-trusted .whisker-clip {
+  fill: var(--color-device);
+}
+
+/* A category in the cloud for now: the point is an amber outline. */
+.whisker-point.is-demoted,
+.whisker.is-trusted .whisker-point.is-demoted {
+  fill: none;
+  stroke: var(--color-caution-mark);
+  stroke-width: 1.5;
+}
+
+/* The practice meter (W10): its title, the card-wide whisker, and one line. */
+.meter-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font-weight: var(--weight-strong);
+}
+
+.practice-meter .whisker {
+  margin-block: var(--space-1);
+}
+
+.meter-line,
+.meter-outcome {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.meter-outcome {
+  color: var(--color-ink-secondary);
+}
+
+.meter-action {
+  justify-self: start;
+}

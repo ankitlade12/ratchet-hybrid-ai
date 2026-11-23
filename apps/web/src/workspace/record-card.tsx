@@ -41,7 +41,15 @@ export type RecordCardProps = {
   view: WorkspaceView;
   runtime: Pick<
     WorkspaceRuntime,
-    'adapterKind' | 'policy' | 'finalize' | 'clock' | 'retriage' | 'newTicket'
+    | 'adapterKind'
+    | 'policy'
+    | 'finalize'
+    | 'clock'
+    | 'retriage'
+    | 'newTicket'
+    | 'stores'
+    | 'versionKeys'
+    | 'availability'
   > | null;
   interactive: boolean;
 };

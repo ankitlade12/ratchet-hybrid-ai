@@ -117,7 +117,7 @@ function cloudCause(view: WorkspaceView): string {
 }
 
 // App Check refused the request: status 401 or 403, or an appCheck/ code (E1, Pitfall 4).
-function isAppCheck(error: ErrorView | null): boolean {
+export function isAppCheck(error: ErrorView | null): boolean {
   if (error === null) return false;
   return error.status === 401 || error.status === 403 || (error.code ?? '').startsWith('appCheck/');
 }
