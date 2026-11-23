@@ -326,16 +326,18 @@ function Card({
   const text = edited ?? draft?.text ?? '';
   const writing = state.kind === 'starting' || state.kind === 'streaming' || state.kind === 'done';
   // The draft check (D-12), against the ticket text the agent can see: the flags as of now, and
-  // the list on screen, which follows CHECK_DELAY_MS after the last edit.
+  // the list on screen. The draft as drafted lists its flags the moment it finishes; after an edit
+  // the list follows CHECK_DELAY_MS after the last change (code review B IN-02).
   const flags = useMemo(
     () => (state.kind === 'done' ? draftFlags(text, view.text) : []),
     [state.kind, text, view.text],
   );
-  const [listed, setListed] = useState<DraftFlag[]>(flags);
+  const [debounced, setDebounced] = useState<DraftFlag[]>(flags);
   useEffect(() => {
-    const timer = setTimeout(() => setListed(flags), CHECK_DELAY_MS);
+    const timer = setTimeout(() => setDebounced(flags), CHECK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [flags]);
+  const listed = edited === null ? flags : debounced;
   // The acknowledgment holds only for the flags it was given (D-12).
   const key = flagsKey(flags);
   useEffect(() => {

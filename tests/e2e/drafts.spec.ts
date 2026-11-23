@@ -382,6 +382,39 @@ test('offline, a device draft that fails is unavailable on this device, with Ret
   ).toBeVisible();
 });
 
+// The check lists a flagged draft's flags the moment the draft finishes; only an edit's check waits
+// CHECK_DELAY_MS after the last change (code review B IN-02).
+test('a flagged draft lists its flags as it finishes, never “nothing to flag” first', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
+      { task: 'draft', tier: 'cloud', text: FLAGGED_DRAFT, chunks: 3, delayMs: 300 },
+    ],
+  });
+  await page.goto('/app');
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { __seenCheck: seen });
+    new MutationObserver(() => {
+      for (const element of document.querySelectorAll('.draft-clean, .draft-check-title')) {
+        const text = element.textContent ?? '';
+        if (seen.at(-1) !== text) seen.push(text);
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  await expect(card.getByText('Check before you copy', { exact: true })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as { __seenCheck?: string[] }).__seenCheck)).toEqual([
+    'Check before you copy',
+  ]);
+});
+
 test('the draft check marks the placeholders, lists every flag, and Copy takes one Copy anyway (D-12)', async ({
   page,
 }) => {
