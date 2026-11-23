@@ -11,6 +11,7 @@ import type {
   BankEntry,
   Example,
   ExampleStore,
+  FieldGroup,
   Retriever,
   SendLogEntry,
   TicketSnapshot,
@@ -19,7 +20,18 @@ import type {
 } from '../ports.ts';
 import { createIndex, removeDoc, top3, upsertDoc } from '../retrieval/bm25.ts';
 
-export type MemoryExampleStore = ExampleStore & { retriever(): Retriever };
+// What "Exclude example" found (D-18): it excluded the entry, the entry was excluded already, or
+// there is no entry for the ticket.
+export type ExcludeResult = 'excluded' | 'already-excluded' | 'missing';
+
+// Settings' example bank controls (BANK-03, D-18), which the lab never calls: clear() empties the
+// bank, every consumer's contribution ledger and the index, resolving with how many entries it
+// held; exclude() keeps the entry, sticky-excluded and out of the index.
+export type MemoryExampleStore = ExampleStore & {
+  retriever(): Retriever;
+  clear(): Promise<number>;
+  exclude(ticketId: string): Promise<ExcludeResult>;
+};
 
 export function createMemoryExampleStore(): MemoryExampleStore {
   const entries = new Map<string, BankEntry>();
@@ -117,6 +129,14 @@ export function createMemoryExampleStore(): MemoryExampleStore {
       else contributions.set(consumerTicketId, next);
       return changed;
     },
+    async clear() {
+      // Contract stub (03-11 Task 1 RED).
+      return 0;
+    },
+    async exclude() {
+      // Contract stub (03-11 Task 2 RED).
+      return 'missing';
+    },
     retriever: () => retriever,
   };
 }
@@ -148,7 +168,13 @@ function copyEntry(entry: BankEntry): BankEntry {
   return { ...entry, output: { ...entry.output } };
 }
 
-export function createMemoryTrustStore({ window }: { window: number }): TrustStore {
+// reset() drops one field group's trust under one version key, so it reads n = 0 again (D-17); the
+// lab never calls it.
+export type MemoryTrustStore = TrustStore & {
+  reset(group: FieldGroup, versionKey: string): Promise<void>;
+};
+
+export function createMemoryTrustStore({ window }: { window: number }): MemoryTrustStore {
   const states = new Map<string, TrustState>();
   const key = (group: string, version: string) => JSON.stringify([group, version]);
   return {
@@ -160,6 +186,9 @@ export function createMemoryTrustStore({ window }: { window: number }): TrustSto
       const next = applyOutcome(states.get(id) ?? emptyTrustState(), { ...outcome });
       states.set(id, next);
       return trustSnapshot(next, window);
+    },
+    async reset() {
+      // Contract stub (03-11 Task 1 RED).
     },
   };
 }

@@ -2,15 +2,39 @@ import {
   type BankEntry,
   bankEntryFor,
   type ExampleStore,
+  type ExcludeResult,
+  type FieldGroup,
   shouldAutoExclude,
 } from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';
 import type { RatchetDB } from './idb-schema.ts';
 
-// Bank clearing must also remove meta keys with this prefix (Phase 3).
+// meta: each consumer ticket's contribution ledger; clearing the bank removes every one.
 export const BANK_USE_PREFIX = 'bank-use:';
+// meta: a number bumped inside every bank transaction (research P2), so a context that missed a
+// hint can tell its index is out of date (bank-index.ts syncRevision).
+export const BANK_REVISION_KEY = 'bankRevision';
 
-export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): ExampleStore {
+// What clearing the bank resets with it, in the same transaction (D-17, D-18): the trust records
+// under the current version keys, and the re-proving notice to write.
+export type BankClear = {
+  versionKeys: Record<FieldGroup, string>;
+  notice: { key: string; value: unknown };
+};
+
+// The IndexedDB bank with Settings' controls (BANK-03). The router's port stays as it is; these
+// extra methods are the web app's.
+export type IdbExampleStore = ExampleStore & {
+  // Deletes every example, every bank-use: record and the trust of the current version keys, bumps
+  // bankRevision and writes the notice, all in one transaction: a failure anywhere leaves
+  // everything as it was. Resolves with how many examples there were.
+  clear(reset: BankClear): Promise<number>;
+  exclude(ticketId: string): Promise<ExcludeResult>;
+  // bankRevision as stored; 0 before the first bank transaction.
+  revision(): Promise<number>;
+};
+
+export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleStore {
   return {
     all: () => db.getAll('examples'),
     // The router awaits this count in triage before any route label (WR-03's limit), so it observes
@@ -94,6 +118,18 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): ExampleStore
         }
         throw error;
       }
+    },
+    async clear() {
+      // Contract stub (03-11 Task 1 RED).
+      return 0;
+    },
+    async exclude() {
+      // Contract stub (03-11 Task 2 RED).
+      return 'missing';
+    },
+    async revision() {
+      // Contract stub (03-11 Task 1 RED).
+      return 0;
     },
   };
 }

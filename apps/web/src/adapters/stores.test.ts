@@ -4,13 +4,19 @@ import {
   createMemoryExampleStore,
   createMemoryTrustStore,
   type ExampleStore,
+  type FieldGroup,
   type TrustStore,
 } from '@ratchet/router';
 import { deleteDB, type IDBPDatabase, openDB } from 'idb';
-import { afterEach, expect, test, vi } from 'vitest';
-import { BANK_USE_PREFIX, createIdbExampleStore } from './examples-store.ts';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  BANK_REVISION_KEY,
+  BANK_USE_PREFIX,
+  createIdbExampleStore,
+  type IdbExampleStore,
+} from './examples-store.ts';
 import { DB_NAME, DB_VERSION, openRatchetDb, type RatchetDB } from './idb-schema.ts';
-import { createIdbTrustStore } from './trust-store.ts';
+import { createIdbTrustStore, type IdbTrustStore } from './trust-store.ts';
 
 const connections: IDBPDatabase<RatchetDB>[] = [];
 const names = new Set<string>();
@@ -275,4 +281,144 @@ test('a failed structured-clone write rolls back and leaves the connection usabl
   expect(await store.size()).toBe(1);
   await store.recordUse(['T1'], true, 'C1');
   expect(await store.byTicketId('T1')).toMatchObject({ uses: 1 });
+});
+
+// Clearing the example bank (BANK-03, D-17, D-18; T-03-33): one transaction over the examples,
+// meta and trust, so the bank is never half cleared (examples gone, trust kept).
+const GROUPS: readonly FieldGroup[] = ['triage', 'urgency', 'draft'];
+const KEYS: Record<FieldGroup, string> = {
+  triage: 'triage|now',
+  urgency: 'urgency|now',
+  draft: 'draft|now',
+};
+const NOTICE = {
+  key: 'notice:20-cleared',
+  value: { id: 'notice:20-cleared', at: 20, cause: 'bank-cleared' },
+};
+const AGREED = { ticketId: 'C1', category: 'refund_request' as const, agree: true, at: 1 };
+
+// Four examples, two consumers' contribution ledgers, and trust for the three current keys and
+// for an older triage key.
+async function filled(examples: IdbExampleStore, trust: IdbTrustStore) {
+  for (const id of ['T1', 'T2', 'T3', 'T4']) await examples.upsert(entry(id));
+  await examples.recordUse(['T1', 'T2'], true, 'C1');
+  await examples.recordUse(['T3'], false, 'C2');
+  for (const group of GROUPS) await trust.apply(group, KEYS[group], AGREED);
+  await trust.apply('triage', 'triage|before', AGREED);
+}
+
+async function stores() {
+  const db = await database();
+  const examples = createIdbExampleStore(db);
+  const trust = createIdbTrustStore(db, { window: 200 });
+  await filled(examples, trust);
+  return { db, examples, trust };
+}
+
+async function bankRevision(db: IDBPDatabase<RatchetDB>): Promise<unknown> {
+  return (await db.get('meta', BANK_REVISION_KEY))?.value;
+}
+
+async function bankUseKeys(db: IDBPDatabase<RatchetDB>): Promise<string[]> {
+  return (await db.getAllKeys('meta')).filter((key) => key.startsWith(BANK_USE_PREFIX));
+}
+
+// Everything the four stores a clear touches hold, to compare before and after.
+async function everything(db: IDBPDatabase<RatchetDB>) {
+  return {
+    examples: await db.getAll('examples'),
+    meta: await db.getAll('meta'),
+    trust: await db.getAll('trust'),
+  };
+}
+
+describe('clearing the example bank (BANK-03, D-18)', () => {
+  test('one transaction removes the examples, every bank-use: record and the current keys’ trust, bumps bankRevision and writes the notice', async () => {
+    const { db, examples, trust } = await stores();
+    expect(await bankUseKeys(db)).toHaveLength(2);
+    const before = await examples.revision();
+    expect(await examples.clear({ versionKeys: KEYS, notice: NOTICE })).toBe(4);
+    expect(await examples.size()).toBe(0);
+    expect(await examples.all()).toEqual([]);
+    expect(await bankUseKeys(db)).toEqual([]);
+    for (const group of GROUPS) {
+      const snapshot = await trust.snapshot(group, KEYS[group]);
+      expect(snapshot, group).toMatchObject({ n: 0, agree: 0 });
+      expect(snapshot.bound, group).toBeCloseTo(0.1);
+    }
+    expect(await examples.revision()).toBe(before + 1);
+    expect(await bankRevision(db)).toBe(before + 1);
+    expect((await db.get('meta', NOTICE.key))?.value).toEqual(NOTICE.value);
+  });
+
+  test('trust kept under another version key survives the clear', async () => {
+    const { examples, trust } = await stores();
+    await examples.clear({ versionKeys: KEYS, notice: NOTICE });
+    expect(await trust.snapshot('triage', 'triage|before')).toMatchObject({ n: 1, agree: 1 });
+  });
+
+  test('a failure inside the transaction leaves every example, record and trust as it was', async () => {
+    const { db, examples } = await stores();
+    const before = await everything(db);
+    // A notice the browser can't store fails the transaction's last write.
+    const unstorable = { key: 'notice:x', value: { cause: 'bank-cleared', at: () => 20 } };
+    await expect(examples.clear({ versionKeys: KEYS, notice: unstorable })).rejects.toMatchObject({
+      name: 'DataCloneError',
+    });
+    expect(await everything(db)).toEqual(before);
+    // The connection still works after the rollback.
+    expect(await examples.clear({ versionKeys: KEYS, notice: NOTICE })).toBe(4);
+  });
+
+  test('every bank transaction bumps bankRevision: an upsert, a contribution and a clear', async () => {
+    const db = await database();
+    const examples = createIdbExampleStore(db);
+    expect(await examples.revision()).toBe(0);
+    await examples.upsert(entry('T1'));
+    expect(await examples.revision()).toBe(1);
+    await examples.recordUse(['T1'], true, 'C1');
+    expect(await examples.revision()).toBe(2);
+    await examples.clear({ versionKeys: KEYS, notice: NOTICE });
+    expect(await examples.revision()).toBe(3);
+  });
+
+  test('the trust store’s reset drops one group under one key, and nothing else', async () => {
+    const { trust } = await stores();
+    await trust.reset('urgency', KEYS.urgency);
+    expect(await trust.snapshot('urgency', KEYS.urgency)).toMatchObject({ n: 0, agree: 0 });
+    expect(await trust.snapshot('triage', KEYS.triage)).toMatchObject({ n: 1, agree: 1 });
+    expect(await trust.snapshot('triage', 'triage|before')).toMatchObject({ n: 1, agree: 1 });
+  });
+
+  test('the memory stores’ clear and reset leave what IndexedDB’s clear leaves, for the same sequence', async () => {
+    // After the clear: one new example, counted by a consumer that had counted before the clear.
+    async function after(examples: ExampleStore, trust: TrustStore) {
+      await examples.upsert(entry('T9'));
+      await examples.recordUse(['T9'], true, 'C1');
+      await trust.apply('triage', KEYS.triage, { ...AGREED, ticketId: 'C3' });
+      const snapshots = [];
+      for (const group of GROUPS) snapshots.push(await trust.snapshot(group, KEYS[group]));
+      snapshots.push(await trust.snapshot('triage', 'triage|before'));
+      return { entries: await examples.all(), snapshots };
+    }
+    const idb = await stores();
+    await idb.examples.clear({ versionKeys: KEYS, notice: NOTICE });
+    const actual = await after(idb.examples, idb.trust);
+
+    const memoryExamples = createMemoryExampleStore();
+    const memoryTrust = createMemoryTrustStore({ window: 200 });
+    for (const id of ['T1', 'T2', 'T3', 'T4']) await memoryExamples.upsert(entry(id));
+    await memoryExamples.recordUse(['T1', 'T2'], true, 'C1');
+    await memoryExamples.recordUse(['T3'], false, 'C2');
+    for (const group of GROUPS) await memoryTrust.apply(group, KEYS[group], AGREED);
+    await memoryTrust.apply('triage', 'triage|before', AGREED);
+    expect(await memoryExamples.clear()).toBe(4);
+    for (const group of GROUPS) await memoryTrust.reset(group, KEYS[group]);
+    const expected = await after(memoryExamples, memoryTrust);
+
+    expect(actual).toEqual(expected);
+    expect(actual.entries).toHaveLength(1);
+    expect(actual.entries[0]).toMatchObject({ ticketId: 'T9', uses: 1, agreeCount: 1 });
+    expect(actual.snapshots.map((snapshot) => snapshot.n)).toEqual([1, 0, 0, 1]);
+  });
 });

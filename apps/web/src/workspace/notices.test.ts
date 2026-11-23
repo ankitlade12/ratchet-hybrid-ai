@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import type { ShellView } from '../app/shell-state.ts';
-import { type Notice, type NoticeState, shellNotices } from './notices.ts';
+import type { TrustNotice } from '../app/trust-notices.ts';
+import {
+  type Notice,
+  type NoticeState,
+  REPROVING_REST,
+  resetCause,
+  shellNotices,
+} from './notices.ts';
 
 // The notice stack (UI-SPEC W2, §9.7, §14 E1 to E3 and E6 to E9; D-25, D-28, D-44): critical first,
 // then caution, then neutral, each saying what happened, what still works and what to do, in fixed
@@ -288,5 +295,90 @@ describe('the Workspace’s own notices', () => {
         action: null,
       },
     ]);
+  });
+});
+
+// W18 (TRUST-03, D-17): a neutral notice for each reset of trust, kept until "Dismiss notice", with
+// the "Re-proving trust" help after its first sentence and always the same second sentence.
+function cleared(at: number): TrustNotice {
+  return {
+    id: `notice:${at}`,
+    at,
+    cause: 'bank-cleared',
+    groups: ['triage', 'urgency', 'draft'],
+    changed: [],
+    values: {},
+  };
+}
+
+describe('re-proving trust (W18, D-17)', () => {
+  test('after the example bank is cleared: its sentence, the term help, the second sentence and Dismiss notice', () => {
+    expect(only(shellNotices(state({ reproving: [cleared(5)] }), null))).toEqual({
+      id: 'notice:5',
+      tone: 'neutral',
+      first: 'You cleared the example bank, so Ratchet is re-proving Nano on this device (n=0).',
+      rest: 'Until trust is back, the cloud answers and Nano practices.',
+      note: null,
+      action: 'dismiss',
+      // The clear says "Example bank cleared. Trust restarts at n=0." itself (§15.4).
+      announce: null,
+      help: 'Re-proving trust',
+    });
+    expect(REPROVING_REST).toBe('Until trust is back, the cloud answers and Nano practices.');
+  });
+
+  test('they follow the critical and caution notices and the update, and come before the Workspace’s own', () => {
+    const everything = state({
+      cloud: { appCheckBlocked: true, busy: true, paused: false },
+      updateReady: true,
+      start: ['unknown-sample', 'handoff'],
+      reproving: [cleared(9), cleared(4)],
+    });
+    expect(ids(shellNotices(everything, null))).toEqual([
+      'app-check',
+      'cloud-busy',
+      'update',
+      'notice:9',
+      'notice:4',
+      'unknown-sample',
+      'handoff',
+    ]);
+  });
+
+  test('two at most, newest first, then "{n} more notices", which shows the rest when asked', () => {
+    const three = [cleared(3), cleared(2), cleared(1)];
+    const collapsed = shellNotices(state({ reproving: three }), null);
+    expect(ids(collapsed)).toEqual(['notice:3', 'notice:2', 'reproving-more']);
+    expect(collapsed[2]).toEqual({
+      id: 'reproving-more',
+      tone: 'neutral',
+      first: '1 more notice',
+      rest: null,
+      note: null,
+      action: 'expand',
+      announce: null,
+    });
+    const four = shellNotices(state({ reproving: [cleared(4), ...three] }), null);
+    expect(four.at(-1)?.first).toBe('2 more notices');
+    expect(ids(shellNotices(state({ reproving: three, allReproving: true }), null))).toEqual([
+      'notice:3',
+      'notice:2',
+      'notice:1',
+    ]);
+  });
+
+  test('with none kept, there is none to show', () => {
+    expect(shellNotices(state({ reproving: [] }), null)).toEqual([]);
+  });
+});
+
+describe('the practice meter’s reset cause (W10, W18)', () => {
+  test('the newest notice that names the group, in its short form', () => {
+    expect(resetCause([cleared(2)], 'triage')).toBe('the example bank was cleared');
+    expect(resetCause([cleared(2)], 'draft')).toBe('the example bank was cleared');
+  });
+
+  test('none kept, none to give', () => {
+    expect(resetCause([], 'triage')).toBeNull();
   });
 });

@@ -1,11 +1,23 @@
-import { applyOutcome, emptyTrustState, type TrustStore, trustSnapshot } from '@ratchet/router';
+import {
+  applyOutcome,
+  emptyTrustState,
+  type FieldGroup,
+  type TrustStore,
+  trustSnapshot,
+} from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';
 import type { RatchetDB } from './idb-schema.ts';
+
+// The IndexedDB trust store, plus reset(), which drops one field group's trust under one version
+// key so it reads n = 0 again (D-17). The router's port stays as it is.
+export type IdbTrustStore = TrustStore & {
+  reset(group: FieldGroup, versionKey: string): Promise<void>;
+};
 
 export function createIdbTrustStore(
   db: IDBPDatabase<RatchetDB>,
   options: { window: number },
-): TrustStore {
+): IdbTrustStore {
   return {
     // The router awaits this read in triage before any route label (WR-03's limit), so it observes
     // its transaction as the writes do: a failed read rejects once, with no stray abort rejection.
@@ -32,6 +44,9 @@ export function createIdbTrustStore(
         }
         throw error;
       }
+    },
+    async reset() {
+      // Contract stub (03-11 Task 1 RED).
     },
   };
 }

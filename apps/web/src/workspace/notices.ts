@@ -3,8 +3,12 @@
 // (an update, then the Workspace's own notices), then the transient handoff notice. Each says what
 // happened, what still works and what to do next, in fixed words keyed by state: nothing comes
 // from an error's body or message (T-03-23), and the judge token arrives as a boolean (T-03-21).
-// Plan 03-11 adds the re-proving notices after the update. Fixture-safe: only types from app/.
+// The re-proving notices (W18) follow the update, newest first, two at most. Fixture-safe: only
+// types from app/.
+import type { FieldGroup } from '@ratchet/router';
 import type { ShellView } from '../app/shell-state.ts';
+import type { TrustNotice } from '../app/trust-notices.ts';
+import type { GlossaryTerm } from './glossary.ts';
 
 export type NoticeTone = 'critical' | 'caution' | 'neutral';
 
@@ -18,13 +22,18 @@ export type NoticeId =
   | 'cloud-busy'
   | 'cloud-paused'
   | 'update'
+  // A re-proving notice, by its meta key (W18).
+  | `notice:${string}`
+  // "{n} more notices", the re-proving notices past the first two.
+  | 'reproving-more'
   | 'unknown-sample'
   | 'empty-handoff'
   | 'handoff';
 
 // reload: "Reload Ratchet" reloads the page; update: "Reload Ratchet" applies the waiting update;
-// dismiss: "Dismiss notice". A notice holds one action at most (§9.7).
-export type NoticeAction = 'reload' | 'update' | 'dismiss';
+// dismiss: "Dismiss notice"; expand: "{n} more notices" shows the rest. A notice holds one action at
+// most (§9.7).
+export type NoticeAction = 'reload' | 'update' | 'dismiss' | 'expand';
 
 export type Notice = {
   id: NoticeId;
@@ -38,6 +47,8 @@ export type Notice = {
   action: NoticeAction | null;
   // Said once in a live region when the notice appears (§15.4).
   announce: 'assertive' | 'polite' | null;
+  // The term help that follows the first sentence (§9.13).
+  help?: GlossaryTerm;
 };
 
 // The Workspace's own notices about how a ticket arrived (W2, W3, W17).
@@ -53,7 +64,29 @@ export type NoticeState = ShellView & {
   // The Workspace failed to start for a reason other than storage.
   workspaceFailed: boolean;
   start: readonly StartNotice[];
+  // The re-proving notices kept on this device, newest first (W18), and whether the agent asked to
+  // see them all.
+  reproving?: readonly TrustNotice[];
+  allReproving?: boolean;
 };
+
+// The second sentence of every re-proving notice (W18).
+export const REPROVING_REST = 'Until trust is back, the cloud answers and Nano practices.';
+
+// W18: the notices past the first two collapse into "{n} more notices".
+export const REPROVING_SHOWN = 2;
+
+function reprovingNotices(_state: NoticeState): Notice[] {
+  // Contract stub (03-11 Task 1 RED).
+  return [];
+}
+
+// W10's {cause}: why the group's trust last restarted, in W18's short form ("the example bank was
+// cleared"), from the newest notice that names the group; null with none.
+export function resetCause(_notices: readonly TrustNotice[], _group: FieldGroup): string | null {
+  // Contract stub (03-11 Task 1 RED).
+  return null;
+}
 
 const START_COPY: Readonly<Record<StartNotice, { first: string; rest: string; dismiss: boolean }>> =
   {
@@ -199,6 +232,7 @@ export function shellNotices(state: NoticeState, ticketReviewed: boolean | null)
   const notices = [...criticalNotices(state, withNano), ...cautionNotices(state, withNano)];
   const update = updateNotice(state, ticketReviewed);
   if (update !== null) notices.push(update);
+  notices.push(...reprovingNotices(state));
   for (const id of ['unknown-sample', 'empty-handoff', 'handoff'] as const) {
     if (!state.start.includes(id)) continue;
     const copy = START_COPY[id];
