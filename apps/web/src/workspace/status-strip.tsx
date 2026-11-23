@@ -42,7 +42,7 @@ function pageLinks(surface: StripSurface): { workspace: PageLink; settings: Page
 }
 
 function itemClass(item: StripItem): string {
-  return `strip-state is-${item.tone}${item.bar ? ' has-bar' : ''}`;
+  return `strip-state is-${item.tone}${item.rule ? ' has-rule' : ''}`;
 }
 
 function Item({

@@ -82,8 +82,9 @@
   font-weight: var(--weight-strong);
 }
 
-/* A state: its words in its tone's ink, a 4px bar for caution and critical states that need one,
-   and the 8px device dot before "On-device AI ready". */
+/* A state: its words in its tone's ink, a 1px rule under the caution and critical states that
+   need a mark (finish review W2: no side stripe), and the 8px device dot before "On-device AI
+   ready". */
 .strip-state {
   display: inline-flex;
   align-items: center;
@@ -108,13 +109,12 @@
   color: var(--color-critical-ink);
 }
 
-.strip-state.has-bar {
-  padding-inline-start: var(--space-2);
-  border-inline-start: 4px solid var(--color-caution-mark);
+.strip-state.has-rule {
+  border-block-end: 1px solid var(--color-caution-mark);
 }
 
-.strip-state.is-critical.has-bar {
-  border-inline-start-color: var(--color-critical-mark);
+.strip-state.is-critical.has-rule {
+  border-block-end-color: var(--color-critical-mark);
 }
 
 .strip-dot {

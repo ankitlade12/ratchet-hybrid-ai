@@ -27,8 +27,8 @@ export type StripItem = {
     | 'update';
   text: string;
   tone: StripTone;
-  // The 4 px bar in the tone's mark colour (W1's caution bar).
-  bar: boolean;
+  // A 1 px rule under the item in the tone's mark colour (W1's caution mark; finish review W2).
+  rule: boolean;
   // The device dot before the text: "On-device AI ready" only.
   dot: boolean;
   action: StripAction | null;
@@ -99,7 +99,7 @@ export function onDeviceItem(onDevice: ShellView['onDevice'], surface: StripSurf
     id: 'on-device',
     text: state.text,
     tone: state.tone,
-    bar: onDevice.paused,
+    rule: onDevice.paused,
     dot: !onDevice.paused && !warming && onDevice.availability === 'available',
     action: {
       kind: 'link',
@@ -117,7 +117,7 @@ function pendingItem({ online, pending }: ShellView): StripItem | null {
       id: 'pending',
       text: plural(pending.queued, 'check waiting for connection', 'checks waiting for connection'),
       tone: 'caution',
-      bar: false,
+      rule: false,
       dot: false,
       action: null,
     };
@@ -127,7 +127,7 @@ function pendingItem({ online, pending }: ShellView): StripItem | null {
       id: 'pending',
       text: plural(pending.retryWaiting, 'check waiting to retry', 'checks waiting to retry'),
       tone: 'secondary',
-      bar: false,
+      rule: false,
       dot: false,
       action: null,
     };
@@ -142,7 +142,7 @@ export function stripItems(state: ShellView, surface: StripSurface): StripItem[]
       id: 'connectivity',
       text: 'Offline',
       tone: 'caution',
-      bar: true,
+      rule: true,
       dot: false,
       action: null,
     });
@@ -154,7 +154,7 @@ export function stripItems(state: ShellView, surface: StripSurface): StripItem[]
       id: 'back-online',
       text: backOnlineMessage(state.backOnline.count),
       tone: 'ink',
-      bar: false,
+      rule: false,
       dot: false,
       action: null,
     });
@@ -165,7 +165,7 @@ export function stripItems(state: ShellView, surface: StripSurface): StripItem[]
       id: 'update',
       text: 'Update ready',
       tone: 'ink',
-      bar: false,
+      rule: false,
       dot: false,
       action: { kind: 'open-update' },
     });
@@ -182,7 +182,7 @@ function cloudItems({ cloud, appCheckStuck }: ShellView): StripItem[] {
       id: 'cloud-blocked',
       text: 'Cloud blocked',
       tone: 'critical',
-      bar: true,
+      rule: true,
       dot: false,
       action: {
         kind: 'focus-notice',
@@ -195,7 +195,7 @@ function cloudItems({ cloud, appCheckStuck }: ShellView): StripItem[] {
       id: 'cloud-busy',
       text: 'Cloud busy',
       tone: 'caution',
-      bar: false,
+      rule: false,
       dot: false,
       action: null,
     });
@@ -205,7 +205,7 @@ function cloudItems({ cloud, appCheckStuck }: ShellView): StripItem[] {
       id: 'cloud-paused',
       text: 'Cloud paused',
       tone: 'caution',
-      bar: false,
+      rule: false,
       dot: false,
       action: null,
     });

@@ -67,11 +67,11 @@ describe('pending checks (W1, W13, D-25)', () => {
 
   test('Offline and the checks waiting for it are caution; waiting to retry is secondary', () => {
     const offline = shell({ online: false, pending: { queued: 2, retryWaiting: 0 } });
-    expect(item(offline, 'connectivity')).toMatchObject({ tone: 'caution', bar: true });
-    expect(item(offline, 'pending')).toMatchObject({ tone: 'caution', bar: false, action: null });
+    expect(item(offline, 'connectivity')).toMatchObject({ tone: 'caution', rule: true });
+    expect(item(offline, 'pending')).toMatchObject({ tone: 'caution', rule: false, action: null });
     expect(item(shell({ pending: { queued: 1, retryWaiting: 1 } }), 'pending')).toMatchObject({
       tone: 'secondary',
-      bar: false,
+      rule: false,
     });
   });
 });
@@ -85,7 +85,7 @@ describe('the on-device state (W1, ONB-01)', () => {
     ['unavailable', 'On-device AI not available here', 'secondary'],
   ] as const)('%s reads "%s"', (availability, text, tone) => {
     const view = shell({ onDevice: { availability, paused: false } });
-    expect(stripItems(view, 'tab')[0]).toMatchObject({ id: 'on-device', text, tone, bar: false });
+    expect(stripItems(view, 'tab')[0]).toMatchObject({ id: 'on-device', text, tone, rule: false });
   });
 
   test('only ready carries the device dot', () => {
@@ -97,10 +97,10 @@ describe('the on-device state (W1, ONB-01)', () => {
     }
   });
 
-  test('a paused lane reads "On-device AI paused" in caution with its bar, over ready', () => {
+  test('a paused lane reads "On-device AI paused" in caution with its rule, over ready', () => {
     expect(
       item(shell({ onDevice: { availability: 'available', paused: true } }), 'on-device'),
-    ).toMatchObject({ text: 'On-device AI paused', tone: 'caution', bar: true, dot: false });
+    ).toMatchObject({ text: 'On-device AI paused', tone: 'caution', rule: true, dot: false });
   });
 
   test('links to the on-device settings, named for the state and the link, keeping the panel hint', () => {
@@ -163,12 +163,12 @@ describe('the download in the strip (W1, UI-SPEC §18 loading)', () => {
 describe('the cloud and updates (W1, §14)', () => {
   const blocked = { cloud: { appCheckBlocked: true, busy: false, paused: false } };
 
-  test('App Check blocked reads "Cloud blocked" in critical with its bar, and moves focus to E1', () => {
+  test('App Check blocked reads "Cloud blocked" in critical with its rule, and moves focus to E1', () => {
     expect(item(shell(blocked), 'cloud-blocked')).toEqual({
       id: 'cloud-blocked',
       text: 'Cloud blocked',
       tone: 'critical',
-      bar: true,
+      rule: true,
       dot: false,
       action: { kind: 'focus-notice', notice: 'app-check' },
     });
@@ -184,13 +184,13 @@ describe('the cloud and updates (W1, §14)', () => {
     );
   });
 
-  test('busy and paused read in caution with no bar and no action', () => {
+  test('busy and paused read in caution with no rule and no action', () => {
     expect(
       item(shell({ cloud: { appCheckBlocked: false, busy: true, paused: false } }), 'cloud-busy'),
-    ).toMatchObject({ text: 'Cloud busy', tone: 'caution', bar: false, action: null });
+    ).toMatchObject({ text: 'Cloud busy', tone: 'caution', rule: false, action: null });
     expect(
       item(shell({ cloud: { appCheckBlocked: false, busy: false, paused: true } }), 'cloud-paused'),
-    ).toMatchObject({ text: 'Cloud paused', tone: 'caution', bar: false, action: null });
+    ).toMatchObject({ text: 'Cloud paused', tone: 'caution', rule: false, action: null });
   });
 
   test('a waiting update reads "Update ready", which opens its notice', () => {
@@ -241,7 +241,7 @@ describe('back online (W13)', () => {
     ]);
     expect(item(shell({ backOnline: { count: 2 } }), 'back-online')).toMatchObject({
       tone: 'ink',
-      bar: false,
+      rule: false,
       action: null,
     });
   });
@@ -282,7 +282,7 @@ describe('warming up (W1, D-16)', () => {
       id: 'on-device',
       text: 'Warming up on-device AI…',
       tone: 'secondary',
-      bar: false,
+      rule: false,
       dot: false,
       action: {
         kind: 'link',

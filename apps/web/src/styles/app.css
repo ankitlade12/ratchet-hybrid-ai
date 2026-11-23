@@ -75,11 +75,12 @@
   width: 60%;
 }
 
-/* W19: the scripted adapter's band, above everything in a test build. */
+/* W19: the scripted adapter's band, above everything in a test build: the caution field closed by
+   a 1px rule in the caution mark (finish review W2: no side stripe). */
 .test-band {
   padding: var(--space-2) var(--space-4);
   background: var(--color-caution-field);
-  border-inline-start: 4px solid var(--color-caution-mark);
+  border-block-end: 1px solid var(--color-caution-mark);
   color: var(--color-caution-ink);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -102,7 +103,9 @@
   font-weight: var(--weight-strong);
 }
 
-/* §9.7: neutral notices (the handoff, an unknown sample, an empty handoff) and caution ones. */
+/* §9.7: neutral notices (the handoff, an unknown sample, an empty handoff), then caution and
+   critical ones: the state's flat field inside a 1px outline in its mark colour, with the first
+   sentence in its ink (finish review W2: no side stripe). */
 .notice-neutral {
   background: var(--color-surface);
   border: var(--rule-hair);
@@ -113,7 +116,7 @@
 
 .notice-caution {
   background: var(--color-caution-field);
-  border-inline-start: 4px solid var(--color-caution-mark);
+  border: 1px solid var(--color-caution-mark);
   color: var(--color-ink);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -125,7 +128,7 @@
 
 .notice-critical {
   background: var(--color-critical-field);
-  border-inline-start: 4px solid var(--color-critical-mark);
+  border: 1px solid var(--color-critical-mark);
   color: var(--color-ink);
 }
 

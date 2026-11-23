@@ -247,6 +247,24 @@ test('a cue ticket answered medium shows High? (check pending); Alt+Enter asks f
   await expect(chip).toBeVisible();
   await expect(chip).toContainText('High? (check pending)');
   await expect(chip).toHaveAccessibleDescription('urgency check in the cloud');
+  // The printed "pending" mark: the critical field inside a 1px dashed outline in the caution mark,
+  // never a side stripe (finish review W2).
+  expect(
+    await chip.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        styles: [style.borderTopStyle, style.borderLeftStyle, style.borderBottomStyle],
+        width: style.borderLeftWidth,
+        colour: style.borderLeftColor,
+        before: getComputedStyle(element, '::before').content,
+      };
+    }),
+  ).toEqual({
+    styles: ['dashed', 'dashed', 'dashed'],
+    width: '1px',
+    colour: 'rgb(181, 120, 0)',
+    before: 'none',
+  });
   await expect(card.getByText('Confirm asks you to choose the urgency first.')).toBeVisible();
 
   await page.keyboard.press('Alt+Enter');
