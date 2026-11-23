@@ -2,8 +2,10 @@
 // order; this draws them. A critical notice is an alert and the rest are status, each with its fact
 // in 600, an optional second line and one action at most: "Reload Ratchet" or "Dismiss notice".
 // Nothing here reloads a page by itself: every action waits for a click and goes to onAction. A
-// notice that asks for a live-region announcement gets one, once, when it appears (E1 and E7 to E9
-// assertive; E2, E3 and a version change's re-proving notice polite). A re-proving notice (W18)
+// notice that asks for a live-region announcement gets one, once, when it appears (E2, E3 and a
+// version change's re-proving notice, polite). A critical notice (E1, E7 to E9) is an alert, which a
+// screen reader speaks as it is inserted, so it is never said a second time in the assertive region
+// (code review B WR-08: §9.7's role and §15.4's announcement collided). A re-proving notice (W18)
 // carries its "Re-proving trust" help after the first sentence, and the ones past the first two
 // wait behind the text button "{n} more notices". Fixture mode (interactive false) draws the same
 // notices with no focusable control and announces nothing. Fixture-safe: no Firebase or router
@@ -72,7 +74,7 @@ export function NoticeStack({
     if (!interactive) return;
     for (const notice of notices) {
       if (notice.announce === null || shown.current.has(notice.id)) continue;
-      announce(notice.first, { assertive: notice.announce === 'assertive' });
+      announce(notice.first);
     }
     shown.current = new Set(notices.map((notice) => notice.id));
   }, [notices, interactive]);

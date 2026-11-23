@@ -258,10 +258,9 @@ test.describe('the notice stack (W2, §14)', () => {
       e1.getByText('Judges: add your judge token in Settings, then reload.', { exact: true }),
     ).toBeVisible();
     await expect(e1.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
-    // Said once in the assertive region, and the strip's button moves focus to the notice.
-    await expect(page.locator('.visually-hidden[role="alert"]')).toHaveText(
-      'Cloud blocked by App Check.',
-    );
+    // Said once, by its own alert role: the assertive region doesn't say it a second time (code
+    // review B WR-08). The strip's button moves focus to the notice.
+    await expect(page.locator('.visually-hidden[role="alert"]')).toHaveText('');
     await blocked.click();
     await expect(e1).toBeFocused();
   });

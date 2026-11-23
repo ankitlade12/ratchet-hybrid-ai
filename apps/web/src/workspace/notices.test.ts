@@ -103,7 +103,7 @@ describe('E1: App Check blocked', () => {
       rest: 'On-device answers still work. Reload Ratchet to retry.',
       note: 'Judges: add your judge token in Settings, then reload.',
       action: 'reload',
-      announce: 'assertive',
+      announce: null,
     });
   });
 
@@ -140,7 +140,7 @@ describe('D-44: App Check after an offline boot', () => {
       rest: 'On-device answers still work.',
       note: null,
       action: 'reload',
-      announce: 'assertive',
+      announce: null,
     });
   });
 
@@ -242,7 +242,7 @@ describe('E7 to E9: storage', () => {
       rest: 'Close the other Ratchet tabs and panels, then reload this one.',
       note: null,
       action: 'reload',
-      announce: 'assertive',
+      announce: null,
     });
   });
 
@@ -253,7 +253,7 @@ describe('E7 to E9: storage', () => {
       first: 'A newer version of Ratchet opened in another tab or panel.',
       rest: 'Reload this one to keep your tickets in sync.',
       action: 'reload',
-      announce: 'assertive',
+      announce: null,
     });
   });
 
@@ -264,7 +264,7 @@ describe('E7 to E9: storage', () => {
       first: 'Ratchet can’t use this browser’s storage, so it can’t keep tickets or learn.',
       rest: 'Allow site data for this site, then reload.',
       action: 'reload',
-      announce: 'assertive',
+      announce: null,
     });
   });
 });

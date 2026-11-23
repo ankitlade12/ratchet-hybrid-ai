@@ -46,8 +46,10 @@ export type Notice = {
   // A second line in the label size (E1's judge line).
   note: string | null;
   action: NoticeAction | null;
-  // Said once in a live region when the notice appears (§15.4).
-  announce: 'assertive' | 'polite' | null;
+  // Said once in the polite live region when the notice appears (§15.4). A critical notice is an
+  // alert, which a screen reader speaks as it is inserted, so it asks for nothing more: said again
+  // in the assertive region it was heard twice (code review B WR-08).
+  announce: 'polite' | null;
   // The term help that follows the first sentence (§9.13).
   help?: GlossaryTerm;
 };
@@ -242,7 +244,7 @@ const STORAGE_COPY = {
 } as const;
 
 function critical(id: NoticeId, first: string, rest: string, note: string | null = null): Notice {
-  return { id, tone: 'critical', first, rest, note, action: 'reload', announce: 'assertive' };
+  return { id, tone: 'critical', first, rest, note, action: 'reload', announce: null };
 }
 
 // The critical notices: App Check (E1, then D-44's offline boot), storage (E7 to E9), then a
