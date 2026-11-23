@@ -26,6 +26,7 @@ import type { RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbJobQueue, type IdbJobQueue } from '../adapters/job-queue.ts';
 import {
   createIdbTicketStore,
+  DELTA_WINDOW_MS,
   type IdbTicketStore,
   type TicketRow,
   type TicketSource,
@@ -97,6 +98,9 @@ export const REWARM_IDLE_MS = 5 * 60_000;
 
 // The most tickets this device keeps (D-13): beyond it the oldest finalized ones go.
 export const TICKET_CAP = 500;
+
+// The agent's draft edits are kept on the ticket's row this long after the last change (D-02).
+export const DRAFT_EDIT_DEBOUNCE_MS = 500;
 
 // Everything the runtime needs from its composition root (live-root.ts), so a test or the scripted
 // test build can pass its own.
@@ -193,6 +197,11 @@ export type WorkspaceRuntime = {
   copyDraft(text: string): Promise<boolean>;
   regenerateDraft(): Promise<void>;
   retryDraft(): Promise<void>;
+  // Plan 03-13 (D-02): the agent's edit of the current ticket's draft, or null for the draft as
+  // drafted, kept on its row DRAFT_EDIT_DEBOUNCE_MS after the last change. A write that fails
+  // names its ticket in draftEditFailed until a later one lands (E11).
+  editDraft(text: string | null): void;
+  draftEditFailed: ReadonlySignal<string | null>;
 };
 
 const report = reportFailure;
@@ -245,6 +254,10 @@ export function restoredView(row: TicketRow, live = false): WorkspaceView {
     view = reduce(view, { kind: 'trust-at-routing', snapshot: trustAtRouting });
   for (const event of row.events) view = reduce(view, event);
   view = reduce(view, { kind: 'ledger', entries: row.sends });
+  // The agent's edit of the draft, which the reducer keeps only for the draft it was made on.
+  if (typeof row.draftEdit === 'string') {
+    view = reduce(view, { kind: 'draft-edit', text: row.draftEdit, at: row.draftEditAt ?? 0 });
+  }
   return reduce(view, { kind: 'restored', live });
 }
 
@@ -452,11 +465,45 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     }
   }
 
+  // A streaming draft's pieces are written together (plan 03-13): a piece waits up to
+  // DELTA_WINDOW_MS for the ones after it, so a draft costs about four writes a second. Any other
+  // event of the ticket, the window's end, or a wait for the ticket's writes writes what has
+  // gathered first, so the log keeps the router's order.
+  const heldDeltas = new Map<
+    string,
+    { event: TicketEvent; timer: ReturnType<typeof setTimeout> }
+  >();
+  function holdDelta(event: TicketEvent & { type: 'draft.delta' }): void {
+    const held = heldDeltas.get(event.ticketId);
+    if (held?.event.type === 'draft.delta') {
+      held.event = { ...held.event, text: held.event.text + event.text };
+      return;
+    }
+    const timer = setTimeout(() => releaseDelta(event.ticketId), DELTA_WINDOW_MS);
+    heldDeltas.set(event.ticketId, { event, timer });
+  }
+  function releaseDelta(ticketId: string): void {
+    const held = heldDeltas.get(ticketId);
+    if (held === undefined) return;
+    heldDeltas.delete(ticketId);
+    clearTimeout(held.timer);
+    store(held.event);
+  }
+
+  function persist(event: TicketEvent): void {
+    if (event.type === 'draft.delta') {
+      holdDelta(event);
+      return;
+    }
+    releaseDelta(event.ticketId);
+    store(event);
+  }
+
   // Every event joins its ticket's persisted log (D-13); the view takes it at once, and a reopened
   // page rebuilds the same view from the log. A check result that came back changed becomes a
   // Changed after review item once its append lands, built from the stored event's own ticket
   // whatever ticket is on screen (WORK-09, D-24).
-  function persist(event: TicketEvent): void {
+  function store(event: TicketEvent): void {
     const changed = event.type === 'check.done' && event.result === 'changed';
     const done = write(async () => {
       const stored = await tickets.appendEvent(event.ticketId, event);
@@ -504,6 +551,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     // A job this page just queued is in IndexedDB already: run it now if it can run.
     if (event.type === 'check.queued') runner?.wake();
     if (event.type === 'device.done') deviceCallDone(event.firstTextMs);
+    // A new draft replaces the one the agent was editing (W11).
+    if (event.type === 'draft.started') dropEdit(event.ticketId);
     // The draft follows the current ticket's answer (D-09). It starts once the router's own
     // bookkeeping for the answer is done: the answer's emit is still on the stack here.
     if (event.type === 'answer' && event.answer !== null && event.ticketId === current?.id) {
@@ -521,6 +570,51 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
         dispatch(ticketId, { kind: 'failed', where: 'draft', name: errorCode(error) });
       })
       .finally(() => runner?.afterForeground());
+  }
+
+  // The agent's draft edits (D-02): the latest one waits DRAFT_EDIT_DEBOUNCE_MS for the next, then
+  // joins the ticket's row behind this page's other writes, so a reopened panel shows it. A new
+  // current ticket writes it at once; a new draft drops it, since it was made on the draft that
+  // went. A write that fails names its ticket until a later one lands (E11).
+  const draftEditFailed = signal<string | null>(null);
+  let pendingEdit: {
+    id: string;
+    text: string | null;
+    at: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+  function saveEdit(): void {
+    const edit = pendingEdit;
+    if (edit === null) return;
+    pendingEdit = null;
+    clearTimeout(edit.timer);
+    write(() => tickets.saveDraftEdit(edit.id, edit.text, edit.at)).then(
+      () => {
+        if (draftEditFailed.peek() === edit.id) draftEditFailed.value = null;
+        post({ type: 'ticket-changed', id: edit.id });
+      },
+      (error: unknown) => {
+        report('draft edit save', error);
+        draftEditFailed.value = edit.id;
+      },
+    );
+  }
+  function editDraft(text: string | null): void {
+    const ticket = current;
+    if (ticket === null) return;
+    if (pendingEdit !== null && pendingEdit.id !== ticket.id) saveEdit();
+    if (pendingEdit !== null) clearTimeout(pendingEdit.timer);
+    pendingEdit = {
+      id: ticket.id,
+      text,
+      at: parts.clock.now(),
+      timer: setTimeout(saveEdit, DRAFT_EDIT_DEBOUNCE_MS),
+    };
+  }
+  function dropEdit(ticketId: string): void {
+    if (pendingEdit?.id !== ticketId) return;
+    clearTimeout(pendingEdit.timer);
+    pendingEdit = null;
   }
 
   // After the clipboard took the draft (D-19, D-11): every Copy is kept on the view with its time;
@@ -743,6 +837,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   );
 
   function eventsSettled(ticketId?: string): Promise<void> {
+    // A draft piece still gathering is a write already made: it goes now.
+    if (ticketId === undefined) for (const id of [...heldDeltas.keys()]) releaseDelta(id);
+    else releaseDelta(ticketId);
     const pending = ticketId === undefined ? tail : ticketWrites.get(ticketId);
     return (pending ?? Promise.resolve()).then(
       () => undefined,
@@ -944,6 +1041,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     async startTicket(input) {
       // Every ticket re-reads what this browser can do now (D-26).
       void probe();
+      saveEdit();
       const previous = current?.id ?? null;
       const ticket: CurrentTicket = {
         id: crypto.randomUUID(),
@@ -991,6 +1089,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       await finalizeTicket(ticket.id, decision);
     },
     newTicket() {
+      saveEdit();
       const previous = current?.id ?? null;
       current = null;
       view.value = null;
@@ -1020,6 +1119,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     channel: { post },
     recent,
     async openTicket(id) {
+      saveEdit();
       const previous = current?.id ?? null;
       try {
         // Everything this page wrote is in the log first, so the opened view misses nothing.
@@ -1079,6 +1179,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     async retryDraft() {
       if (current !== null) await startDraft(current.id, 'retry');
     },
+    editDraft,
+    draftEditFailed,
   };
 }
 

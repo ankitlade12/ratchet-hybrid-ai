@@ -154,6 +154,9 @@ export type WorkspaceView = {
   copies: { at: number; counted: boolean }[];
   status: ViewStatus;
   draft: DraftView | null;
+  // The agent's edit of the finished draft and when it was made (plan 03-13, D-02), restored from
+  // the ticket's row; a new draft replaces it.
+  draftEdit: { text: string; at: number } | null;
 };
 
 export type InitTicket = {
@@ -172,6 +175,8 @@ export type ViewInput =
   | { kind: 'restored'; live: boolean }
   | { kind: 'local-only-on'; at: number }
   | { kind: 'copy'; at: number; counted: boolean }
+  // The agent's edit of the draft, as the ticket's row keeps it (plan 03-13), or null when cleared.
+  | { kind: 'draft-edit'; text: string | null; at: number }
   // A runtime call on this ticket (triage, finalize or a draft) rejected, for example on a failed
   // IndexedDB read; no further events will come from it.
   | { kind: 'failed'; where: string; name: string };
@@ -239,6 +244,7 @@ export function initView(ticket: InitTicket): WorkspaceView {
     copies: [],
     status: 'streaming',
     draft: null,
+    draftEdit: null,
   };
 }
 
@@ -403,6 +409,7 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         status: 'streaming',
         // The new revision drafts again once it is answered.
         draft: null,
+        draftEdit: null,
       };
     case 'routed': {
       const tier = tierOf(event.route);
@@ -542,9 +549,11 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
       return { ...view, draft: { ...draft, regenerations: draft.regenerations + 1 } };
     }
     case 'draft.started':
-      // A new draft: the text starts over, and what failed before it no longer applies.
+      // A new draft: the text starts over, what failed before it no longer applies, and the
+      // agent's edits of the draft it replaces go with it.
       return {
         ...view,
+        draftEdit: null,
         draft: {
           ...noDraft(),
           tier: event.tier,
@@ -627,6 +636,15 @@ export function reduce(view: WorkspaceView, input: ViewInput): WorkspaceView {
       return view.localOnly ? view : { ...view, localOnly: true, localOnlySince: input.at };
     case 'copy':
       return { ...view, copies: [...view.copies, { at: input.at, counted: input.counted }] };
+    case 'draft-edit': {
+      // An edit belongs to the finished draft it was made on: one made before the current draft
+      // started (another page regenerated since) is stale and never shown over the new draft.
+      const draft = view.draft;
+      if (input.text === null) return { ...view, draftEdit: null };
+      if (draft?.done !== true || (draft.startedAt !== null && input.at < draft.startedAt))
+        return view;
+      return { ...view, draftEdit: { text: input.text, at: input.at } };
+    }
     default:
       return unhandled(input);
   }

@@ -1,17 +1,22 @@
 // The draft card (WORK-04; UI-SPEC W11, W12, §18 loading and partial): the title "Draft reply", the
 // draft receipt's first line, then the draft itself. Skeleton lines until the first text, the
-// streaming text read-only and busy, then an editable draft with "Copy draft" (primary,
-// Mod+Shift+Enter) and "Regenerate in cloud". A draft that couldn't run says why, with "Retry
-// draft"; one that stopped when Ratchet closed offers "Restart draft". Copy goes through the
-// runtime, which writes the clipboard inside the click, finalizes with D-19's strongest reason and
-// records the draft outcome (D-11). Fixture-safe: types from the router and the runtime, values only
-// from dependency-free modules; with interactive false it draws the same marks with no button,
-// input or tabindex.
+// streaming text read-only and busy, then an editable draft with its unfilled placeholders marked,
+// the draft check 150 ms after each edit (D-12), "Copy draft" (primary, Mod+Shift+Enter) and
+// "Regenerate in cloud". Copying a flagged draft takes the one "Copy anyway" acknowledgment, which
+// holds until the flags change. The agent's edits are kept on the ticket's row, debounced (D-02). A
+// draft that couldn't run says why, with "Retry draft"; one that stopped when Ratchet closed offers
+// "Restart draft". Copy goes through the runtime, which writes the clipboard inside the click,
+// finalizes with D-19's strongest reason and records the draft outcome (D-11). Fixture-safe: types
+// from the router and the runtime, values only from dependency-free modules; with interactive false
+// it draws the same marks with no button, input or tabindex.
 import type { ReasonCode } from '@ratchet/router';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { hasMod, isMac, shortcutHint } from '../platform/keyboard.ts';
+import { copyQuestion, type DraftFlag, draftFlags, flagLabel, flagsKey } from './draft-check.ts';
+import { DraftEditor, MarkedText } from './draft-editor.tsx';
 import { formatTime } from './format.ts';
+import { InlineConfirm } from './inline-confirm.tsx';
 import { announce } from './live-regions.tsx';
 import type { WorkspaceView } from './view-model.ts';
 import './receipt.css';
@@ -36,7 +41,13 @@ export type DraftCardProps = {
   view: WorkspaceView;
   runtime: Pick<
     WorkspaceRuntime,
-    'adapterKind' | 'clock' | 'copyDraft' | 'regenerateDraft' | 'retryDraft'
+    | 'adapterKind'
+    | 'clock'
+    | 'copyDraft'
+    | 'regenerateDraft'
+    | 'retryDraft'
+    | 'editDraft'
+    | 'draftEditFailed'
   > | null;
   interactive: boolean;
   // The ticket's text was removed from this device after review (D-13).
@@ -182,6 +193,25 @@ export function regenerateBlocked(
 // How long "Copied" replaces the button's label (W11).
 export const COPIED_MS = 2_000;
 
+// The draft check runs this long after the last edit (W11 [UIR]).
+export const CHECK_DELAY_MS = 150;
+
+// The Copy row's meta (W11, W12): "Edited" when the agent's last edit came after the last Copy,
+// else the last Copy's time, else nothing.
+export function draftMeta(
+  copies: readonly { at: number }[],
+  editedAt: number | null,
+  now: number,
+): string | null {
+  const last = copies.at(-1);
+  if (editedAt !== null && (last === undefined || editedAt > last.at)) return 'Edited';
+  return last === undefined ? null : `Copied ${formatTime(last.at, now)}`;
+}
+
+// E11 for the agent's edits (W11, UI-SPEC §18).
+export const UNSAVED_EDITS =
+  'Your latest draft edits weren’t saved on this device. Copy the draft before closing the panel.';
+
 function CheckGlyph() {
   return (
     <svg class="draft-copied-check" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -212,12 +242,34 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
   const draft = view.draft;
   const state = draftCardState(view, purged);
   const line1 = draftLine1(view, runtime?.adapterKind === 'scripted');
-  // The agent's edits to the finished draft; null while unchanged.
-  const [edited, setEdited] = useState<string | null>(null);
+  // The agent's edits to the finished draft, null while unchanged, and when the last was made; a
+  // reopened card starts from the edit its ticket's row kept (D-02).
+  const [edited, setEdited] = useState<string | null>(view.draftEdit?.text ?? null);
+  const [editedAt, setEditedAt] = useState<number | null>(view.draftEdit?.at ?? null);
   const [copiedUntil, setCopiedUntil] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  // The Copy row's inline confirm for a flagged draft, and the flags its "Copy anyway" accepted.
+  const [confirming, setConfirming] = useState(false);
+  const [accepted, setAccepted] = useState<string | null>(null);
   const text = edited ?? draft?.text ?? '';
   const writing = state.kind === 'starting' || state.kind === 'streaming' || state.kind === 'done';
+  // The draft check (D-12), against the ticket text the agent can see: the flags as of now, and
+  // the list on screen, which follows CHECK_DELAY_MS after the last edit.
+  const flags = useMemo(
+    () => (state.kind === 'done' ? draftFlags(text, view.text) : []),
+    [state.kind, text, view.text],
+  );
+  const [listed, setListed] = useState<DraftFlag[]>(flags);
+  useEffect(() => {
+    const timer = setTimeout(() => setListed(flags), CHECK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [flags]);
+  // The acknowledgment holds only for the flags it was given (D-12).
+  const key = flagsKey(flags);
+  useEffect(() => {
+    if (accepted !== null && accepted !== key) setAccepted(null);
+    if (confirming && flags.length === 0) setConfirming(false);
+  }, [key]);
   const copyReason = copyBlocked(state, text);
   const regenerateReason = regenerateBlocked(view, state, cloud);
   // One reason line when both buttons wait for the same thing.
@@ -229,10 +281,16 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
         : regenerateReasonId;
   const unavailable = state.kind === 'unavailable' ? unavailableText(state.reason) : null;
 
-  // A new draft (a Regenerate, a Retry, a new revision) replaces the agent's edits.
+  // A new draft (a Regenerate, a Retry, a new revision) replaces the agent's edits; the draft the
+  // card opened with keeps the edit its row kept.
   const startedAt = draft?.startedAt ?? null;
+  const openedWith = useRef(startedAt);
   useEffect(() => {
+    if (openedWith.current === startedAt) return;
+    openedWith.current = startedAt;
     setEdited(null);
+    setEditedAt(null);
+    setConfirming(false);
   }, [startedAt]);
 
   // "Draft ready." once a draft running here finishes, and the notice's title once one can't run
@@ -259,8 +317,26 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
     return () => clearTimeout(timer);
   }, [copiedUntil]);
 
-  function copy() {
+  // Focus in the editor with a flag's span selected: the check's items and "Keep editing".
+  function selectFlag(flag: DraftFlag | undefined) {
+    const element = editor.current;
+    if (element === null) return;
+    element.focus();
+    if (flag !== undefined) {
+      element.setSelectionRange(Math.min(flag.start, text.length), Math.min(flag.end, text.length));
+    }
+  }
+
+  // Copy draft: a flagged draft first asks the one "Copy anyway" (D-12), unless the agent already
+  // gave it for these same flags; "Copy anyway" itself copies, inside its own click.
+  function copy(acknowledged = false) {
     if (runtime === null || copyReason !== null || busy) return;
+    if (!acknowledged && flags.length > 0 && accepted !== key) {
+      setConfirming(true);
+      return;
+    }
+    if (acknowledged) setAccepted(key);
+    setConfirming(false);
     setBusy(true);
     // Synchronously inside the click: the runtime writes the clipboard before anything else.
     void runtime
@@ -298,13 +374,22 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
     return () => document.removeEventListener('keydown', listener);
   }, [live]);
 
-  const meta =
-    view.copies.length > 0
-      ? `Copied ${formatTime(view.copies.at(-1)?.at ?? 0, runtime?.clock.now() ?? view.createdAt)}`
-      : edited !== null
-        ? 'Edited'
-        : null;
+  function keepEditing() {
+    setConfirming(false);
+    selectFlag(flags[0]);
+  }
+
+  function edit(next: string) {
+    const value = next === draft?.text ? null : next;
+    setEdited(value);
+    setEditedAt(value === null ? null : (runtime?.clock.now() ?? null));
+    runtime?.editDraft(value);
+  }
+
+  const meta = draftMeta(view.copies, editedAt, runtime?.clock.now() ?? view.createdAt);
   const copied = copiedUntil !== null;
+  const unsaved =
+    interactive && runtime !== null && runtime.draftEditFailed.value === view.ticketId;
   const stoppedByError = view.bugs.some((bug) => bug.where === 'draft');
 
   function body() {
@@ -373,31 +458,50 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
     }
   }
 
-  // The draft's text: the editor in the Workspace (read-only until done), plain text in a fixture.
+  // The draft's text: the editor in the Workspace (read-only until done), plain text with the same
+  // marks in a fixture.
   function editorOrText(readOnly: boolean) {
-    if (!live) return <div class="draft-text">{text}</div>;
+    if (!live) {
+      return (
+        <div class="draft-text">
+          <MarkedText text={text} />
+        </div>
+      );
+    }
     return (
-      <textarea
-        ref={editor}
-        class="draft-editor"
-        aria-label="Draft reply"
+      <DraftEditor
         value={text}
         readOnly={readOnly}
-        aria-readonly={readOnly ? 'true' : undefined}
-        aria-busy={state.kind === 'streaming' ? 'true' : undefined}
-        spellcheck
-        onInput={(event) => {
-          const next = event.currentTarget.value;
-          setEdited(next === draft?.text ? null : next);
-        }}
-        onKeyDown={(event) => {
-          // Esc leaves the editor for the card, where the letter keys work (§15.1).
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            card.current?.focus();
-          }
-        }}
+        busy={state.kind === 'streaming'}
+        editorRef={editor}
+        onInput={edit}
+        onEscape={() => card.current?.focus()}
       />
+    );
+  }
+
+  // W11's draft check, once the draft is done: what to look at before copying, or that there is
+  // nothing to flag. Each item selects its span in the editor.
+  function check() {
+    if (state.kind !== 'done') return null;
+    if (listed.length === 0) return <p class="draft-clean">Draft check: nothing to flag.</p>;
+    return (
+      <div class="draft-check">
+        <p class="draft-check-title">Check before you copy</p>
+        <ul class="draft-check-list">
+          {listed.map((flag) => (
+            <li key={`${flag.kind}-${flag.start}`}>
+              {live ? (
+                <button type="button" class="text-button" onClick={() => selectFlag(flag)}>
+                  {flagLabel(flag)}
+                </button>
+              ) : (
+                flagLabel(flag)
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
     );
   }
 
@@ -421,7 +525,24 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
         </div>
       )}
       {body()}
-      {live && state.kind !== 'waiting' && state.kind !== 'removed' && (
+      {check()}
+      {unsaved && (
+        <div class="notice notice-caution draft-unsaved" role="status">
+          <p>{UNSAVED_EDITS}</p>
+        </div>
+      )}
+      {live && state.kind !== 'waiting' && state.kind !== 'removed' && confirming && (
+        <InlineConfirm
+          question={copyQuestion(flags)}
+          confirm="Copy anyway"
+          keep="Keep editing"
+          initialFocus="confirm"
+          busy={busy}
+          onConfirm={() => copy(true)}
+          onKeep={keepEditing}
+        />
+      )}
+      {live && state.kind !== 'waiting' && state.kind !== 'removed' && !confirming && (
         <>
           <div class="draft-actions">
             {writing && (
@@ -432,7 +553,7 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
                 aria-describedby={copyReason === null ? undefined : copyReasonId}
                 aria-busy={busy ? 'true' : undefined}
                 aria-keyshortcuts={isMac() ? 'Meta+Shift+Enter' : 'Control+Shift+Enter'}
-                onClick={copy}
+                onClick={() => copy()}
               >
                 {/* Both labels share one cell, so "Copied" never changes the button's width. */}
                 <span class="draft-copy-label">

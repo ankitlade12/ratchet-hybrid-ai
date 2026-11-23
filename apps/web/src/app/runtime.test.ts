@@ -1075,3 +1075,62 @@ describe('text retention (D-13)', () => {
     expect(await db.get('jobs', `${id}:cue`)).toBeUndefined();
   });
 });
+
+describe('the draft on the row (plan 03-13; D-02, UI-SPEC W11)', () => {
+  test('a draft edit is kept 500 ms after the last change, and a write that fails names its ticket until one lands (E11)', async () => {
+    const { runtime, db } = await runtimeWith('available');
+    await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await drafted(runtime);
+    const id = shown(runtime).ticketId;
+    const store = createIdbTicketStore(db, runtime.clock);
+    runtime.editDraft('First edit');
+    runtime.editDraft('Second edit');
+    expect((await store.ticket(id))?.draftEdit).toBeNull();
+    await vi.waitFor(async () => expect((await store.ticket(id))?.draftEdit).toBe('Second edit'));
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const save = runtime.stores.tickets.saveDraftEdit;
+    runtime.stores.tickets.saveDraftEdit = async () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+    runtime.editDraft('Third edit');
+    await vi.waitFor(() => expect(runtime.draftEditFailed.value).toBe(id));
+    runtime.stores.tickets.saveDraftEdit = save;
+    runtime.editDraft('Fourth edit');
+    await vi.waitFor(() => expect(runtime.draftEditFailed.value).toBeNull());
+    expect((await store.ticket(id))?.draftEdit).toBe('Fourth edit');
+  });
+
+  test('a new ticket writes a pending edit at once, to the ticket it was made on', async () => {
+    const { runtime, db } = await runtimeWith('available');
+    const first = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await drafted(runtime);
+    runtime.editDraft('Edited before moving on');
+    runtime.newTicket();
+    await runtime.eventsSettled();
+    expect((await createIdbTicketStore(db, runtime.clock).ticket(first))?.draftEdit).toBe(
+      'Edited before moving on',
+    );
+  });
+
+  test('a streaming draft’s pieces are stored together, in order', async () => {
+    const { runtime } = await runtimeWith('available');
+    const emitted: string[] = [];
+    runtime.onEvent((event) => {
+      if (event.type === 'draft.delta') emitted.push(event.text);
+    });
+    await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await drafted(runtime);
+    const row = await runtime.stores.tickets.ticket(shown(runtime).ticketId);
+    const stored = (row?.events ?? []).flatMap((event) =>
+      event.type === 'draft.delta' ? [event.text] : [],
+    );
+    expect(emitted.length).toBeGreaterThan(3);
+    expect(stored.length).toBeLessThan(emitted.length);
+    expect(stored.join('')).toBe(emitted.join(''));
+  });
+});

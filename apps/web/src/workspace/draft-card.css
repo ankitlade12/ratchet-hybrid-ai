@@ -1,7 +1,9 @@
 /* The draft card (UI-SPEC W11, §7, §9.1, §9.7), tokens only. The draft receipt is the record's
    small print under the title; the editor is the paste well's sunken box, sized to its content
    between the W11 heights, then scrolling; the skeleton holds the same box while the draft starts,
-   so nothing jumps when the first text arrives. */
+   so nothing jumps when the first text arrives. Behind the editor's transparent textarea an
+   aria-hidden backdrop with identical metrics carries the sunken fill and marks each unfilled
+   placeholder in the caution field with a 1px caution-mark underline (D-12). */
 
 .draft-receipt {
   display: grid;
@@ -23,17 +25,64 @@
   border-radius: var(--radius);
 }
 
-.draft-editor {
-  display: block;
-  field-sizing: content;
-  color: var(--color-ink);
+/* The editor and its backdrop share one box: the textarea sizes it, the backdrop fills it. */
+.draft-editor-box {
+  position: relative;
+}
+
+.draft-editor,
+.draft-backdrop {
   font: inherit;
   font-size: var(--text-md);
   line-height: var(--leading-md);
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  tab-size: 8;
+  /* The same gutter on both, scrolling or not, so both wrap at the same width. */
+  scrollbar-gutter: stable;
+}
+
+.draft-editor {
+  position: relative;
+  display: block;
+  field-sizing: content;
+  overflow-y: auto;
+  background: transparent;
+  color: var(--color-ink);
   caret-color: var(--color-ink);
   scrollbar-color: var(--color-rule-strong) transparent;
-  overflow-wrap: anywhere;
   resize: none;
+}
+
+.draft-backdrop {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  background: var(--color-surface-sunken);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* W11: an unfilled placeholder, brackets included. The textarea draws its letters; the mark draws
+   only the field and the underline beneath them. */
+.draft-mark {
+  background: var(--color-caution-field);
+  color: transparent;
+  text-decoration: underline 1px var(--color-caution-mark);
+  text-underline-offset: 3px;
+  box-decoration-break: clone;
+}
+
+/* Fixture mode prints the letters in ink over the same mark. */
+.draft-text .draft-mark {
+  color: inherit;
 }
 
 /* While the draft streams it is the record being printed: read-only, no caret to type into. */
@@ -68,6 +117,44 @@
     min-height: 160px;
     max-height: min(60vh, 480px);
   }
+}
+
+/* W11's draft check: below the editor, only with a flag. The title in caution ink, then one text
+   button per flag that selects its span; a clean draft says so in one quiet line. */
+.draft-check {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.draft-check-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+  color: var(--color-caution-ink);
+}
+
+.draft-check-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.draft-check-list .text-button {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.draft-clean {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
 }
 
 .draft-note {

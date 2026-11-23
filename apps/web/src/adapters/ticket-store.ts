@@ -78,6 +78,9 @@ export class TicketNotFound extends Error {
 
 export const CURRENT_PREFIX = 'current:';
 
+// Adjacent draft.delta appends this close to the stored piece's start are stored as one (03-13).
+export const DELTA_WINDOW_MS = 250;
+
 export function createIdbTicketStore(
   db: IDBPDatabase<RatchetDB>,
   clock: { now(): number },
@@ -127,6 +130,10 @@ export function createIdbTicketStore(
         events: [],
         sends: [],
         purged: false,
+        draftEdit: null,
+        draftEditAt: null,
+        copies: [],
+        localOnlySince: null,
       };
       const tx = db.transaction('tickets', 'readwrite');
       void tx.done.catch(() => {});
@@ -139,6 +146,19 @@ export function createIdbTicketStore(
       if (event.ticketId !== ticketId)
         throw new TypeError('appendEvent: the event names another ticket');
       return change(ticketId, (row) => {
+        // A draft streams in many small pieces (plan 03-13): a piece that follows another within
+        // DELTA_WINDOW_MS of that one's start joins it, so the log keeps about four a second.
+        const last = row.events.at(-1);
+        if (
+          event.type === 'draft.delta' &&
+          last?.type === 'draft.delta' &&
+          event.at >= last.at &&
+          event.at - last.at < DELTA_WINDOW_MS
+        ) {
+          const joined: TicketEvent = { ...last, text: last.text + event.text };
+          row.events[row.events.length - 1] = joined;
+          return joined;
+        }
         const stored: TicketEvent = { ...event, seq: row.nextSeq };
         row.nextSeq += 1;
         row.events.push(stored);
@@ -247,8 +267,11 @@ export function createIdbTicketStore(
       await tx.done;
       return removed;
     },
-    async saveDraftEdit() {
-      // Contract stub (plan 03-13 RED): nothing is kept yet.
+    async saveDraftEdit(ticketId, text, at) {
+      await change(ticketId, (row) => {
+        row.draftEdit = text;
+        row.draftEditAt = text === null ? null : at;
+      });
     },
   };
 }

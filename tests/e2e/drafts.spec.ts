@@ -1,10 +1,11 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, script, test } from './fixtures.ts';
 
-// The draft reply (WORK-04; D-09, D-11, D-19; UI-SPEC W11, W12) in the test build: the draft starts
-// after the triage answer, streams from the tier that answered into the draft card, and Copy puts it
-// on the clipboard. Answers and drafts come from the labeled scripted adapter (D-30); connectivity
-// is Playwright's own offline emulation.
+// The draft reply (WORK-04; D-09, D-11, D-12, D-19; UI-SPEC W11, W12) in the test build: the draft
+// starts after the triage answer, streams from the tier that answered into the draft card, the draft
+// check flags what to fill in or look at before Copy, and Copy puts it on the clipboard. Answers and
+// drafts come from the labeled scripted adapter (D-30); connectivity is Playwright's own offline
+// emulation.
 const KETTLE = JSON.stringify({
   category: 'damaged_item',
   urgency: 'medium',
@@ -23,6 +24,24 @@ const CLOUD_DRAFT = [
   'Best regards,',
   '[your name]',
 ].join('\n');
+// A draft with nothing for the draft check to flag (D-12).
+const CLEAN_DRAFT = [
+  'Hi there,',
+  '',
+  'I’m sorry your kettle arrived cracked. We’re checking order NW-20417 now.',
+  '',
+  'Best regards,',
+  'Sam',
+].join('\n');
+// A draft with two unfilled placeholders and a link the ticket never had (Pitfall 10).
+const FLAGGED_DRAFT = [
+  'Hi there,',
+  '',
+  'We’ll refund [refund amount] once you start the return at https://returns.example/start.',
+  '',
+  'Best regards,',
+  '[your name]',
+].join('\n');
 const DEVICE_DRAFT = [
   'Hello [customer name],',
   '',
@@ -30,6 +49,50 @@ const DEVICE_DRAFT = [
   '',
   '[your name]',
 ].join('\n');
+
+// The current tab's ticket row, read from the app's own IndexedDB; call it only after the app has
+// opened the database, so this never creates an empty one.
+function storedRow(page: Page): Promise<Record<string, unknown> | undefined> {
+  return page.evaluate(
+    () =>
+      new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
+        const open = indexedDB.open('ratchet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction(['meta', 'tickets']);
+          const current = tx.objectStore('meta').get('current:tab');
+          current.onsuccess = () => {
+            const id = (current.result as { value?: string } | undefined)?.value;
+            if (id === undefined) {
+              db.close();
+              resolve(undefined);
+              return;
+            }
+            const row = tx.objectStore('tickets').get(id);
+            row.onsuccess = () => {
+              db.close();
+              resolve(row.result as Record<string, unknown> | undefined);
+            };
+          };
+          tx.onerror = () => {
+            db.close();
+            reject(tx.error);
+          };
+        };
+      }),
+  );
+}
+
+// The text the draft editor has selected.
+function selectedText(page: Page): Promise<string> {
+  return page
+    .getByRole('region', { name: 'Draft reply' })
+    .getByRole('textbox', { name: 'Draft reply' })
+    .evaluate((area: HTMLTextAreaElement) =>
+      area.value.slice(area.selectionStart, area.selectionEnd),
+    );
+}
 
 // The app shell and every chunk are precached once the service worker is active.
 async function installOffline(page: Page, context: BrowserContext): Promise<void> {
@@ -54,7 +117,7 @@ test('a cloud-answered ticket’s draft streams from the cloud, then Copy puts i
     calls: [
       { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
       // Six pieces 300 ms apart, slow enough to see the draft stream.
-      { task: 'draft', tier: 'cloud', text: CLOUD_DRAFT, chunks: 6, delayMs: 300 },
+      { task: 'draft', tier: 'cloud', text: CLEAN_DRAFT, chunks: 6, delayMs: 300 },
     ],
   });
   await page.goto('/app');
@@ -75,10 +138,12 @@ test('a cloud-answered ticket’s draft streams from the cloud, then Copy puts i
   await expect(
     card.getByText('Scripted: drafted by Gemini in the cloud', { exact: true }),
   ).toBeVisible();
-  await expect(editor).toHaveValue(CLOUD_DRAFT);
+  await expect(editor).toHaveValue(CLEAN_DRAFT);
   await expect(editor).not.toHaveAttribute('aria-busy', 'true');
   await expect(editor).toBeEditable();
   await expect(copy).not.toHaveAttribute('aria-disabled', 'true');
+  // Nothing to fill in and no link, address or number the ticket lacks (UI-SPEC §18 empty).
+  await expect(card.getByText('Draft check: nothing to flag.', { exact: true })).toBeVisible();
   // The triage receipt names the draft among the sends (D-21).
   await expect(
     page
@@ -88,7 +153,7 @@ test('a cloud-answered ticket’s draft streams from the cloud, then Copy puts i
 
   await copy.click();
   await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(CLOUD_DRAFT);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(CLEAN_DRAFT);
   await expect(card.getByText(/^Copied \d{1,2}:\d{2} [AP]M$/)).toBeVisible();
   // After 2 s the button reads Copy draft again.
   await expect(card.getByRole('button', { name: /^Copy draft/ })).toBeVisible({ timeout: 4_000 });
@@ -224,4 +289,100 @@ test('offline, a device draft that fails is unavailable on this device, with Ret
         exact: true,
       }),
   ).toBeVisible();
+});
+
+test('the draft check marks the placeholders, lists every flag, and Copy takes one Copy anyway (D-12)', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
+      { task: 'draft', tier: 'cloud', text: FLAGGED_DRAFT, chunks: 2, delayMs: 50 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  const editor = card.getByRole('textbox', { name: 'Draft reply' });
+  await expect(editor).toHaveValue(FLAGGED_DRAFT);
+  await expect(card.getByText('Check before you copy', { exact: true })).toBeVisible();
+  const items = card.locator('.draft-check-list').getByRole('button');
+  await expect(items).toHaveText([
+    '[refund amount] isn’t filled in',
+    'Link not in the ticket: https://returns.example/start',
+    '[your name] isn’t filled in',
+  ]);
+  // The placeholders are marked behind the text, which the backdrop never reads out.
+  await expect(card.locator('.draft-backdrop')).toHaveAttribute('aria-hidden', 'true');
+  await expect(card.locator('.draft-backdrop mark')).toHaveText(['[refund amount]', '[your name]']);
+  // Each item selects its span in the editor.
+  await items.nth(1).click();
+  await expect(editor).toBeFocused();
+  expect(await selectedText(page)).toBe('https://returns.example/start');
+
+  // Copy asks first, with the counts, and the clipboard holds nothing new until the agent answers.
+  await page.evaluate(() => navigator.clipboard.writeText('before'));
+  await card.getByRole('button', { name: /^Copy draft/ }).click();
+  await expect(
+    card.getByText(
+      'This draft has 2 unfilled placeholders and 1 link, email or phone number that isn’t in the ticket. Copy it anyway?',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Copy anyway' })).toBeFocused();
+  await expect(card.getByRole('button', { name: 'Keep editing' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before');
+  await page.keyboard.press('Enter');
+  await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(FLAGGED_DRAFT);
+
+  // The acknowledgment holds only for those flags: filling one in asks again, and Esc keeps editing
+  // with the first flag left selected.
+  await editor.fill(FLAGGED_DRAFT.replace('[refund amount]', '$42.00'));
+  await expect(items).toHaveCount(2);
+  await card.getByRole('button', { name: /^Copy draft/ }).click();
+  await expect(
+    card.getByText(
+      'This draft has 1 unfilled placeholder and 1 link, email or phone number that isn’t in the ticket. Copy it anyway?',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Copy anyway' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(card.getByRole('button', { name: 'Copy anyway' })).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  expect(await selectedText(page)).toBe('https://returns.example/start');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(FLAGGED_DRAFT);
+});
+
+test('an edited draft is kept on the ticket and comes back after a reload, marked Edited (D-02)', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
+      { task: 'draft', tier: 'cloud', text: CLEAN_DRAFT, chunks: 2, delayMs: 50 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  const editor = card.getByRole('textbox', { name: 'Draft reply' });
+  await expect(editor).toHaveValue(CLEAN_DRAFT);
+  const edited = `${CLEAN_DRAFT}\nP.S. A new kettle can ship today.`;
+  await editor.fill(edited);
+  await expect(card.getByText('Edited', { exact: true })).toBeVisible();
+  // Kept on the row once the agent pauses (debounced), never sooner than the edit itself.
+  await expect.poll(async () => (await storedRow(page))?.draftEdit).toBe(edited);
+
+  await page.reload();
+  const again = page.getByRole('region', { name: 'Draft reply' });
+  await expect(again.getByRole('textbox', { name: 'Draft reply' })).toHaveValue(edited);
+  await expect(again.getByText('Edited', { exact: true })).toBeVisible();
+  await expect(again.getByText('Draft check: nothing to flag.', { exact: true })).toBeVisible();
 });
