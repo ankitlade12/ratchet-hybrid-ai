@@ -133,6 +133,7 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
   const titleId = useId();
   const reasonId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [status, setStatus] = useState<ClearOutcome['kind'] | null>(null);
   const [pages, setPages] = useState(1);
@@ -180,7 +181,7 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
               : BANK_EXPLAINER}
           </p>
           {runtime !== null && shown.length > 0 && (
-            <ul class="bank-list" aria-label="Examples, newest first">
+            <ul ref={list} class="bank-list" aria-label="Examples, newest first">
               {shown.map((entry) => (
                 <BankRow
                   key={entry.ticketId}
@@ -194,7 +195,19 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
           )}
           {shown.length < rows.length && (
             <p class="settings-actions">
-              <button type="button" class="text-button" onClick={() => setPages((n) => n + 1)}>
+              <button
+                type="button"
+                class="text-button"
+                onClick={() => {
+                  const first = shown.length;
+                  setPages((n) => n + 1);
+                  // Focus moves to the first row it showed: on the last page this button goes
+                  // (code review B IN-13).
+                  requestAnimationFrame(() =>
+                    (list.current?.children[first] as HTMLElement | undefined)?.focus(),
+                  );
+                }}
+              >
                 Show 50 more
               </button>
             </p>

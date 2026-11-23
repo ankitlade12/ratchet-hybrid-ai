@@ -366,6 +366,60 @@ test('on Settings, the strip’s on-device link brings On-device AI into view', 
   await expect(section).toBeInViewport();
 });
 
+// "Show 50 more" goes as the last page loads; focus moves to the first row it showed, never to the
+// page (code review B IN-13).
+test('Show 50 more moves focus to the first row it showed', async ({ page }) => {
+  await agreeing(page);
+  await page.goto('/app/settings');
+  await expect(onDeviceReady(page)).toBeVisible();
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('ratchet');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction('examples', 'readwrite');
+    for (let index = 0; index < 52; index += 1) {
+      tx.objectStore('examples').put({
+        id: `seed-${index}`,
+        ticketId: `seed-${index}`,
+        task: 'triage',
+        inputText: `Kettle arrived cracked, number ${index}`,
+        output: {
+          category: 'damaged_item',
+          urgency: 'medium',
+          sentiment: 'negative',
+          order_id: '',
+          product: 'kettle',
+          customer_name: '',
+          amount: '',
+        },
+        source: 'agent',
+        createdAt: index,
+        uses: 0,
+        agreeCount: 0,
+        disagreeCount: 0,
+        excluded: false,
+        version: 'v1',
+      });
+    }
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.reload();
+  const rows = page.getByRole('list', { name: 'Examples, newest first' }).getByRole('listitem');
+  await expect(rows).toHaveCount(50);
+  const more = page.getByRole('button', { name: 'Show 50 more' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(52);
+  await expect(more).toHaveCount(0);
+  await expect(rows.nth(50)).toBeFocused();
+});
+
 test('How Ratchet decides reads the policy as sentences, each tagged with where it came from, and names no model ID', async ({
   page,
 }) => {
