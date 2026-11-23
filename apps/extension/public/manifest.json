@@ -4,7 +4,16 @@
   "version": "0.1.0",
   "description": "Triages support tickets and drafts replies with Gemini Nano on your device or Gemini in the cloud.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3E6kewKemni2bIAZrsnt/RBUXZJ//DVmeCZQzlAunDGhXPEn8v0EPZJgUnQ7gDU9KpTRNoU5tvqzbuSV4fL62WIuZ3QlGFMpsBf5GeGLJsvAncm/NCAKyrLl/keq+CGuCm1+K1hSTxoGdcjb7izp17Olyn3mx2wug1ASZlDqEwJY2Xou3kvB53zW2m+6EKSIo9/OnpS97/RPQsBk5oS28khLdllN0J4hrHKdI8uwR9qdLFsHXzzacJm7LvWd6ZBOi+d96NSlGYgbsr7AGi07P0rsenLEJAPH5oJfCNj1Sk3M/VYgDFqrKcrq+yLc/dqG6xGxis4KTudFIcfSZZNhUQIDAQAB",
-  "action": { "default_title": "Open Ratchet" },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Open Ratchet",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
   "side_panel": { "default_path": "panel.html" },
   "background": { "service_worker": "background.js", "type": "module" },
   "permissions": ["sidePanel", "contextMenus", "scripting", "activeTab", "storage"],

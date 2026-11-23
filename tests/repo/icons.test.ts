@@ -188,9 +188,9 @@ function literalAfter(text: string, key: string): string {
   return '';
 }
 
-// A string field written as `key: '...'` in a literal.
+// A string field written as `key: '...'` in a literal, on its own line or after `{` or `,`.
 function field(literal: string, key: string): string | undefined {
-  return new RegExp(`^[ \\t]*${key}:[ \\t]*'([^']*)'`, 'm').exec(literal)?.[1];
+  return new RegExp(`(?:^|[\\s{,])${key}:[ \\t]*'([^']*)'`, 'm').exec(literal)?.[1];
 }
 
 describe('the web app manifest (vite.config.ts; UI-SPEC §23)', () => {

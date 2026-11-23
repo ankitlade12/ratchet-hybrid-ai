@@ -1,11 +1,13 @@
 // The mark and the lockup (D-29a; UI-SPEC §23, §15.3): the same lockup everywhere, the app's
-// status strip and the front door's top bar. The mark draws inline from brand/mark.ts with the
-// mark-tile and mark-teeth classes, so it follows the theme, and is hidden from assistive
-// technology; the wordmark carries the name. As a link the lockup is named for where it goes:
-// "Ratchet Workspace" for the app, "Ratchet home" for the front door. Fixture-safe: no imports
-// beyond the mark's constants.
-import { MARK_TEETH_PATH, MARK_TILE_RX, MARK_VIEWBOX } from './mark.ts';
+// status strip and the front door's top bar. The mark draws inline from brand/mark.ts, the variant
+// Ratchet ships, with the mark-tile and mark-teeth classes, so it follows the theme, and is hidden
+// from assistive technology; the wordmark carries the name. As a link the lockup is named for
+// where it goes: "Ratchet Workspace" for the app, "Ratchet home" for the front door. Fixture-safe:
+// no imports beyond the mark's constants.
+import { MARK_GLYPHS, MARK_TILE_RX, MARK_VARIANT, MARK_VIEWBOX } from './mark.ts';
 import './lockup.css';
+
+const GLYPH = MARK_GLYPHS[MARK_VARIANT];
 
 export function Mark({ size = 20 }: { size?: number }) {
   return (
@@ -18,7 +20,7 @@ export function Mark({ size = 20 }: { size?: number }) {
       focusable="false"
     >
       <rect class="mark-tile" width="32" height="32" rx={MARK_TILE_RX} />
-      <path class="mark-teeth" d={MARK_TEETH_PATH} />
+      <path class="mark-teeth" d={GLYPH.d} fill-rule={GLYPH.fillRule} />
     </svg>
   );
 }

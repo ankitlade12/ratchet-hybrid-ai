@@ -20,6 +20,7 @@
     "gate:debug-token": "node scripts/gate-debug-token.ts apps/web/dist apps/extension/dist",
     "smoke:emulator": "firebase emulators:exec --only firestore --project demo-ratchet \"node scripts/emulator-ping.ts\"",
     "smoke:replay": "node packages/router/scripts/replay.ts --self-test",
+    "gen:icons": "node scripts/gen-icons.ts",
     "test:ui": "playwright test -c tests/e2e/playwright.config.ts",
     "test:ui:live": "playwright test -c tests/e2e/playwright.live.config.ts",
     "test:ui:cloud": "RATCHET_UI_TARGET=deployed playwright test -c tests/e2e/playwright.live.config.ts",
