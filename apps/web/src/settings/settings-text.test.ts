@@ -74,6 +74,17 @@ describe('the example bank card (S3)', () => {
     );
   });
 
+  // Cut on characters, not UTF-16 code units, so an emoji at the cut never leaves half of itself, a
+  // lone surrogate the page draws as "�" (code review B IN-11).
+  test('a snippet is cut on whole characters', () => {
+    const text = `${'a'.repeat(239)}😀 and more after it`;
+    expect(snippet(text)).toBe(`${'a'.repeat(239)}😀…`);
+    // No high surrogate without its low one, and no low one without its high one.
+    expect(snippet(text)).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+  });
+
   test('a snippet keeps the example’s lines, subject first, cut long before 2 lines can hold it', () => {
     expect(snippet('Kettle  arrived\n\n  cracked\t\tagain ')).toBe('Kettle arrived\ncracked again');
     const long = snippet(`${'word '.repeat(200)}end`);

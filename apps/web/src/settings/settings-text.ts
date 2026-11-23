@@ -97,14 +97,18 @@ export function excludedReason(
 const SNIPPET_MAX = 240;
 
 // The example's text with its lines kept, so the subject line leads, each line's runs of spaces
-// folded and blank lines dropped.
+// folded and blank lines dropped; cut on whole characters, so an emoji is never split (code review
+// B IN-11).
 export function snippet(text: string): string {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter((line) => line !== '')
-    .join('\n');
-  return lines.length <= SNIPPET_MAX ? lines : `${lines.slice(0, SNIPPET_MAX).trimEnd()}…`;
+  const lines = Array.from(
+    text
+      .split(/\r?\n/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter((line) => line !== '')
+      .join('\n'),
+  );
+  const whole = lines.join('');
+  return lines.length <= SNIPPET_MAX ? whole : `${lines.slice(0, SNIPPET_MAX).join('').trimEnd()}…`;
 }
 
 // S2, trust on this device: each row reads as the receipt's trust does; drafts are "learning"
