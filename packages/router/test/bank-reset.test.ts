@@ -1,5 +1,12 @@
+import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { bankEntryFor } from '../src/core/bank.ts';
+import {
+  resetNotices,
+  type VersionKeyParts,
+  versionKey,
+  versionKeyParts,
+} from '../src/core/version-key.ts';
 import { createMemoryExampleStore, createMemoryTrustStore } from '../src/lab/memory-stores.ts';
 import type { FieldGroup } from '../src/ports.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
@@ -103,5 +110,113 @@ describe('resetting memory trust (D-17)', () => {
       n: 1,
       agree: 1,
     });
+  });
+});
+
+// Re-proving after a version change (D-17, TRUST-03, UI-SPEC W18): each field group's parts at the
+// last boot against now. A group whose key changed restarts at n = 0, and the notice names what
+// changed.
+const PARTS: VersionKeyParts = {
+  teacherModelId: 'gemini-3.8-flash',
+  groupHash: 'hash-1',
+  chromeMajor: '157',
+  browserBrand: 'Google Chrome',
+};
+function allGroups(change: Partial<VersionKeyParts> = {}): Record<FieldGroup, VersionKeyParts> {
+  return {
+    triage: { ...PARTS, groupHash: 'triage-1', ...change },
+    urgency: { ...PARTS, groupHash: 'urgency-1', ...change },
+    draft: { ...PARTS, groupHash: 'draft-1', ...change },
+  };
+}
+
+describe('resetNotices (TRUST-03)', () => {
+  test('the first run, with no parts last time, has nothing to tell', () => {
+    expect(resetNotices(null, allGroups())).toEqual([]);
+  });
+
+  test('nothing changed, nothing to tell', () => {
+    expect(resetNotices(allGroups(), allGroups())).toEqual([]);
+  });
+
+  test('a new Chrome major restarts all three groups and names the Chrome major', () => {
+    expect(resetNotices(allGroups(), allGroups({ chromeMajor: '158' }))).toEqual([
+      {
+        groups: ['triage', 'urgency', 'draft'],
+        changed: ['chromeMajor'],
+        values: { chromeMajor: '158' },
+      },
+    ]);
+  });
+
+  test('the draft instructions alone changing restarts only drafts', () => {
+    const now = allGroups();
+    now.draft = { ...now.draft, groupHash: 'draft-2' };
+    expect(resetNotices(allGroups(), now)).toEqual([
+      { groups: ['draft'], changed: ['groupHash'], values: { instructions: ['draft'] } },
+    ]);
+  });
+
+  test('two changed parts join into one notice, in a fixed order', () => {
+    const now = allGroups({ teacherModelId: 'gemini-3.5-flash-lite', chromeMajor: '158' });
+    expect(resetNotices(allGroups(), now)).toEqual([
+      {
+        groups: ['triage', 'urgency', 'draft'],
+        changed: ['chromeMajor', 'teacherModelId'],
+        values: { chromeMajor: '158', teacherModelId: 'gemini-3.5-flash-lite' },
+      },
+    ]);
+  });
+
+  test('a new browser brand and new instructions for two groups', () => {
+    const now = allGroups({ browserBrand: 'Chromium' });
+    now.triage = { ...now.triage, groupHash: 'triage-2' };
+    now.urgency = { ...now.urgency, groupHash: 'urgency-2' };
+    expect(resetNotices(allGroups(), now)).toEqual([
+      {
+        groups: ['triage', 'urgency', 'draft'],
+        changed: ['browserBrand', 'groupHash'],
+        values: { browserBrand: 'Chromium', instructions: ['triage', 'urgency'] },
+      },
+    ]);
+  });
+});
+
+describe('versionKeyParts', () => {
+  test('reads back the group and the parts versionKey joined', () => {
+    for (const group of ['triage', 'urgency', 'draft'] as const) {
+      expect(versionKeyParts(versionKey(group, PARTS))).toEqual({ group, parts: PARTS });
+    }
+  });
+
+  test('every key versionKey builds reads back exactly', () => {
+    const part = fc.string({ maxLength: 12 }).filter((text) => !text.includes('|'));
+    fc.assert(
+      fc.property(
+        fc.constantFrom('triage', 'urgency', 'draft'),
+        part,
+        part,
+        part,
+        part,
+        (group, teacherModelId, groupHash, chromeMajor, browserBrand) => {
+          const parts = { teacherModelId, groupHash, chromeMajor, browserBrand };
+          expect(versionKeyParts(versionKey(group, parts))).toEqual({ group, parts });
+        },
+      ),
+      { seed: 4242 },
+    );
+  });
+
+  test('anything versionKey never builds reads as no key', () => {
+    const key = versionKey('triage', PARTS);
+    for (const bad of [
+      '',
+      'triage',
+      key.replace('modelVersion-unreported', 'modelVersion-1'),
+      key.replace('triage|', 'other|'),
+      `${key}|extra`,
+    ]) {
+      expect(versionKeyParts(bad), bad).toBeNull();
+    }
   });
 });

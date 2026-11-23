@@ -382,3 +382,104 @@ describe('the practice meter’s reset cause (W10, W18)', () => {
     expect(resetCause([], 'triage')).toBeNull();
   });
 });
+
+// W18's sentence for each version change, and one joined sentence for several (D-17).
+function changed(
+  values: TrustNotice['values'],
+  parts: TrustNotice['changed'],
+  groups: TrustNotice['groups'] = ['triage', 'urgency', 'draft'],
+): TrustNotice {
+  return { id: 'notice:7', at: 7, cause: 'version', groups, changed: parts, values };
+}
+
+function first(notice: TrustNotice): string {
+  return only(shellNotices(state({ reproving: [notice] }), null)).first;
+}
+
+describe('re-proving after a version change (W18)', () => {
+  test('Chrome updated', () => {
+    expect(first(changed({ chromeMajor: '158' }, ['chromeMajor']))).toBe(
+      'Chrome updated to 158, so Ratchet is re-proving Nano on this device (n=0).',
+    );
+  });
+
+  test('a different browser, with and without a brand to name', () => {
+    expect(first(changed({ browserBrand: 'Chromium' }, ['browserBrand']))).toBe(
+      'This is a different browser (Chromium), so Ratchet is re-proving Nano here (n=0).',
+    );
+    expect(first(changed({ browserBrand: 'unknown' }, ['browserBrand']))).toBe(
+      'This is a different browser, so Ratchet is re-proving Nano here (n=0).',
+    );
+  });
+
+  test('the cloud model changed, named by its display name, never its ID', () => {
+    expect(first(changed({ teacherModelId: 'gemini-3.5-flash-lite' }, ['teacherModelId']))).toBe(
+      'The cloud model changed to Gemini 3.5 Flash-Lite, so Ratchet is re-proving Nano against it (n=0).',
+    );
+    expect(first(changed({ teacherModelId: 'some-new-model' }, ['teacherModelId']))).toBe(
+      'The cloud model changed, so Ratchet is re-proving Nano against it (n=0).',
+    );
+  });
+
+  test('Ratchet’s instructions for one task, then for two', () => {
+    expect(first(changed({ instructions: ['urgency'] }, ['groupHash'], ['urgency']))).toBe(
+      'Ratchet’s urgency instructions changed, so Ratchet is re-proving Nano for that task (n=0).',
+    );
+    expect(
+      first(changed({ instructions: ['triage', 'draft'] }, ['groupHash'], ['triage', 'draft'])),
+    ).toBe(
+      'Ratchet’s triage and draft instructions changed, so Ratchet is re-proving Nano for those tasks (n=0).',
+    );
+  });
+
+  test('several parts at once join into one sentence', () => {
+    expect(
+      first(
+        changed({ chromeMajor: '158', teacherModelId: 'gemini-3.5-flash-lite' }, [
+          'chromeMajor',
+          'teacherModelId',
+        ]),
+      ),
+    ).toBe(
+      'Chrome updated to 158 and the cloud model changed, so Ratchet is re-proving Nano on this device (n=0).',
+    );
+    expect(
+      first(
+        changed({ chromeMajor: '158', browserBrand: 'Chromium', instructions: ['draft'] }, [
+          'chromeMajor',
+          'browserBrand',
+          'groupHash',
+        ]),
+      ),
+    ).toBe(
+      'Chrome updated to 158, the browser changed to Chromium and Ratchet’s draft instructions changed, so Ratchet is re-proving Nano on this device (n=0).',
+    );
+  });
+
+  test('a version change is said once, politely, when it appears (§15.4)', () => {
+    const notice = only(
+      shellNotices(state({ reproving: [changed({ chromeMajor: '158' }, ['chromeMajor'])] }), null),
+    );
+    expect(notice).toMatchObject({
+      rest: REPROVING_REST,
+      action: 'dismiss',
+      announce: 'polite',
+      help: 'Re-proving trust',
+    });
+  });
+
+  test('the meter’s cause is the short form, for the groups the change restarted', () => {
+    const chrome = changed({ chromeMajor: '158' }, ['chromeMajor']);
+    expect(resetCause([chrome], 'triage')).toBe('Chrome updated to 158');
+    const both = changed({ chromeMajor: '158', teacherModelId: 'gemini-3.5-flash-lite' }, [
+      'chromeMajor',
+      'teacherModelId',
+    ]);
+    expect(resetCause([both], 'triage')).toBe('Chrome updated to 158 and the cloud model changed');
+    // A change to the draft instructions alone restarts drafts, not triage.
+    const draft = changed({ instructions: ['draft'] }, ['groupHash'], ['draft']);
+    expect(resetCause([draft], 'triage')).toBeNull();
+    expect(resetCause([draft, cleared(1)], 'triage')).toBe('the example bank was cleared');
+    expect(resetCause([draft], 'draft')).toBe('Ratchet’s draft instructions changed');
+  });
+});

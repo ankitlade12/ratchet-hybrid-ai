@@ -43,3 +43,24 @@ export function versionKey(group: FieldGroup, parts: VersionKeyParts): string {
   }
   return [...fields, UNREPORTED_MODEL_VERSION].join('|');
 }
+
+// The parts a version key was built from, read back from the key, with its group; null for any
+// string versionKey never builds. The parts can hold no `|`, so the split is exact.
+export function versionKeyParts(
+  _key: string,
+): { group: FieldGroup; parts: VersionKeyParts } | null {
+  // Contract stub (03-11 Task 2 RED).
+  return null;
+}
+
+// What restarted trust between two boots (D-17, TRUST-03): each field group's parts last time and
+// now. A change in any part restarts that group's trust, because its key changed; every change
+// found joins one notice, naming the parts in a fixed order and the groups that restart. The
+// first run (no parts last time) has nothing to tell.
+export function resetNotices(
+  _previous: Record<FieldGroup, VersionKeyParts> | null,
+  _current: Record<FieldGroup, VersionKeyParts>,
+): ResetNotice[] {
+  // Contract stub (03-11 Task 2 RED).
+  return [];
+}

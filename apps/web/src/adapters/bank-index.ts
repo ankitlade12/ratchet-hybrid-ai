@@ -21,11 +21,17 @@ export type BankIndex = {
   apply(ticketId: string): Promise<void>;
   // Starts over from an empty index.
   rebuild(): Promise<void>;
+  // Rebuilds only when the bank's revision is not the one this index last loaded: a context that
+  // missed a hint (a frozen or hidden page) catches up. True when it rebuilt.
+  syncRevision(): Promise<boolean>;
   // The number of indexed entries.
   size(): number;
 };
 
-export function createBankIndex(examples: ExampleStore): BankIndex {
+// The bank as the index reads it; the IndexedDB store also says its revision.
+export type IndexedBank = ExampleStore & { revision?(): Promise<number> };
+
+export function createBankIndex(examples: IndexedBank): BankIndex {
   let index = createIndex();
   // The text each indexed entry was added with: MiniSearch removes a document by tokenizing exactly
   // the text it indexed.
@@ -89,6 +95,8 @@ export function createBankIndex(examples: ExampleStore): BankIndex {
         entries.clear();
         for (const entry of all) if (!entry.excluded) put(entry.ticketId, entry);
       }),
+    // Contract stub (03-11 Task 2 RED).
+    syncRevision: async () => false,
     size: () => indexed.size,
   };
 }

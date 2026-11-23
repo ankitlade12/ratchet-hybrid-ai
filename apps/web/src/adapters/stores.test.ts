@@ -9,6 +9,7 @@ import {
 } from '@ratchet/router';
 import { deleteDB, type IDBPDatabase, openDB } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createBankIndex } from './bank-index.ts';
 import {
   BANK_REVISION_KEY,
   BANK_USE_PREFIX,
@@ -420,5 +421,119 @@ describe('clearing the example bank (BANK-03, D-18)', () => {
     expect(actual.entries).toHaveLength(1);
     expect(actual.entries[0]).toMatchObject({ ticketId: 'T9', uses: 1, agreeCount: 1 });
     expect(actual.snapshots.map((snapshot) => snapshot.n)).toEqual([1, 0, 0, 1]);
+  });
+});
+
+// Excluding one example (BANK-03, D-18): sticky, in one transaction with the bankRevision bump.
+describe('excluding an example (D-18)', () => {
+  test('sets excluded, keeps the entry, keeps the agent’s choice and bumps bankRevision', async () => {
+    const db = await database();
+    const examples = createIdbExampleStore(db);
+    await examples.upsert(entry('T1'));
+    await examples.upsert(entry('T2'));
+    const before = await examples.revision();
+    expect(await examples.exclude('T1')).toBe('excluded');
+    expect(await examples.byTicketId('T1')).toMatchObject({ ticketId: 'T1', excluded: true });
+    expect(await examples.size()).toBe(2);
+    expect(await examples.revision()).toBe(before + 1);
+    const { entries, excludedByYou } = await examples.listing();
+    expect(entries.map((example) => example.ticketId).sort()).toEqual(['T1', 'T2']);
+    expect([...excludedByYou]).toEqual(['T1']);
+  });
+
+  test('a second exclude, or one for no entry, changes nothing', async () => {
+    const db = await database();
+    const examples = createIdbExampleStore(db);
+    await examples.upsert(entry('T1'));
+    await examples.exclude('T1');
+    const before = await everything(db);
+    expect(await examples.exclude('T1')).toBe('already-excluded');
+    expect(await examples.exclude('missing')).toBe('missing');
+    expect(await everything(db)).toEqual(before);
+  });
+
+  test('an entry kept out for instruction-like text is not the agent’s exclusion', async () => {
+    const examples = createIdbExampleStore(await database());
+    await examples.upsert(entry('T1', undefined, true));
+    expect(await examples.exclude('T1')).toBe('already-excluded');
+    expect([...(await examples.listing()).excludedByYou]).toEqual([]);
+  });
+
+  test('stays excluded through a later revision of the ticket', async () => {
+    const examples = createIdbExampleStore(await database());
+    await examples.upsert(entry('T1'));
+    await examples.exclude('T1');
+    await examples.upsert(entry('T1', await examples.byTicketId('T1')));
+    expect(await examples.byTicketId('T1')).toMatchObject({ excluded: true });
+  });
+
+  test('the index no longer returns it, here or in the memory store', async () => {
+    const db = await database();
+    const examples = createIdbExampleStore(db);
+    const memory = createMemoryExampleStore();
+    for (const id of ['T1', 'T2', 'T3']) {
+      await examples.upsert(entry(id));
+      await memory.upsert(entry(id));
+    }
+    const index = createBankIndex(examples);
+    await index.load();
+    expect(index.retriever.topK('Refund coat', 'X').map((hit) => hit.ticketId)).toContain('T2');
+    await examples.exclude('T2');
+    await index.apply('T2');
+    expect(await memory.exclude('T2')).toBe('excluded');
+    const ids = (retriever: { topK(text: string, except: string): { ticketId: string }[] }) =>
+      retriever
+        .topK('Refund coat', 'X')
+        .map((hit) => hit.ticketId)
+        .sort();
+    expect(ids(index.retriever)).toEqual(['T1', 'T3']);
+    expect(ids(memory.retriever())).toEqual(['T1', 'T3']);
+    expect(await memory.exclude('T2')).toBe('already-excluded');
+    expect(await memory.exclude('missing')).toBe('missing');
+  });
+
+  test('clearing the bank forgets the agent’s exclusions with the examples', async () => {
+    const db = await database();
+    const examples = createIdbExampleStore(db);
+    await examples.upsert(entry('T1'));
+    await examples.exclude('T1');
+    await examples.clear({ versionKeys: KEYS, notice: NOTICE });
+    await examples.upsert(entry('T1'));
+    expect((await examples.listing()).excludedByYou.size).toBe(0);
+    expect((await db.getAllKeys('meta')).filter((key) => key.startsWith('bank-excluded:'))).toEqual(
+      [],
+    );
+  });
+});
+
+// A context that missed a hint catches up (research P2): the index compares bankRevision with the
+// one it last loaded.
+describe('bank-index syncRevision', () => {
+  test('rebuilds only when bankRevision differs from the revision it last loaded', async () => {
+    const first = await database();
+    const second = await database(first.name);
+    const here = createIdbExampleStore(first);
+    const elsewhere = createIdbExampleStore(second);
+    await here.upsert(entry('T1'));
+    const index = createBankIndex(here);
+    await index.load();
+    expect(await index.syncRevision()).toBe(false);
+    // Another context changes the bank, and its hint never arrives.
+    await elsewhere.upsert(entry('T2'));
+    expect(index.size()).toBe(1);
+    expect(await index.syncRevision()).toBe(true);
+    expect(index.size()).toBe(2);
+    expect(await index.syncRevision()).toBe(false);
+    await elsewhere.exclude('T1');
+    expect(await index.syncRevision()).toBe(true);
+    expect(index.retriever.topK('Refund coat', 'X').map((hit) => hit.ticketId)).toEqual(['T2']);
+  });
+
+  test('a store that keeps no revision never rebuilds', async () => {
+    const memory = createMemoryExampleStore();
+    await memory.upsert(entry('T1'));
+    const index = createBankIndex(memory);
+    await index.load();
+    expect(await index.syncRevision()).toBe(false);
   });
 });

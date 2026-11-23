@@ -11,6 +11,8 @@ import type { RatchetDB } from './idb-schema.ts';
 
 // meta: each consumer ticket's contribution ledger; clearing the bank removes every one.
 export const BANK_USE_PREFIX = 'bank-use:';
+// meta: the examples the agent excluded, by ticket ID, so Settings can say "by you" (D-18).
+export const BANK_EXCLUDED_PREFIX = 'bank-excluded:';
 // meta: a number bumped inside every bank transaction (research P2), so a context that missed a
 // hint can tell its index is out of date (bank-index.ts syncRevision).
 export const BANK_REVISION_KEY = 'bankRevision';
@@ -29,10 +31,16 @@ export type IdbExampleStore = ExampleStore & {
   // bankRevision and writes the notice, all in one transaction: a failure anywhere leaves
   // everything as it was. Resolves with how many examples there were.
   clear(reset: BankClear): Promise<number>;
+  // "Exclude example": the entry stays, sticky-excluded, and the agent's choice is kept beside it;
+  // bankRevision moves on. An entry already excluded, or none, changes nothing.
   exclude(ticketId: string): Promise<ExcludeResult>;
+  // Every entry, and which of them the agent excluded, read together.
+  listing(): Promise<BankListing>;
   // bankRevision as stored; 0 before the first bank transaction.
   revision(): Promise<number>;
 };
+
+export type BankListing = { entries: BankEntry[]; excludedByYou: ReadonlySet<string> };
 
 export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleStore {
   return {
@@ -148,6 +156,10 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleSt
     async exclude() {
       // Contract stub (03-11 Task 2 RED).
       return 'missing';
+    },
+    async listing() {
+      // Contract stub (03-11 Task 2 RED).
+      return { entries: await db.getAll('examples'), excludedByYou: new Set<string>() };
     },
     async revision() {
       return revisionOf((await db.get('meta', BANK_REVISION_KEY))?.value);

@@ -57,6 +57,20 @@ export async function recordBankCleared(
   return count;
 }
 
+// The boot diff (D-17, TRUST-03): this build's version keys against the parts kept at the last
+// boot, in one meta transaction, so two pages booting at once record one notice. A change records
+// a notice naming what changed and stores the new parts; the first run only stores them. Trust
+// under a new key needs no deletion: a key that has never been seen starts at n = 0. Resolves
+// with the notice it recorded, or null.
+export async function recordVersionChange(
+  _db: IDBPDatabase<RatchetDB>,
+  _versionKeys: Record<FieldGroup, string>,
+  _at: number,
+): Promise<TrustNotice | null> {
+  // Contract stub (03-11 Task 2 RED).
+  return null;
+}
+
 // Reads every notice into trustNotices.
 export async function loadTrustNotices(db: IDBPDatabase<RatchetDB>): Promise<void> {
   const rows = await db.getAll('meta', NOTICE_RANGE());
