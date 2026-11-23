@@ -40,6 +40,15 @@
   --color-brand-active: color-mix(in oklab, var(--color-brand), var(--color-ink) 28%);
   --color-critical-hover: color-mix(in oklab, var(--color-critical-field), var(--color-critical-mark) 12%);
 
+  /* The primary action's fill (finish review W3; the user picks at plan 03-14 Task 2): graphite ink,
+     unless <html data-action="buckram"> (brand/action.ts) asks for the brand green below. Its text
+     is the brand pair's, which reads on both fills in both themes; hover and press mix toward the
+     surface, as the final chip's do. */
+  --color-action: var(--color-ink);
+  --color-on-action: var(--color-on-brand);
+  --color-action-hover: color-mix(in oklab, var(--color-action), var(--color-surface) 16%);
+  --color-action-active: color-mix(in oklab, var(--color-action), var(--color-surface) 28%);
+
   --font-sans: 'Public Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --text-sm: 0.8125rem;      --leading-sm: 1.4;       /* 13px */
   --text-md: 0.9375rem;      --leading-md: 1.5;       /* 15px */
@@ -93,6 +102,13 @@
     --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.45), 0 6px 16px rgb(0 0 0 / 0.45);
     --backdrop: rgb(0 0 0 / 0.55);
   }
+}
+
+/* The buckram variant: the primary action in the brand green, with the brand's own states. */
+:root[data-action="buckram"] {
+  --color-action: var(--color-brand);
+  --color-action-hover: var(--color-brand-hover);
+  --color-action-active: var(--color-brand-active);
 }
 
 @media (prefers-reduced-motion: reduce) {

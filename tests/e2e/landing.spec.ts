@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { ACTION_VARIANT } from '../../apps/web/src/brand/action.ts';
 import { expect, script, test } from './fixtures.ts';
 
 // The front door at / (D-36; UI-SPEC §24, SS44): the claim, the primary action, five sample chips
@@ -417,11 +418,51 @@ test('dark mode renders the whole front door in the dark theme', async ({ page }
   expect(await colour('body', 'background-color')).toBe('rgb(14, 20, 17)');
   expect(await colour('.docked-panel', 'background-color')).toBe('rgb(21, 29, 25)');
   expect(await colour('.desk-claim', 'color')).toBe('rgb(228, 235, 230)');
-  // The primary action and the mark take the dark brand pair.
-  expect(await colour('.desk-action', 'background-color')).toBe('rgb(108, 198, 160)');
+  // The primary action takes the dark action pair (finish review W3): graphite ink, or the brand
+  // green when brand/action.ts asks for buckram, with dark text either way; the mark keeps the
+  // dark brand pair.
+  expect(await colour('.desk-action', 'background-color')).toBe(
+    ACTION_VARIANT === 'graphite' ? 'rgb(228, 235, 230)' : 'rgb(108, 198, 160)',
+  );
+  expect(await colour('.desk-action', 'color')).toBe('rgb(14, 20, 17)');
   expect(await colour('.landing-bar .mark-tile', 'fill')).toBe('rgb(108, 198, 160)');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('#offline figure .receipt')).toBeVisible();
+});
+
+test('the primary action fills from its own token: graphite ink, or buckram on one switch (W3)', async ({
+  page,
+}) => {
+  // No transition to wait out between the two fills.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const graphite = 'rgb(23, 32, 27)';
+  const buckram = 'rgb(29, 92, 71)';
+  const style = (selector: string, property: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
+  // The page carries the variant brand/action.ts names, and both primary actions fill from it.
+  expect(await page.evaluate(() => document.documentElement.dataset.action)).toBe(ACTION_VARIANT);
+  for (const selector of ['.landing-bar .button-primary', '.desk-action']) {
+    expect(await style(selector, 'background-color')).toBe(
+      ACTION_VARIANT === 'graphite' ? graphite : buckram,
+    );
+    expect(await style(selector, 'color')).toBe('rgb(255, 255, 255)');
+  }
+  // The one switch: buckram fills it with the brand green, graphite with ink.
+  await page.evaluate(() => {
+    document.documentElement.dataset.action = 'buckram';
+  });
+  expect(await style('.desk-action', 'background-color')).toBe(buckram);
+  await page.evaluate(() => {
+    document.documentElement.dataset.action = 'graphite';
+  });
+  expect(await style('.desk-action', 'background-color')).toBe(graphite);
+  // The mark stays buckram either way.
+  expect(await style('.landing-bar .mark-tile', 'fill')).toBe(buckram);
 });
 
 test('offline after a first visit, / and /app load from the service worker', async ({

@@ -4,6 +4,7 @@ import './styles/app.css';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { ErrorBoundary, LocationProvider, lazy, Route, Router } from 'preact-iso';
+import { ACTION_VARIANT } from './brand/action.ts';
 import { useServiceWorkerUpdates } from './platform/sw-update.ts';
 import { ChunkFailed } from './routes/chunk-failed.tsx';
 import { Home } from './routes/home.tsx';
@@ -115,6 +116,9 @@ function App() {
     </LocationProvider>
   );
 }
+
+// The primary action's fill, before the first render (finish review W3; brand/action.ts).
+document.documentElement.dataset.action = ACTION_VARIANT;
 
 const root = document.getElementById('app');
 if (root) render(<App />, root);

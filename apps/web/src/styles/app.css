@@ -161,17 +161,19 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+/* The primary action's fill is its own token (finish review W3): graphite or buckram, one line in
+   brand/action.ts. */
 .button-primary {
-  background: var(--color-brand);
-  color: var(--color-on-brand);
+  background: var(--color-action);
+  color: var(--color-on-action);
 }
 
 .button-primary:hover {
-  background: var(--color-brand-hover);
+  background: var(--color-action-hover);
 }
 
 .button-primary:active {
-  background: var(--color-brand-active);
+  background: var(--color-action-active);
 }
 
 .button-secondary {
