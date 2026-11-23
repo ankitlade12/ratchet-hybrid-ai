@@ -485,6 +485,8 @@ function Card({
     runtime?.editDraft(value);
   }
 
+  // The card has actions: a live card past the answer whose draft wasn't removed.
+  const acting = live && state.kind !== 'waiting' && state.kind !== 'removed';
   const meta = draftMeta(view.copies, editedAt, runtime?.clock.now() ?? view.createdAt);
   const copied = copiedUntil !== null;
   const unsaved =
@@ -671,89 +673,92 @@ function Card({
         </div>
       )}
       {body()}
-      {check()}
-      {unsaved && (
-        <div class="notice notice-caution draft-unsaved" role="status">
-          <p>{UNSAVED_EDITS}</p>
-        </div>
-      )}
-      {live && fallback && (
-        <div class="notice notice-caution draft-fallback" role="status">
-          <p>{clipboardFallback()}</p>
-        </div>
-      )}
-      {live && state.kind !== 'waiting' && state.kind !== 'removed' && replacing && (
-        <InlineConfirm
-          question={REGENERATE_OVER_EDITS.question}
-          confirm={REGENERATE_OVER_EDITS.confirm}
-          keep={REGENERATE_OVER_EDITS.keep}
-          onConfirm={() => regenerate(true)}
-          onKeep={keepDraft}
-        />
-      )}
-      {live && state.kind !== 'waiting' && state.kind !== 'removed' && confirming && (
-        <InlineConfirm
-          question={copyQuestion(flags)}
-          confirm="Copy anyway"
-          keep="Keep editing"
-          initialFocus="confirm"
-          busy={busy}
-          onConfirm={() => copy(true)}
-          onKeep={keepEditing}
-        />
-      )}
-      {live &&
-        state.kind !== 'waiting' &&
-        state.kind !== 'removed' &&
-        !confirming &&
-        !replacing && (
-          <>
-            <div class="draft-actions">
-              {writing && (
+      {/* The Copy row: the check, its notes, and Copy and Regenerate or their inline confirm. In
+          the tab it stays in view at the viewport's bottom edge while the card runs past it
+          (finish review W8, amendment A7). */}
+      {(state.kind === 'done' || unsaved || (live && fallback) || acting) && (
+        <div class="draft-copy-row">
+          {check()}
+          {unsaved && (
+            <div class="notice notice-caution draft-unsaved" role="status">
+              <p>{UNSAVED_EDITS}</p>
+            </div>
+          )}
+          {live && fallback && (
+            <div class="notice notice-caution draft-fallback" role="status">
+              <p>{clipboardFallback()}</p>
+            </div>
+          )}
+          {acting && replacing && (
+            <InlineConfirm
+              question={REGENERATE_OVER_EDITS.question}
+              confirm={REGENERATE_OVER_EDITS.confirm}
+              keep={REGENERATE_OVER_EDITS.keep}
+              onConfirm={() => regenerate(true)}
+              onKeep={keepDraft}
+            />
+          )}
+          {acting && confirming && (
+            <InlineConfirm
+              question={copyQuestion(flags)}
+              confirm="Copy anyway"
+              keep="Keep editing"
+              initialFocus="confirm"
+              busy={busy}
+              onConfirm={() => copy(true)}
+              onKeep={keepEditing}
+            />
+          )}
+          {acting && !confirming && !replacing && (
+            <>
+              <div class="draft-actions">
+                {writing && (
+                  <button
+                    type="button"
+                    class="button button-primary"
+                    aria-disabled={copyReason === null ? undefined : 'true'}
+                    aria-describedby={copyReason === null ? undefined : copyReasonId}
+                    aria-busy={busy ? 'true' : undefined}
+                    aria-keyshortcuts={isMac() ? 'Meta+Shift+Enter' : 'Control+Shift+Enter'}
+                    onClick={() => copy()}
+                  >
+                    {/* Both labels share one cell, so "Copied" never changes the button's width. */}
+                    <span class="draft-copy-label">
+                      <span class={copied ? 'is-hidden' : undefined}>
+                        Copy draft <kbd>{shortcutHint('copy')}</kbd>
+                      </span>
+                      <span class={copied ? undefined : 'is-hidden'}>
+                        <CheckGlyph />
+                        Copied
+                      </span>
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  class="button button-primary"
-                  aria-disabled={copyReason === null ? undefined : 'true'}
-                  aria-describedby={copyReason === null ? undefined : copyReasonId}
-                  aria-busy={busy ? 'true' : undefined}
-                  aria-keyshortcuts={isMac() ? 'Meta+Shift+Enter' : 'Control+Shift+Enter'}
-                  onClick={() => copy()}
+                  class="button button-secondary"
+                  aria-disabled={regenerateReason === null ? undefined : 'true'}
+                  aria-describedby={regenerateReasonRef}
+                  onClick={() => regenerate()}
                 >
-                  {/* Both labels share one cell, so "Copied" never changes the button's width. */}
-                  <span class="draft-copy-label">
-                    <span class={copied ? 'is-hidden' : undefined}>
-                      Copy draft <kbd>{shortcutHint('copy')}</kbd>
-                    </span>
-                    <span class={copied ? undefined : 'is-hidden'}>
-                      <CheckGlyph />
-                      Copied
-                    </span>
-                  </span>
+                  Regenerate in cloud
                 </button>
+                {writing && meta !== null && <span class="draft-meta">{meta}</span>}
+              </div>
+              {writing && copyReason !== null && (
+                <p id={copyReasonId} class="disabled-reason">
+                  {copyReason}
+                </p>
               )}
-              <button
-                type="button"
-                class="button button-secondary"
-                aria-disabled={regenerateReason === null ? undefined : 'true'}
-                aria-describedby={regenerateReasonRef}
-                onClick={() => regenerate()}
-              >
-                Regenerate in cloud
-              </button>
-              {writing && meta !== null && <span class="draft-meta">{meta}</span>}
-            </div>
-            {writing && copyReason !== null && (
-              <p id={copyReasonId} class="disabled-reason">
-                {copyReason}
-              </p>
-            )}
-            {regenerateReason !== null && regenerateReasonRef === regenerateReasonId && (
-              <p id={regenerateReasonId} class="disabled-reason">
-                {regenerateReason}
-              </p>
-            )}
-          </>
-        )}
+              {regenerateReason !== null && regenerateReasonRef === regenerateReasonId && (
+                <p id={regenerateReasonId} class="disabled-reason">
+                  {regenerateReason}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

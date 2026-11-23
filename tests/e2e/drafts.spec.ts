@@ -159,6 +159,42 @@ test('a cloud-answered ticket’s draft streams from the cloud, then Copy puts i
   await expect(card.getByRole('button', { name: /^Copy draft/ })).toBeVisible({ timeout: 4_000 });
 });
 
+test('in a 1280 × 800 tab, Copy draft stays in view while the draft runs past the fold (W8)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await script(page, {
+    availability: 'available',
+    calls: [
+      { task: 'triage', tier: 'device', text: KETTLE },
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
+      { task: 'draft', tier: 'cloud', text: CLOUD_DRAFT, chunks: 2, delayMs: 50 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  const copy = card.getByRole('button', { name: /^Copy draft/ });
+  await expect(copy).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15_000 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  // The card runs past the fold, and the Copy row stays at the viewport's bottom edge, whole.
+  const cardBox = await card.boundingBox();
+  expect((cardBox?.y ?? 0) + (cardBox?.height ?? 0)).toBeGreaterThan(800);
+  const copyBox = await copy.boundingBox();
+  expect(copyBox?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((copyBox?.y ?? 0) + (copyBox?.height ?? 0)).toBeLessThanOrEqual(800);
+  await expect(card.getByText('Check before you copy', { exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  // Scrolled to the card's end, the row is back in its place under the draft.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const editor = await card.getByRole('textbox', { name: 'Draft reply' }).boundingBox();
+  const row = await card.locator('.draft-copy-row').boundingBox();
+  expect((editor?.y ?? 0) + (editor?.height ?? 0)).toBeLessThanOrEqual(row?.y ?? 0);
+});
+
 test('offline, a device-answered ticket drafts on the device', async ({ page, context }) => {
   await script(page, {
     availability: 'available',
