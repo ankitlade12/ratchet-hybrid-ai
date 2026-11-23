@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   EXTENSION_ID,
@@ -16,7 +16,13 @@ import {
 const root = new URL('../../', import.meta.url);
 const readText = (path: string) => readFileSync(new URL(path, root), 'utf8');
 
-type Manifest = { key: string; permissions: string[]; host_permissions: string[] };
+type Manifest = {
+  key: string;
+  permissions: string[];
+  host_permissions: string[];
+  icons?: Record<string, string>;
+  action?: { default_title?: string; default_icon?: Record<string, string> };
+};
 type HeaderRule = { source: string; headers: { key: string; value: string }[] };
 
 const manifest: Manifest = JSON.parse(readText('apps/extension/public/manifest.json'));
@@ -72,6 +78,23 @@ describe('extension manifest and panel', () => {
       'activeTab',
       'storage',
     ]);
+  });
+
+  it('icons name 16, 32, 48 and 128, and the toolbar action 16 and 32, each a file', () => {
+    const icons = {
+      '16': 'icons/16.png',
+      '32': 'icons/32.png',
+      '48': 'icons/48.png',
+      '128': 'icons/128.png',
+    };
+    expect(manifest.icons).toEqual(icons);
+    expect(manifest.action).toEqual({
+      default_title: 'Open Ratchet',
+      default_icon: { '16': 'icons/16.png', '32': 'icons/32.png' },
+    });
+    for (const path of Object.values(icons)) {
+      expect(existsSync(new URL(`apps/extension/public/${path}`, root)), path).toBe(true);
+    }
   });
 
   it('the panel iframe frames the hosted origin with language-model and clipboard-write', () => {

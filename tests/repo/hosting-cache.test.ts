@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // T-01-03: the app shell is never served stale, hashed assets are cached for good, and the service
@@ -31,7 +32,9 @@ const RESERVED_URLS = [
   '/__/auth/iframe',
   '/__/firebase/init.json',
 ];
-const APP_URLS = ['/', '/?embed=1', '/diagnostics', '/index.html'];
+const APP_URLS = ['/', '/?embed=1', '/diagnostics', '/index.html', '/app', '/app/settings'];
+// The app's routes behind the front door (plan 03-09): served like every other shell route.
+const APP_ROUTES = ['/app', '/app/settings'];
 
 const isCacheControl = (header: Header) => header.key.toLowerCase() === 'cache-control';
 
@@ -71,6 +74,14 @@ function regexLiterals(arrayText: string): RegExp[] {
 describe('Hosting cache headers', () => {
   it.each(SHELL_SOURCES)('the shell source %s is served no-cache', (source) => {
     expect(cacheControlOn(source)).toEqual([expect.arrayContaining(['no-cache'])]);
+  });
+
+  it.each(APP_ROUTES)('the route %s gets the no-cache shell header', (path) => {
+    const matching = hosting.headers
+      .filter((rule) => matchesGlob(path, rule.source))
+      .flatMap((rule) => rule.headers.filter(isCacheControl))
+      .map((header) => header.value.split(',').map((directive) => directive.trim().toLowerCase()));
+    expect(matching).toEqual([expect.arrayContaining(['no-cache'])]);
   });
 
   it('hashed assets under /assets/** are immutable', () => {

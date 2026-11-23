@@ -4,6 +4,12 @@
 // every icon from markSvg. The user approves the final form before the first deploy that shows it.
 // Node-importable: no DOM, no JSX, no imports.
 
+// The proposal and the two alternatives the user may pick instead (03-DESIGN.md §8).
+export type MarkVariant = 'teeth' | 'whisker' | 'monogram';
+export const MARK_VARIANTS: readonly MarkVariant[] = ['teeth', 'whisker', 'monogram'];
+// The mark Ratchet ships.
+export const MARK_VARIANT: MarkVariant = 'teeth';
+
 export const MARK_VIEWBOX = '0 0 32 32';
 export const MARK_TILE_RX = 3;
 export const MARK_TEETH_PATH = 'M6 25 L12 19 L12 25 L18 14 L18 25 L24 8 L24 25 Z';
@@ -12,6 +18,9 @@ export const MARK_TEETH_PATH = 'M6 25 L12 19 L12 25 L18 14 L18 25 L24 8 L24 25 Z
 export const MARK_LIGHT = { tile: '#1D5C47', teeth: '#FFFFFF' } as const;
 
 export type MarkSvgOptions = {
+  variant?: MarkVariant;
+  // The maskable icon's form.
+  padded?: boolean;
   tile: string;
   teeth: string;
   // 0 for the maskable icon, whose tile bleeds to the edge.
