@@ -32,6 +32,8 @@ import {
   type CapturedError,
   type Clock,
   DEVICE_MODEL_ID,
+  type DraftOutcomeInput,
+  type DraftReason,
   type EffectivePolicy,
   type Example,
   type ExampleStore,
@@ -126,6 +128,12 @@ export type Router = {
   // Plan 03-10 (D-16, ROUTE-09): warms Gemini Nano in the lane's background class, with the
   // adapter's latency, or null when the lane is busy or the adapter can't warm.
   warm(): Promise<{ latencyMs: number } | null>;
+  // Plan 03-12 (D-08, D-09): drafts the ticket's reply, routed as its triage was answered, under
+  // the same lane and privacy rules as triage. The caller starts it, after the answer event. A ticket
+  // this instance holds no state for comes back from its snapshot (D-13).
+  draft(ticketId: string, request: { reason: DraftReason }, sink: EventSink): Promise<void>;
+  // Plan 03-12 (D-11): what the agent did with the draft, for draft trust, which is display only.
+  draftOutcome(ticketId: string, outcome: DraftOutcomeInput, sink: EventSink): Promise<void>;
 };
 
 // The lab's recorded adapter rejects a request it holds no recording for with an error of this name
@@ -1438,7 +1446,19 @@ export function createRouter(deps: RouterDeps): Router {
     if (outcome === null || !outcome.ok || outcome.value === null) return null;
     return { latencyMs: outcome.value.latencyMs };
   }
-  return { triage, finalize, laneIdle, runJob, evict, health, warm };
+
+  // Plan 03-12: contract stubs until the draft lands.
+  async function draft(
+    _ticketId: string,
+    _request: { reason: DraftReason },
+    _sink: EventSink,
+  ): Promise<void> {}
+  async function draftOutcome(
+    _ticketId: string,
+    _outcome: DraftOutcomeInput,
+    _sink: EventSink,
+  ): Promise<void> {}
+  return { triage, finalize, laneIdle, runJob, evict, health, warm, draft, draftOutcome };
 }
 
 export async function cueCheckRequest(

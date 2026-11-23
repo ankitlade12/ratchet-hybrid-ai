@@ -14,9 +14,14 @@ export type Tier = 'device' | 'cloud';
 // The same strings as the SDK's InferenceSource.
 export type Source = 'on_device' | 'in_cloud';
 export type Availability = 'available' | 'downloadable' | 'downloading' | 'unavailable';
-export type TaskKey = 'triage' | 'urgency_check';
-export type SendKind = 'triage' | 'shadow' | 'cue';
+// Plan 03-12 (D-08): the draft reply is a routed task with a send kind of its own, so the lane, the
+// permit and the write-ahead ledger apply to it as they do to triage.
+export type TaskKey = 'triage' | 'urgency_check' | 'draft';
+export type SendKind = 'triage' | 'shadow' | 'cue' | 'draft';
 export type FieldGroup = 'triage' | 'urgency' | 'draft';
+// Why a draft was asked for (D-09): after the triage answer, in the cloud after Nano couldn't draft,
+// the agent's Regenerate, or the agent's Retry after a draft that couldn't run.
+export type DraftReason = 'auto' | 'fallback' | 'regenerate' | 'retry';
 export type Route = 'local' | 'cloud' | 'deferred';
 export type FinalizeReason = 'confirmed' | 'corrected' | 'copied';
 
@@ -176,6 +181,30 @@ export type TicketSnapshot = {
   devicePrompt?: string;
   devicePromptHash?: string;
   devicePromptExamples?: number;
+  // Plan 03-12 (D-11, D-13): the revision's last finished draft, saved at draft.done and at each
+  // Regenerate, so another instance can record its draft trust outcome or regenerate it. Written
+  // only once a draft exists; plan 03-13 blanks its text at purge.
+  draft?: DraftRecord;
+};
+
+// The draft a ticket's snapshot keeps (D-11): who drafted it and why, the prompt's hash, the text
+// with its hash, when it finished and how long it took, and how many Regenerates came before it.
+export type DraftRecord = {
+  tier: Tier;
+  reason: DraftReason;
+  promptHash: string;
+  text: string;
+  textHash: string;
+  doneAt: number;
+  latencyMs: number;
+  regenerations: number;
+};
+
+// What the agent did with a draft (D-11): copied it, with the text as copied, or asked for another.
+export type DraftOutcomeInput = {
+  action: 'copied' | 'regenerated';
+  finalText: string;
+  at: number;
 };
 
 // The write-ahead send log (Pattern 3): "where the text went" reads it, never inferenceSource. It

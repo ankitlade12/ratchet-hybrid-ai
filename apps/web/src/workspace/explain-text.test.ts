@@ -555,6 +555,12 @@ const EVENT_TYPES = [
   'trust.updated',
   'bank.changed',
   'error.bug',
+  // Plan 03-12's draft events (D-08).
+  'draft.started',
+  'draft.delta',
+  'draft.done',
+  'draft.unavailable',
+  'draft.regenerate',
 ] as const satisfies readonly TicketEvent['type'][];
 // A new event type fails this check until the scan covers it.
 type Unscanned = Exclude<TicketEvent['type'], (typeof EVENT_TYPES)[number]>;

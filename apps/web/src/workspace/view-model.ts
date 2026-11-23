@@ -499,6 +499,13 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         ...view,
         bank: { inBank: view.bank.inBank || event.op === 'upsert', excluded: event.excluded },
       };
+    // Plan 03-12: contract stub until the draft state lands.
+    case 'draft.started':
+    case 'draft.delta':
+    case 'draft.done':
+    case 'draft.unavailable':
+    case 'draft.regenerate':
+      return view;
     default:
       return unhandled(event);
   }

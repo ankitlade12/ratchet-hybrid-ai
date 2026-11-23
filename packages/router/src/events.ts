@@ -2,15 +2,22 @@
 // and the evaluation read these events and nothing else, so the union is versioned: a change to it is
 // a coordinated v 2, never a silent migration. Each event carries its ticket's ID, a seq that starts
 // at 0 and rises by exactly 1 per ticket, and the injected Clock's time.
+//
+// The one exception is additive (D-08): a new variant that no recorded or replayed stream contains,
+// while every existing variant keeps its exact meaning, joins under v 1. Plan 03-12's draft.* events
+// are such variants: the lab never drafts, so Phase 2's replays and reports never see them, and a
+// reader that predates them can ignore their types and stay correct.
 import type {
   CapturedError,
   Clock,
+  DraftReason,
   FieldGroup,
   FinalizeReason,
   JobKind,
   Route,
   SendKind,
   Source,
+  Tier,
 } from './ports.ts';
 import type { Category, TriageAnswer, Urgency } from './prompts/taxonomy.ts';
 
@@ -107,7 +114,19 @@ export type TicketEventBody =
       demoted: Category[];
     }
   | { type: 'bank.changed'; op: 'upsert' | 'exclude'; exampleTicketId: string; excluded: boolean }
-  | { type: 'error.bug'; error: CapturedError; where: string };
+  | { type: 'error.bug'; error: CapturedError; where: string }
+  // Plan 03-12 (D-08, D-09): the draft reply. A device draft starts once it holds the device lane,
+  // a cloud draft once its write-ahead ledger entry is written; deltas stream its plain text, and
+  // done carries the whole text, so nothing that reads the draft depends on every delta.
+  | { type: 'draft.started'; tier: Tier; reason: DraftReason; promptHash: string }
+  | { type: 'draft.delta'; text: string }
+  | { type: 'draft.done'; tier: Tier; text: string; latencyMs: number }
+  // The draft could not run, with the existing reason codes: local_only or offline where Nano
+  // couldn't draft and the ticket can't use the cloud, too_long_for_device, cloud_unavailable or
+  // cloud_timeout.
+  | { type: 'draft.unavailable'; reason: ReasonCode; error: CapturedError | null }
+  // The agent asked for a new draft; Regenerate always uses the cloud, so its draft.started follows.
+  | { type: 'draft.regenerate' };
 
 export type TicketEvent = { v: 1; ticketId: string; seq: number; at: number } & TicketEventBody;
 export type EventSink = (event: TicketEvent) => void;
