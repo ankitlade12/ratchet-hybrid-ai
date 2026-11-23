@@ -71,8 +71,8 @@ function Row({ row, now, onOpen }: { row: RecentRow; now: number; onOpen(id: str
   );
 }
 
-// Changed after review (W15): the items, "Open ticket" and "Dismiss change", and E11 when a
-// dismissal can't be written, with the item kept.
+// Changed after review (W15): the items, "Open ticket" and "Dismiss change", and E11 on the item
+// when its dismissal can't be written, with the item kept.
 function Changed({ runtime }: ReviewStripProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -126,19 +126,12 @@ function Changed({ runtime }: ReviewStripProps) {
         class={`review-body${open ? ' is-open' : ''}`}
         tabIndex={-1}
       >
-        {failed !== null && (
-          <div class="ticket-note is-caution" role="status">
-            <p>Ratchet couldn’t dismiss this item. Try again.</p>
-            <button type="button" class="text-button" onClick={() => void dismiss(failed)}>
-              Try again
-            </button>
-          </div>
-        )}
         <ChangedList
           items={items}
           layout="panel"
           now={now}
           interactive
+          dismissFailed={failed === null ? null : reviewKey(failed)}
           onOpen={(item) => void runtime.openTicket(item.ticketId)}
           onDismiss={(item) => void dismiss(item)}
         />

@@ -1,12 +1,13 @@
 // Changed after review (WORK-09, D-24; UI-SPEC W15): late check results that disagree with an
 // answer the agent saw, urgency raises first in critical ink, then cloud double-check differences.
-// Each item offers "Open ticket", which keeps it, and "Dismiss change". The panel layout is the
-// list inside the review strip's disclosure; the tab layout is its own section with a title and
-// the count. No data access: plan 03-06 passes the items and the handlers. Fixture-safe: no
-// Firebase or router import; interactive false renders no control.
+// Each item offers "Open ticket", which keeps it, and "Dismiss change"; a dismissal that couldn't
+// be written says so on its own item, with "Try again" (E11). The panel layout is the list inside
+// the review strip's disclosure; the tab layout is its own section with a title and the count. No
+// data access: plan 03-06 passes the items and the handlers. Fixture-safe: no Firebase or router
+// import; interactive false renders no control.
 import { useId } from 'preact/hooks';
 import { formatTime } from './format.ts';
-import { orderReviewItems, type ReviewItem, reviewLines } from './review-items.ts';
+import { orderReviewItems, type ReviewItem, reviewKey, reviewLines } from './review-items.ts';
 import './changed-list.css';
 
 export type ChangedListProps = {
@@ -17,7 +18,12 @@ export type ChangedListProps = {
   interactive: boolean;
   // The time "{time}" is read against; defaults to now.
   now?: number;
+  // The review key of the item whose dismissal couldn't be written, or null (E11).
+  dismissFailed?: string | null;
 };
+
+// E11 for a dismissal, on the item it was taken on.
+export const DISMISS_FAILED = 'Ratchet couldn’t dismiss this item. Try again.';
 
 // The old-to-new arrow (§9.12): the latin subset has no U+2192, so it is drawn, with " to " for
 // screen readers.
@@ -41,6 +47,7 @@ function Item(props: {
   item: ReviewItem;
   now: number;
   interactive: boolean;
+  dismissFailed: boolean;
   onOpen(item: ReviewItem): void;
   onDismiss(item: ReviewItem): void;
 }) {
@@ -92,6 +99,14 @@ function Item(props: {
           </button>
         </div>
       )}
+      {interactive && props.dismissFailed && (
+        <div class="ticket-note is-caution changed-item-error" role="status">
+          <p>{DISMISS_FAILED}</p>
+          <button type="button" class="text-button" onClick={() => props.onDismiss(item)}>
+            Try again
+          </button>
+        </div>
+      )}
     </li>
   );
 }
@@ -115,6 +130,7 @@ export function ChangedList(props: ChangedListProps) {
             item={item}
             now={now}
             interactive={interactive}
+            dismissFailed={props.dismissFailed === reviewKey(item)}
             onOpen={props.onOpen}
             onDismiss={props.onDismiss}
           />
