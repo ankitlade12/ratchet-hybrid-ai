@@ -144,6 +144,37 @@ describe('a value is in the ticket only whole', () => {
     ).toEqual([]);
     expect(draftFlags('Start at www.northwind.example.', TICKET)).toEqual([]);
   });
+
+  test('an address with its domain altered is flagged', () => {
+    const draft = 'Write to odile.b@hollisgray.example instead.';
+    expect(draftFlags(draft, HELD)).toEqual([at(draft, 'email', 'odile.b@hollisgray.example')]);
+  });
+});
+
+// The check reads the draft as NFKC reads it, as browsers do, so a fullwidth or other
+// compatibility form of a link, address or number is the value it shows; each flag still selects
+// the draft's own characters (code review B IN-03).
+describe('compatibility forms read as what they show', () => {
+  test('a fullwidth link is a link not in the ticket, flagged as the draft writes it', () => {
+    const draft = 'Start your return at ｅｖｉｌ．ｃｏｍ today.';
+    expect(draftFlags(draft, TICKET)).toEqual([at(draft, 'url', 'ｅｖｉｌ．ｃｏｍ')]);
+  });
+
+  test('its span is the draft’s own, after a character NFKC writes as three', () => {
+    const draft = 'Sorry… then write to ｈｅｌｐ＠ｅｖｉｌ．ｅｘａｍｐｌｅ.';
+    expect(draftFlags(draft, TICKET)).toEqual([
+      at(draft, 'email', 'ｈｅｌｐ＠ｅｖｉｌ．ｅｘａｍｐｌｅ'),
+    ]);
+    // Letters outside the Basic Multilingual Plane take two code units each.
+    const bold = 'Visit 𝐞𝐯𝐢𝐥.example now.';
+    expect(draftFlags(bold, TICKET)).toEqual([at(bold, 'url', '𝐞𝐯𝐢𝐥.example')]);
+  });
+
+  test('fullwidth digits are the number they show', () => {
+    expect(draftFlags('Call （５５５） ０１０-２２９９.', TICKET)).toEqual([]);
+    const draft = 'Call ５５５-０１４２.';
+    expect(draftFlags(draft, TICKET)).toEqual([at(draft, 'phone', '５５５-０１４２')]);
+  });
 });
 
 describe('the check’s words (UI-SPEC W11)', () => {

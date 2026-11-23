@@ -6,8 +6,9 @@
 // compared whole, never as a piece of a longer one (code review B WR-04): an address after
 // normalizeForMatch, a link without its scheme, www. or trailing slash (a bare domain also passes
 // when the ticket links to a page on it), and a phone number by its digits, with or without a
-// "+" country code in front. Pure and fixture-safe: values only from the router's dependency-free
-// clean module, by relative path.
+// "+" country code in front. Both texts are read as NFKC reads them, as browsers do, so a fullwidth
+// or other compatibility form of a value is the value it shows (code review B IN-03). Pure and
+// fixture-safe: values only from the router's dependency-free clean module, by relative path.
 import { normalizeForMatch } from '../../../../packages/router/src/prompts/clean.ts';
 import { formatCount } from './format.ts';
 
@@ -54,14 +55,12 @@ function overlaps(span: Span, taken: readonly Span[]): boolean {
   return taken.some((other) => span.start < other.end && other.start < span.end);
 }
 
-// A link as the ticket would hold it: no scheme, no www., no trailing slash.
+// A link as the ticket would hold it, read as NFKC reads it: no scheme, no www., no trailing slash.
 function linkCore(link: string): string {
-  return normalizeForMatch(
-    link
-      .replace(/^https?:\/\//i, '')
-      .replace(/^www\./i, '')
-      .replace(/\/+$/, ''),
-  );
+  return normalizeForMatch(link)
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/\/+$/, '');
 }
 
 // A link's domain: its core up to the first path, query or fragment.
@@ -94,12 +93,42 @@ function sameNumber(a: Phone, b: Phone): boolean {
   );
 }
 
+// A text as NFKC reads it, one code point at a time, with where each of its code units came from:
+// the start and the end of that code point in the text as written. A span found in the folded text
+// maps back to the characters the text itself holds, whatever NFKC lengthened or shortened.
+type Folded = { text: string; start: number[]; end: number[] };
+
+function fold(text: string): Folded {
+  const folded: Folded = { text: '', start: [], end: [] };
+  let at = 0;
+  for (const char of text) {
+    const unit = char.normalize('NFKC');
+    folded.text += unit;
+    for (let i = 0; i < unit.length; i += 1) {
+      folded.start.push(at);
+      folded.end.push(at + char.length);
+    }
+    at += char.length;
+  }
+  return folded;
+}
+
+// A folded span as the characters of the text as written.
+function unfolded<T extends Span>(span: T, folded: Folded, text: string): T {
+  const start = folded.start[span.start] ?? span.start;
+  const end = folded.end[span.end - 1] ?? span.end;
+  return { ...span, start, end, text: text.slice(start, end) };
+}
+
 type Values = { emails: Span[]; links: Span[]; phones: (Span & Phone)[] };
 
 // The email addresses, links and phone numbers a text holds, by one set of rules for the draft and
 // the ticket: addresses first, so an address's domain is never a link too; then links with a scheme
 // or www., so a bare domain inside one is never a second link; then phone numbers outside both.
-function valuesIn(text: string): Values {
+// Read on the folded text, each span given back as the text writes it.
+function valuesIn(written: string): Values {
+  const folded = fold(written);
+  const text = folded.text;
   const emails = spans(EMAIL, text).map(trimmed);
   const taken: Span[] = [...emails];
   const links: Span[] = [];
@@ -116,7 +145,8 @@ function valuesIn(text: string): Values {
     if (digits === null || overlaps(span, taken)) continue;
     phones.push({ ...span, digits, international: span.text.startsWith('+') });
   }
-  return { emails, links, phones };
+  const back = <T extends Span>(span: T): T => unfolded(span, folded, written);
+  return { emails: emails.map(back), links: links.map(back), phones: phones.map(back) };
 }
 
 export function draftFlags(draftText: string, ticketText: string): DraftFlag[] {
