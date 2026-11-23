@@ -19,6 +19,7 @@ import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { swUpdate } from '../platform/sw-update.ts';
+import { DraftCard } from './draft-card.tsx';
 import { formatCount } from './format.ts';
 import { LocalOnlySwitch } from './local-only-switch.tsx';
 import { NoticeStack } from './notice-stack.tsx';
@@ -485,15 +486,19 @@ export default function Workspace() {
         </div>
         <div class="workspace-record">
           {view !== null ? (
-            <RecordCard
-              view={view}
-              runtime={runtime}
-              interactive
-              resetCause={resetCause(trustNotices.value, 'triage')}
-              onExclude={
-                runtime === null ? undefined : () => bankActions(runtime).exclude(view.ticketId)
-              }
-            />
+            <>
+              <RecordCard
+                view={view}
+                runtime={runtime}
+                interactive
+                resetCause={resetCause(trustNotices.value, 'triage')}
+                onExclude={
+                  runtime === null ? undefined : () => bankActions(runtime).exclude(view.ticketId)
+                }
+              />
+              {/* W11: the draft follows the record, in the panel's column and the tab's right one. */}
+              <DraftCard view={view} runtime={runtime} interactive purged={view.text === ''} />
+            </>
           ) : (
             <div class="card teaching-card">
               <p>

@@ -1,0 +1,102 @@
+/* The draft card (UI-SPEC W11, §7, §9.1, §9.7), tokens only. The draft receipt is the record's
+   small print under the title; the editor is the paste well's sunken box, sized to its content
+   between the W11 heights, then scrolling; the skeleton holds the same box while the draft starts,
+   so nothing jumps when the first text arrives. */
+
+.draft-receipt {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.draft-editor,
+.draft-skeleton {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 200px;
+  max-height: 60vh;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-sunken);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+}
+
+.draft-editor {
+  display: block;
+  field-sizing: content;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  caret-color: var(--color-ink);
+  scrollbar-color: var(--color-rule-strong) transparent;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+/* While the draft streams it is the record being printed: read-only, no caret to type into. */
+.draft-editor[readonly] {
+  caret-color: transparent;
+  cursor: default;
+}
+
+.draft-skeleton {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+}
+
+/* Fixture mode draws the text as plain text in the same box. */
+.draft-text {
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-sunken);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 900px) {
+  .draft-editor,
+  .draft-skeleton {
+    min-height: 160px;
+    max-height: min(60vh, 480px);
+  }
+}
+
+.draft-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+/* The Copy row (W11): Copy draft, Regenerate in cloud, then the meta at the row's end. */
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.draft-actions .button {
+  white-space: nowrap;
+}
+
+.draft-copied-check {
+  flex: none;
+}
+
+.draft-meta {
+  margin-inline-start: auto;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--color-ink-secondary);
+}

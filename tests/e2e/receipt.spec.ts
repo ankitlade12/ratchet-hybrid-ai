@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { RatchetScript } from '../../apps/web/src/app/scripted-model.ts';
-import { bankSize, expect, script, test } from './fixtures.ts';
+import { bankSize, draftDone, expect, script, test } from './fixtures.ts';
 
 // The route receipt, tap-to-explain and the practice meter in the test build (UI-SPEC W7, W8, W10,
 // §9.13), driven by the labeled scripted adapter. Each test starts in a fresh profile, so trust is
@@ -85,9 +85,14 @@ test('a cloud answer says who answered, where the text went, why the cloud, and 
   page,
 }) => {
   await cloudAnswer(page);
+  // The answer is announced once, politely, before the draft that follows it (plan 03-12).
+  await expect(page.locator('.visually-hidden[role="status"]')).toHaveText(
+    /^Triage ready: Damaged item, urgency Medium\. Scripted: answered by Gemini in the cloud\. /,
+  );
   const record = card(page);
+  await draftDone(page);
   await expect(
-    record.getByText('Text sent to the cloud for triage', { exact: true }),
+    record.getByText('Text sent to the cloud for triage and the draft', { exact: true }),
   ).toBeVisible();
   await expect(record.locator('.receipt-trust')).toHaveText(/^Why the cloud: /);
 
@@ -101,12 +106,9 @@ test('a cloud answer says who answered, where the text went, why the cloud, and 
   // The card-wide whisker in its reset state: the prior clipped at the left edge.
   await expect(meter.locator('svg.whisker-meter .whisker-clip')).toHaveCount(1);
 
-  // The receipt reads as one sentence, and the answer is announced once, politely.
+  // The receipt reads as one sentence.
   await expect(record.locator('.receipt > p.visually-hidden')).toHaveText(
-    /^Scripted: answered by Gemini in the cloud\. Text sent to the cloud for triage\. Why the cloud: .+\.$/,
-  );
-  await expect(page.locator('.visually-hidden[role="status"]')).toHaveText(
-    /^Triage ready: Damaged item, urgency Medium\. Scripted: answered by Gemini in the cloud\. /,
+    /^Scripted: answered by Gemini in the cloud\. Text sent to the cloud for triage and the draft\. Why the cloud: .+\.$/,
   );
 });
 
@@ -187,7 +189,10 @@ test('E toggles the explainer, and a click on the receipt opens it too', async (
   await page.keyboard.press('e');
   await expect(explainer).toHaveCount(0);
 
-  await record.getByText('Text sent to the cloud for triage', { exact: true }).click();
+  await draftDone(page);
+  await record
+    .getByText('Text sent to the cloud for triage and the draft', { exact: true })
+    .click();
   await expect(explainer).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(explainer).toHaveCount(0);

@@ -1,11 +1,11 @@
 // Ticket routing through trust, example vote and grounded validity gates. Model streams emit
 // provisional enums; a failed local gate starts the cloud call immediately. Explicit final
 // decisions teach trust and the bank from the retained sample and gate results.
-import { triageAgrees } from '../core/agreement.ts';
+import { draftAgrees, triageAgrees } from '../core/agreement.ts';
 import { bankEntryFor } from '../core/bank.ts';
 import { classifyError, type ErrorClassification } from '../core/classify-error.ts';
 import { needsCueCheck } from '../core/cue.ts';
-import { type FinalizeInput, finalizeOutcomes } from '../core/finalize.ts';
+import { type FinalizeInput, finalizeOutcomes, MIN_DWELL_MS } from '../core/finalize.ts';
 import {
   completedEnumFields,
   exampleVote,
@@ -34,6 +34,7 @@ import {
   DEVICE_MODEL_ID,
   type DraftOutcomeInput,
   type DraftReason,
+  type DraftRecord,
   type EffectivePolicy,
   type Example,
   type ExampleStore,
@@ -47,6 +48,7 @@ import {
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
+  type ModelResult,
   type PolicySource,
   type Retriever,
   type Rng,
@@ -62,6 +64,12 @@ import {
   type TrustStore,
 } from '../ports.ts';
 import { cleanTicket } from '../prompts/clean.ts';
+import {
+  buildDraftPrompt,
+  DRAFT_PROMPT_VERSION,
+  missingDetails,
+  SYSTEM_PROMPT_DRAFT,
+} from '../prompts/draft.ts';
 import { capExample, type DeviceFit, fitDevicePrompt } from '../prompts/fit.ts';
 import { detectInjection } from '../prompts/injection.ts';
 import {
@@ -85,6 +93,11 @@ import {
   URGENCY_KEYS,
   type Urgency,
 } from '../prompts/taxonomy.ts';
+import {
+  DRAFT_CLOUD_DEADLINE_MS,
+  DRAFT_CLOUD_FIRST_TEXT_MS,
+  DRAFT_WATCHDOG_MS,
+} from './draft-constants.ts';
 import { createDeviceLane, TRIAGE_WATCHDOG_MS } from './lane.ts';
 
 export type RouterDeps = {
@@ -170,6 +183,10 @@ type TicketState = {
   cueDeferred: boolean;
   // Plan 03-10: the triage's device prompt, kept only while a device_sample job may rebuild it.
   devicePrompt: DevicePrompt | null;
+  // Plan 03-12: this revision's last finished draft (the snapshot keeps it), and whether a draft
+  // is running for it in this instance.
+  draft: DraftRecord | null;
+  drafting: boolean;
 };
 // The device request's prompt as a retried sample rebuilds it (ROUTE-08): the prompt, its hash and
 // how many bank examples it carries.
@@ -177,6 +194,8 @@ type DevicePrompt = { prompt: string; hash: string; examples: number };
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
 // An emit whose event the caller does not read; a superseded revision's emit drops it (WR-04).
 type Send = (body: TicketEventBody) => unknown;
+// A draft's emit: the event, or null once a newer revision has superseded the draft.
+type DraftEmit = (body: TicketEventBody) => TicketEvent | null;
 type Attempt<T> = { ok: true; value: T } | { ok: false; error: unknown };
 type CloudAnswer<T = TriageAnswer> = {
   answer: T | null;
@@ -241,6 +260,8 @@ export function createRouter(deps: RouterDeps): Router {
       finalized: false,
       cueDeferred: false,
       devicePrompt: null,
+      draft: null,
+      drafting: false,
       flagged: false,
       exampleIds: [],
       gate1: null,
@@ -293,6 +314,8 @@ export function createRouter(deps: RouterDeps): Router {
             devicePromptHash: state.devicePrompt.hash,
             devicePromptExamples: state.devicePrompt.examples,
           }),
+      // Only a ticket with a finished draft keeps one (plan 03-12).
+      ...(state.draft === null ? {} : { draft: { ...state.draft } }),
     };
   }
 
@@ -335,6 +358,8 @@ export function createRouter(deps: RouterDeps): Router {
               hash: snapshot.devicePromptHash,
               examples: snapshot.devicePromptExamples ?? 0,
             },
+      draft: snapshot.draft === undefined ? null : { ...snapshot.draft },
+      drafting: false,
     };
     states.set(ticketId, state);
     return state;
@@ -686,6 +711,10 @@ export function createRouter(deps: RouterDeps): Router {
       };
     }
     state.urgencyState = urgencyState;
+    // What was shown, and when, is recorded as it is shown: a draft started from the answer event
+    // (plan 03-12) and a snapshot saved while a check is queued below both read it.
+    state.answerAt = answered.at;
+    state.source = shown.source;
     if (cue) {
       // Under the durable queue a check that cannot run yet waits for its chance, offline or behind
       // a cloud backoff, instead of announcing itself as skipped first (D-15, IN-03); only Local
@@ -716,8 +745,6 @@ export function createRouter(deps: RouterDeps): Router {
         await enqueue(state, 'shadow');
       }
     }
-    state.answerAt = answered.at;
-    state.source = shown.source;
     // A cloud answer can show while Nano still practices on the ticket. Save what the agent sees
     // now, so another instance can finalize it if this page closes before the sample settles.
     if (cloudAnswer !== null) await save(state);
@@ -1447,18 +1474,350 @@ export function createRouter(deps: RouterDeps): Router {
     return { latencyMs: outcome.value.latencyMs };
   }
 
-  // Plan 03-12: contract stubs until the draft lands.
-  async function draft(
-    _ticketId: string,
-    _request: { reason: DraftReason },
-    _sink: EventSink,
-  ): Promise<void> {}
-  async function draftOutcome(
-    _ticketId: string,
-    _outcome: DraftOutcomeInput,
-    _sink: EventSink,
-  ): Promise<void> {}
+  // The state a draft call works on: this instance's, or the ticket's snapshot rebuilt when this
+  // instance holds none (another tab drafted it, or the panel reopened; D-13).
+  async function draftState(ticketId: string, sink: EventSink): Promise<TicketState | null> {
+    let state = states.get(ticketId);
+    if (state === undefined) {
+      const snapshot = await deps.tickets.loadState(ticketId);
+      if (snapshot === undefined) return null;
+      state = states.get(ticketId) ?? rehydrate(snapshot, sink);
+    }
+    state.sink = sink;
+    return state;
+  }
+
+  // The draft reply (D-08, D-09): routed as the triage was answered. A device answer drafts on the
+  // device lane's draft class, after any triage waiting for the lane and before background work; a
+  // cloud answer drafts in the cloud under a draft permit, written ahead to the ledger. One draft
+  // runs per revision at a time; the automatic one runs once.
+  function draft(ticketId: string, request: { reason: DraftReason }, sink: EventSink) {
+    return working(ticketId, async () => {
+      const state = await draftState(ticketId, sink);
+      // A ticket with nothing shown has nothing to reply to, and one whose text this device
+      // removed after review has nothing to draft from.
+      if (state === null || state.drafting || state.shown === null || state.cleaned === '') return;
+      if (request.reason === 'auto' && state.draft !== null) return;
+      state.drafting = true;
+      try {
+        await runDraft(state, request.reason, state.shown);
+      } finally {
+        state.drafting = false;
+      }
+    });
+  }
+
+  async function runDraft(
+    state: TicketState,
+    reason: DraftReason,
+    label: TriageAnswer,
+  ): Promise<void> {
+    // A newer triage of the ticket supersedes this draft: its calls may run on, but it says nothing
+    // more and saves nothing.
+    const live = () => current(state);
+    const emit = (body: TicketEventBody): TicketEvent | null => (live() ? state.emit(body) : null);
+    const prompt = buildDraftPrompt(
+      { text: state.cleaned, nonce: await nonceOf(state.cleaned, deps.hash) },
+      label,
+      missingDetails(label),
+    );
+    const deviceAnswered = state.source === 'on_device' || state.source === 'vote';
+    if (deviceAnswered && reason !== 'regenerate' && reason !== 'fallback') {
+      await deviceDraft(state, reason, prompt, emit, live);
+      return;
+    }
+    await cloudDraft(state, reason, prompt, emit, live);
+  }
+
+  // A device draft: the probe, then the lane's draft class, then one call with the draft watchdog
+  // from acquisition (D-42), abandoned with triage's semantics: the lane is held as a zombie until
+  // the call settles.
+  async function deviceDraft(
+    state: TicketState,
+    reason: DraftReason,
+    prompt: string,
+    emit: DraftEmit,
+    live: () => boolean,
+  ): Promise<void> {
+    const request = await draftRequest(
+      state.input.ticketId,
+      'device',
+      prompt,
+      state.policy,
+      deps.hash,
+    );
+    const failed = (error: CapturedError | null): void => {
+      emit({
+        type: 'draft.unavailable',
+        reason: draftCloudBlock(state) ?? 'nano_unavailable',
+        error,
+      });
+    };
+    if (lane.zombie()) return failed(null);
+    let availability: Availability = 'unavailable';
+    let probeError: CapturedError | null = null;
+    try {
+      availability = await deps.adapter.availability();
+    } catch (error) {
+      probeError = captureError('device', error);
+    }
+    // Never a call to a model that isn't here: on a downloadable one it would start a download.
+    if (availability !== 'available') return failed(probeError);
+    const release = await lane.acquire('draft');
+    // The call ahead turned zombie while this waited (plan 03-10): a draft never waits on its
+    // unbounded settle.
+    if (release === null) return failed(null);
+    if (!live()) {
+      release();
+      return;
+    }
+    let abandoned = false;
+    const timer = new AbortController();
+    const timeout = deps.clock.sleep(DRAFT_WATCHDOG_MS, timer.signal).then(
+      () => {
+        abandoned = true;
+        return null;
+      },
+      () => null,
+    );
+    emit({ type: 'draft.started', tier: 'device', reason, promptHash: request.promptHash });
+    const call = attempt(() =>
+      deps.adapter.generate(request, {
+        onText: (delta) => {
+          if (!abandoned) emit({ type: 'draft.delta', text: delta });
+        },
+      }),
+    );
+    void call.then(release);
+    const outcome = await Promise.race([timeout, call]);
+    timer.abort();
+    if (outcome === null) {
+      lane.markZombie(call);
+      return failed(null);
+    }
+    if (!outcome.ok) return failed(captureError('device', outcome.error));
+    if (outcome.value.text.trim() === '') return failed(emptyDraft('device').captured);
+    await finishDraft(state, emit, 'device', reason, request.promptHash, outcome.value);
+  }
+
+  // Why the cloud can't take this ticket's draft now, or null when it can.
+  function draftCloudBlock(state: TicketState): ReasonCode | null {
+    if (state.input.localOnly) return 'local_only';
+    if (!connected(state.input)) return 'offline';
+    return null;
+  }
+
+  // A cloud draft (D-09): requestCloud's rules with its own deadlines and no JSON parse. The permit
+  // of kind draft, connectivity as it is now, the router's backoff, the write-ahead ledger entry,
+  // the permit again after that write, then the request with a first-text and a total deadline
+  // (D-42). requestCloud's triage path is not used, so no triage call changes.
+  async function cloudDraft(
+    state: TicketState,
+    reason: DraftReason,
+    prompt: string,
+    emit: DraftEmit,
+    live: () => boolean,
+  ): Promise<void> {
+    const ticket = state.input;
+    const request = await draftRequest(ticket.ticketId, 'cloud', prompt, state.policy, deps.hash);
+    const unavailable = (why: ReasonCode, error: CapturedError | null = null): void => {
+      emit({ type: 'draft.unavailable', reason: why, error });
+    };
+    const permit = permitCloud(ticket, 'draft');
+    if (permit === null) return unavailable('local_only');
+    if (!connected(ticket)) return unavailable('offline');
+    if (!live()) return;
+    if (deps.clock.now() < cloudHealth.blockedUntil) {
+      emit({ type: 'cloud.unavailable', kind: 'draft', error: null });
+      return unavailable('cloud_unavailable');
+    }
+    // Write-ahead (Pattern 3): a draft that times out or fails still reads as sent.
+    await deps.tickets.appendSend({
+      ticketId: ticket.ticketId,
+      kind: 'draft',
+      at: deps.clock.now(),
+      promptHash: request.promptHash,
+    });
+    // A newer revision or Local only can arrive while the entry is written.
+    if (!live()) return;
+    if (permitCloud(ticket, 'draft') === null) return unavailable('local_only');
+    emit({ type: 'draft.started', tier: 'cloud', reason, promptHash: request.promptHash });
+    emit({ type: 'cloud.send', kind: 'draft', promptHash: request.promptHash });
+    const controller = new AbortController();
+    const timer = new AbortController();
+    let gotText = false;
+    let timedOutMs: number | null = null;
+    const timeout = (async (): Promise<null> => {
+      try {
+        await deps.clock.sleep(DRAFT_CLOUD_FIRST_TEXT_MS, timer.signal);
+        if (gotText) {
+          await deps.clock.sleep(DRAFT_CLOUD_DEADLINE_MS - DRAFT_CLOUD_FIRST_TEXT_MS, timer.signal);
+          timedOutMs = DRAFT_CLOUD_DEADLINE_MS;
+        } else {
+          timedOutMs = DRAFT_CLOUD_FIRST_TEXT_MS;
+        }
+        controller.abort();
+      } catch {
+        // The call settled first and stopped the timer.
+      }
+      return null;
+    })();
+    const call = attempt(() =>
+      deps.adapter.generate(request, {
+        permit,
+        signal: controller.signal,
+        onText: (delta) => {
+          if (timedOutMs !== null) return;
+          gotText = true;
+          emit({ type: 'draft.delta', text: delta });
+        },
+      }),
+    );
+    const outcome = await Promise.race([timeout, call]);
+    timer.abort();
+    if (!live()) return;
+    if (outcome === null) {
+      emit({
+        type: 'cloud.timeout',
+        kind: 'draft',
+        deadlineMs: timedOutMs ?? DRAFT_CLOUD_DEADLINE_MS,
+      });
+      return unavailable('cloud_timeout');
+    }
+    // A draft cut off at the output cap, or one with no text, is no draft either.
+    const failure: unknown = outcome.ok ? draftOutputError(outcome.value) : outcome.error;
+    if (!outcome.ok || failure !== null) {
+      const captured = captureError('cloud', failure);
+      rememberFailure(classifyError(captured, { superseded: false, forCheck: false }));
+      emit(failureEvent('cloud', failure, 'draft'));
+      return unavailable('cloud_unavailable', captured);
+    }
+    emit({ type: 'cloud.done', kind: 'draft', latencyMs: outcome.value.latencyMs });
+    await finishDraft(state, emit, 'cloud', reason, request.promptHash, outcome.value);
+  }
+
+  // The draft is done: its whole text in draft.done, and the record the snapshot keeps (D-11).
+  async function finishDraft(
+    state: TicketState,
+    emit: DraftEmit,
+    tier: Tier,
+    reason: DraftReason,
+    promptHash: string,
+    result: { text: string; latencyMs: number },
+  ): Promise<void> {
+    const textHash = await deps.hash(result.text);
+    const done = emit({ type: 'draft.done', tier, text: result.text, latencyMs: result.latencyMs });
+    if (done === null) return;
+    state.draft = {
+      tier,
+      reason,
+      promptHash,
+      text: result.text,
+      textHash,
+      doneAt: done.at,
+      latencyMs: result.latencyMs,
+      regenerations: state.draft?.regenerations ?? 0,
+    };
+    await save(state);
+  }
+
+  // What the agent did with the draft (D-11): draft trust, shown but never routing on. Only a device
+  // draft written after the triage answer counts, on a ticket whose example vote agreed (TRUST-02):
+  // offline and Local only device drafts exist on routes that failed it (Pitfall 6). A Copy counts
+  // only MIN_DWELL_MS after the draft finished, and agrees when at most draftHeavyEditRatio of its
+  // words changed; a Regenerate disagrees. The trust store keys outcomes by ticket, so a later one
+  // replaces the earlier.
+  function draftOutcome(ticketId: string, outcome: DraftOutcomeInput, sink: EventSink) {
+    return working(ticketId, async () => {
+      const state = await draftState(ticketId, sink);
+      if (state !== null) await recordDraftOutcome(state, outcome);
+    });
+  }
+
+  async function recordDraftOutcome(state: TicketState, outcome: DraftOutcomeInput) {
+    const recorded = state.draft;
+    if (recorded === null || recorded.tier !== 'device' || recorded.reason !== 'auto') return;
+    if (!(state.gate2?.voteAgreed ?? !deps.config.gates.vote)) return;
+    if (outcome.action === 'copied' && outcome.at - recorded.doneAt < MIN_DWELL_MS) return;
+    const category = state.deviceCategory ?? state.shown?.category ?? null;
+    if (category === null) return;
+    const agree = draftAgrees(
+      { action: outcome.action, draft: recorded.text, finalText: outcome.finalText },
+      state.policy.draftHeavyEditRatio,
+    );
+    const versionKey = deps.versionKeys.draft;
+    const snapshot = await deps.trust.apply('draft', versionKey, {
+      ticketId: state.input.ticketId,
+      category,
+      agree,
+      at: outcome.at,
+    });
+    state.emit({
+      type: 'trust.updated',
+      group: 'draft',
+      versionKey,
+      bound: snapshot.bound,
+      n: snapshot.n,
+      agree,
+      demoted: snapshot.demoted,
+    });
+  }
+
   return { triage, finalize, laneIdle, runJob, evict, health, warm, draft, draftOutcome };
+}
+
+// A draft that came back with no text is no draft.
+function emptyDraft(tier: Tier): ModelCallError {
+  return new ModelCallError({
+    tier,
+    name: tier === 'cloud' ? 'CloudOutputError' : 'DraftOutputError',
+    code: 'unparseable',
+    message: 'The draft came back empty',
+  });
+}
+
+// A cloud draft cut off at the output cap, or empty, as the failure it is; null for a whole draft.
+function draftOutputError(result: ModelResult): ModelCallError | null {
+  if (result.finishReason === 'MAX_TOKENS') {
+    return new ModelCallError({
+      tier: 'cloud',
+      name: 'CloudOutputError',
+      code: 'max-tokens',
+      message: 'Cloud draft is incomplete',
+    });
+  }
+  return result.text.trim() === '' ? emptyDraft('cloud') : null;
+}
+
+// The draft request (D-09, D-10): the draft task with its own system prompt and schema version, on
+// the device or in the cloud with the policy's model. Every digest goes through `hash`, as the
+// triage requests' do.
+export async function draftRequest(
+  ticketId: string,
+  tier: Tier,
+  prompt: string,
+  policy: EffectivePolicy,
+  hash: Hasher,
+): Promise<ModelRequest> {
+  const system = (await hash(SYSTEM_PROMPT_DRAFT)).slice(0, 16);
+  return {
+    ticketId,
+    task: 'draft',
+    tier,
+    modelId: tier === 'device' ? DEVICE_MODEL_ID : policy.cloudModelId,
+    schemaVersion: DRAFT_PROMPT_VERSION,
+    options:
+      tier === 'device'
+        ? { mode: 'only_on_device', languages: 'en', system }
+        : {
+            mode: 'only_in_cloud',
+            thinking: policy.thinkingLevel,
+            maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS,
+            system,
+          },
+    prompt,
+    promptHash: await hash(prompt),
+  };
 }
 
 export async function cueCheckRequest(

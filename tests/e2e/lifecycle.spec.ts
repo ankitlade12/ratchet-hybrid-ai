@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { bankSize, expect, script, test } from './fixtures.ts';
+import { bankSize, draftDone, expect, script, test } from './fixtures.ts';
 
 // A ticket's life across page loads, in the test build with the labeled scripted adapter (D-30):
 // the panel and the tab close and reopen all day, so a ticket must come back as it was (WORK-11).
@@ -70,7 +70,11 @@ test('a triaged ticket comes back exactly as shown after a reload, and Confirm s
   const card = page.getByRole('region', { name: 'Triage' });
   const confirm = card.getByRole('button', { name: /^Confirm triage/ });
   await expect(confirm).toBeVisible();
-  await expect(card.getByText('Text sent to the cloud for triage', { exact: true })).toBeVisible();
+  // The cloud's draft follows the answer, so the sends name it too (plan 03-12).
+  await draftDone(page);
+  await expect(
+    card.getByText('Text sent to the cloud for triage and the draft', { exact: true }),
+  ).toBeVisible();
   // The answer and the routing snapshot are on the device before the page goes away.
   await expect.poll(() => storedTypes(page)).toContain('answer');
   await expect.poll(async () => (await storedTickets(page))[0]?.routing ?? null).not.toBeNull();
@@ -78,7 +82,9 @@ test('a triaged ticket comes back exactly as shown after a reload, and Confirm s
 
   await page.reload();
   await expect(confirm).toBeVisible();
-  await expect(card.getByText('Text sent to the cloud for triage', { exact: true })).toBeVisible();
+  await expect(
+    card.getByText('Text sent to the cloud for triage and the draft', { exact: true }),
+  ).toBeVisible();
   expect(await card.textContent()).toBe(before);
 
   // This page never triaged the ticket: the router finalizes it from the saved snapshot.

@@ -4,10 +4,12 @@ import {
   type ClampSource,
   type Clock,
   createRouter,
+  type DraftReason,
   type ExampleStore,
   type FieldGroup,
   type FinalizeDecision,
   type Hasher,
+  MIN_DWELL_MS,
   type ModelAdapter,
   POLICIES,
   type PolicyKey,
@@ -31,6 +33,7 @@ import {
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
+import { copyDecision } from '../workspace/finalize-actions.ts';
 import { announce as announceLive } from '../workspace/live-regions.tsx';
 import {
   DONE_SHOWS_MS,
@@ -127,6 +130,8 @@ export type RuntimeParts = {
   locks?: LockManagerLike;
   // The polite live region (§15.4); the page uses the shared one.
   announce?: (message: string) => void;
+  // Where Copy draft writes (plan 03-12); the page uses navigator.clipboard.
+  clipboard?: Pick<Clipboard, 'writeText'>;
 };
 
 export type WorkspaceRuntime = {
@@ -180,6 +185,14 @@ export type WorkspaceRuntime = {
   reviewItems: Signal<ReviewItem[]>;
   // Persists a dismissal; false, with the item kept, when it can't be written (E11).
   dismissReview(key: string): Promise<boolean>;
+  // The current ticket's draft (plan 03-12; D-09, D-11, D-19). The automatic draft starts after its
+  // answer. copyDraft writes the clipboard first, synchronously inside the click, then finalizes
+  // through copyDecision when the dwell allows and records the draft outcome; it resolves false,
+  // having recorded nothing, when the clipboard refused the text. Regenerate always uses the cloud;
+  // Retry drafts again as the triage was answered.
+  copyDraft(text: string): Promise<boolean>;
+  regenerateDraft(): Promise<void>;
+  retryDraft(): Promise<void>;
 };
 
 const report = reportFailure;
@@ -310,6 +323,10 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   // The tickets this page is triaging or finalizing: another page's hint never replaces their live
   // view, and the router keeps their state (evict refuses them too).
   const working = new Map<string, number>();
+  // Tickets another page changed while this page was working on them: once the work ends, this
+  // router drops its state and the view re-reads the stored ticket, as a hint does at once when this
+  // page is idle. A draft keeps a ticket busy for seconds after its triage (plan 03-12).
+  const changedMeanwhile = new Set<string>();
   async function busy<T>(id: string, run: () => Promise<T>): Promise<T> {
     working.set(id, (working.get(id) ?? 0) + 1);
     try {
@@ -317,7 +334,13 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     } finally {
       const left = (working.get(id) ?? 1) - 1;
       if (left > 0) working.set(id, left);
-      else working.delete(id);
+      else {
+        working.delete(id);
+        if (changedMeanwhile.delete(id)) {
+          router.evict(id);
+          if (current?.id === id) void rereadCurrent(id);
+        }
+      }
     }
   }
 
@@ -481,6 +504,55 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     // A job this page just queued is in IndexedDB already: run it now if it can run.
     if (event.type === 'check.queued') runner?.wake();
     if (event.type === 'device.done') deviceCallDone(event.firstTextMs);
+    // The draft follows the current ticket's answer (D-09). It starts once the router's own
+    // bookkeeping for the answer is done: the answer's emit is still on the stack here.
+    if (event.type === 'answer' && event.answer !== null && event.ticketId === current?.id) {
+      const id = event.ticketId;
+      queueMicrotask(() => void startDraft(id, 'auto'));
+    }
+  }
+
+  // One draft call for a ticket, as this page's own work on it (a hint never replaces its view
+  // meanwhile). A draft that held the device lane may have kept device jobs waiting.
+  function startDraft(ticketId: string, reason: DraftReason): Promise<void> {
+    return busy(ticketId, () => router.draft(ticketId, { reason }, sink))
+      .catch((error: unknown) => {
+        report('draft', error);
+        dispatch(ticketId, { kind: 'failed', where: 'draft', name: errorCode(error) });
+      })
+      .finally(() => runner?.afterForeground());
+  }
+
+  // After the clipboard took the draft (D-19, D-11): every Copy is kept on the view with its time;
+  // one at or after the dwell finalizes with the strongest reason so far; then the draft outcome,
+  // which the router counts only when D-11 lets it.
+  async function afterCopy(ticketId: string, text: string, at: number): Promise<void> {
+    const shown = view.value;
+    const decision =
+      shown !== null && shown.ticketId === ticketId ? copyDecision(shown, at, MIN_DWELL_MS) : null;
+    dispatch(ticketId, { kind: 'copy', at, counted: decision !== null });
+    if (decision !== null) await finalizeTicket(ticketId, decision);
+    try {
+      await busy(ticketId, () =>
+        router.draftOutcome(ticketId, { action: 'copied', finalText: text, at }, sink),
+      );
+    } catch (error) {
+      report('draft outcome', error);
+    }
+  }
+
+  // A review of a ticket: the router's finalize, its failure on the view, then text retention.
+  async function finalizeTicket(ticketId: string, decision: FinalizeDecision): Promise<void> {
+    try {
+      // A ticket another page triaged comes back from its snapshot inside the router (D-13).
+      await busy(ticketId, () => router.finalize(ticketId, decision, sink));
+    } catch (error) {
+      report('finalize', error);
+      dispatch(ticketId, { kind: 'failed', where: 'finalize', name: errorCode(error) });
+    }
+    // Reviewed: its text goes once no job needs it and no surface shows it (D-13), so while it
+    // is current here it stays, and goes when the agent moves on.
+    void retire([ticketId]);
   }
 
   async function saveWarmUp(record: WarmUpRecord): Promise<void> {
@@ -621,7 +693,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     const hint = parseHint(event.data);
     switch (hint?.type) {
       case 'ticket-changed':
-        // What this router held for the ticket is stale now, unless it is working on it here.
+        // What this router held for the ticket is stale now, unless it is working on it here; then
+        // it is dropped once that work ends.
+        if (working.has(hint.id)) changedMeanwhile.add(hint.id);
         router.evict(hint.id);
         void refreshRecent();
         if (current?.id === hint.id) void rereadCurrent(hint.id);
@@ -914,16 +988,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     async finalize(decision) {
       const ticket = current;
       if (ticket === null) return;
-      try {
-        // A ticket another page triaged comes back from its snapshot inside the router (D-13).
-        await busy(ticket.id, () => router.finalize(ticket.id, decision, sink));
-      } catch (error) {
-        report('finalize', error);
-        dispatch(ticket.id, { kind: 'failed', where: 'finalize', name: errorCode(error) });
-      }
-      // Reviewed: its text goes once no job needs it and no surface shows it (D-13), so while it
-      // is current here it stays, and goes when the agent moves on.
-      void retire([ticket.id]);
+      await finalizeTicket(ticket.id, decision);
     },
     newTicket() {
       const previous = current?.id ?? null;
@@ -986,6 +1051,33 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       post({ type: 'reviews-changed' });
       void refreshReviews();
       return true;
+    },
+    copyDraft(text) {
+      const ticket = current;
+      const at = parts.clock.now();
+      // Before any await: Chrome lets a page write the clipboard only within the agent's click.
+      let wrote: Promise<void>;
+      try {
+        wrote = (parts.clipboard ?? navigator.clipboard).writeText(text);
+      } catch (error) {
+        wrote = Promise.reject(error);
+      }
+      return wrote.then(
+        async () => {
+          if (ticket !== null) await afterCopy(ticket.id, text, at);
+          return true;
+        },
+        (error: unknown) => {
+          report('clipboard write', error);
+          return false;
+        },
+      );
+    },
+    async regenerateDraft() {
+      if (current !== null) await startDraft(current.id, 'regenerate');
+    },
+    async retryDraft() {
+      if (current !== null) await startDraft(current.id, 'retry');
     },
   };
 }

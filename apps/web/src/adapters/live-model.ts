@@ -10,6 +10,7 @@ import {
   type ModelRequest,
   type ModelResult,
   type ObjectSchema,
+  SYSTEM_PROMPT_DRAFT,
   SYSTEM_PROMPT_TRIAGE,
   SYSTEM_PROMPT_URGENCY,
   TRIAGE_KEYS,
@@ -56,6 +57,12 @@ const CREATE_OPTIONS = {
   expectedOutputs: [{ type: 'text', languages: ['en'] }],
   initialPrompts: [{ role: 'system', content: [{ type: 'text', value: SYSTEM_PROMPT_TRIAGE }] }],
 } satisfies SdkCreateOptions;
+// Plan 03-12 (D-09): the draft's session, the triage's options with the draft system prompt. It has
+// no prompt options, so no responseConstraint: a draft is plain text.
+const DRAFT_CREATE_OPTIONS = {
+  ...CREATE_OPTIONS,
+  initialPrompts: [{ role: 'system', content: [{ type: 'text', value: SYSTEM_PROMPT_DRAFT }] }],
+} satisfies SdkCreateOptions;
 type StreamModel = Pick<GenerativeModel, 'generateContentStream'>;
 type CallIO = Parameters<ModelAdapter['generate']>[1];
 type Locks = NonNullable<LiveModelDeps['locks']>;
@@ -87,6 +94,7 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     (() => (typeof LanguageModel === 'undefined' ? undefined : LanguageModel));
   const now = deps.now ?? (() => performance.now());
   let deviceModel: SdkModel | undefined;
+  let draftModel: StreamModel | undefined;
   const cloudModels = new Map<string, StreamModel>();
 
   // The one triage device model: what triage prompts and what a download warms up (D-27). Callers
@@ -101,6 +109,17 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
       },
     });
     return deviceModel;
+  }
+
+  // The second long-lived device model, only for drafts (D-09): each GenerativeModel builds its own
+  // on-device adapter and session, so a draft never replaces the triage's session. Built lazily,
+  // under the same guard as the triage model.
+  function draftDeviceModel(): StreamModel {
+    draftModel ??= factory(deps.ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: { createOptions: DRAFT_CREATE_OPTIONS },
+    });
+    return draftModel;
   }
 
   async function availability(): Promise<Availability> {
@@ -124,7 +143,12 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     const run = async () => {
       // Re-probe inside the lock: another tab may have held it for an arbitrarily long time.
       if ((await availability()) !== 'available' || !languageModel()) throw nanoMissing();
-      return consume(triageDeviceModel(), request, io, now);
+      return consume(
+        request.task === 'draft' ? draftDeviceModel() : triageDeviceModel(),
+        request,
+        io,
+        now,
+      );
     };
     const locks = lockManager();
     if (locks === undefined) {
@@ -214,12 +238,25 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     warm,
     async generate(request, io) {
       try {
-        return await (request.tier === 'device' ? device(request, io) : cloud(request, io));
+        const result = await (request.tier === 'device' ? device(request, io) : cloud(request, io));
+        // A draft cut off at its output cap is no draft (D-10): the router offers Retry.
+        if (request.task === 'draft' && result.finishReason === 'MAX_TOKENS')
+          throw draftCutOff(request);
+        return result;
       } catch (error) {
         throw capturedError(error, request.tier);
       }
     },
   };
+}
+
+function draftCutOff(request: ModelRequest): ModelCallError {
+  return new ModelCallError({
+    tier: request.tier,
+    name: request.tier === 'cloud' ? 'CloudOutputError' : 'DraftOutputError',
+    code: 'max-tokens',
+    message: 'The draft reached its output limit',
+  });
 }
 
 function laneBusy(): ModelCallError {
@@ -240,6 +277,21 @@ function nanoMissing(): ModelCallError {
 }
 
 function cloudParams(request: ModelRequest): HybridParams {
+  // A draft streams plain text (D-09): the policy's model, its own system prompt, thinking LOW and
+  // the output cap, with no JSON mode and no schema.
+  if (request.task === 'draft') {
+    return {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: {
+        model: request.modelId,
+        systemInstruction: SYSTEM_PROMPT_DRAFT,
+        generationConfig: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS,
+        },
+      },
+    };
+  }
   const schema = request.task === 'triage' ? TRIAGE_SCHEMA : URGENCY_SCHEMA;
   return {
     mode: InferenceMode.ONLY_IN_CLOUD,

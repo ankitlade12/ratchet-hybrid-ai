@@ -111,8 +111,9 @@ test('@live a pasted ticket streams its category, shows its receipt, and Confirm
     await expect(card.getByText('Answered by Gemini in the cloud', { exact: true })).toBeVisible({
       timeout: 30_000,
     });
+    // The cloud's draft follows the answer (plan 03-12), so the sends may already name it.
     await expect(
-      card.getByText('Text sent to the cloud for triage', { exact: true }),
+      card.getByText(/^Text sent to the cloud for triage( and the draft)?$/),
     ).toBeVisible();
     await expect(card.getByText(/^Why the cloud: /)).toBeVisible();
     timings.push(await categoryChipMs(page));

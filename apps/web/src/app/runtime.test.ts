@@ -195,6 +195,18 @@ function shown(runtime: WorkspaceRuntime): WorkspaceView {
   return view;
 }
 
+// Every answered ticket drafts its reply after the answer (plan 03-12): waits for the current
+// ticket's draft to finish and for its writes to land.
+async function drafted(runtime: WorkspaceRuntime): Promise<void> {
+  await vi.waitFor(() => expect(shown(runtime).draft?.done).toBe(true));
+  await runtime.eventsSettled();
+}
+
+// The triage calls, without the draft that follows the answer.
+function triageCalls(calls: readonly ModelRequest[]): ModelRequest[] {
+  return calls.filter((call) => call.task !== 'draft');
+}
+
 async function confirm(runtime: WorkspaceRuntime) {
   const label = shown(runtime).shown;
   if (label === null) throw new Error('no answer to confirm');
@@ -224,7 +236,11 @@ test('a cloud-routed ticket streams its category, names the cloud and the ledger
   expect(view.route).toBe('cloud');
   expect(view.routeReasons).toEqual(['trust_low']);
   expect(view.trustAtRouting?.n).toBe(0);
-  expect(calls.map((call) => call.tier).sort()).toEqual(['cloud', 'device']);
+  expect(
+    triageCalls(calls)
+      .map((call) => call.tier)
+      .sort(),
+  ).toEqual(['cloud', 'device']);
   // The category chip turned provisional from the cloud stream before the answer made it final.
   const provisional = categories.findIndex((chip) => chip.status === 'provisional');
   const final = categories.findIndex((chip) => chip.status === 'final');
@@ -237,8 +253,10 @@ test('a cloud-routed ticket streams its category, names the cloud and the ledger
   // Receipt data: who answered, from the answer event, and where the text went, from the ledger.
   expect(view.status).toBe('answered');
   expect(view.answer?.source).toBe('in_cloud');
+  // The cloud answered, so the draft that follows is the cloud's too (D-09).
+  await drafted(runtime);
   await vi.waitFor(() =>
-    expect(shown(runtime).ledger.map((entry) => entry.kind)).toEqual(['triage']),
+    expect(shown(runtime).ledger.map((entry) => entry.kind)).toEqual(['triage', 'draft']),
   );
 
   await confirm(runtime);
@@ -256,7 +274,7 @@ test('a browser without Nano gets the cloud answer, the cloud reason and Confirm
   const { runtime, calls } = await runtimeWith('unavailable');
   await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
   const view = shown(runtime);
-  expect(calls.map((call) => call.tier)).toEqual(['cloud']);
+  expect(triageCalls(calls).map((call) => call.tier)).toEqual(['cloud']);
   expect(view.routeReasons[0]).toBe('nano_missing');
   expect(view.answer?.source).toBe('in_cloud');
   expect(view.chips.category).toEqual({ value: 'damaged_item', status: 'final' });
@@ -322,8 +340,9 @@ describe('a ticket outlives its page (WORK-11, D-02, D-13)', () => {
   test('a reopened page restores the surface’s current ticket exactly as shown, and Confirm there teaches', async () => {
     const { runtime: first, db } = await runtimeWith('available');
     await first.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await drafted(first);
     await vi.waitFor(() =>
-      expect(shown(first).ledger.map((entry) => entry.kind)).toEqual(['triage']),
+      expect(shown(first).ledger.map((entry) => entry.kind)).toEqual(['triage', 'draft']),
     );
     await first.eventsSettled();
     const before = shown(first);
@@ -347,13 +366,14 @@ describe('a ticket outlives its page (WORK-11, D-02, D-13)', () => {
       source: { kind: 'paste' },
       localOnly: false,
     });
-    await runtime.eventsSettled();
+    await drafted(runtime);
     const row = await createIdbTicketStore(db, runtime.clock).ticket(id);
     expect(row?.text).toBe(TICKET);
     expect(row?.source).toEqual({ kind: 'paste' });
     expect(row?.events.map((event) => event.seq)).toEqual(row?.events.map((_, i) => i));
     expect(row?.events.map((event) => event.type)).toContain('answer');
-    expect(row?.sends.map((entry) => entry.kind)).toEqual(['triage']);
+    expect(row?.events.map((event) => event.type)).toContain('draft.done');
+    expect(row?.sends.map((entry) => entry.kind)).toEqual(['triage', 'draft']);
     expect(row?.routing?.ticketId).toBe(id);
   });
 

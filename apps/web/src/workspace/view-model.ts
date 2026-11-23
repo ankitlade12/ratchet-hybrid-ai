@@ -5,6 +5,7 @@
 // fixtures without loading the router (UI-SPEC §2 fixture mode).
 import type {
   Category,
+  DraftReason,
   FieldGroup,
   FieldKey,
   FinalizeReason,
@@ -88,6 +89,24 @@ export type FinalizedView = {
   revisions: number;
 };
 export type ViewStatus = 'streaming' | 'answered' | 'no-answer' | 'interrupted';
+// The draft reply (D-09, UI-SPEC W11), from the draft.* events of the current revision.
+export type DraftView = {
+  // Who is drafting, or drafted, and why; null until a draft starts.
+  tier: Tier | null;
+  reason: DraftReason | null;
+  // The text so far: the deltas while it streams, then draft.done's whole text.
+  text: string;
+  done: boolean;
+  latencyMs: number | null;
+  // Why the last draft couldn't run, or null.
+  unavailable: ReasonCode | null;
+  // The Regenerates asked for on this revision.
+  regenerations: number;
+  startedAt: number | null;
+  doneAt: number | null;
+  // A reopened ticket whose draft never finished, or never started: Ratchet closed first.
+  interrupted: boolean;
+};
 
 export type WorkspaceView = {
   ticketId: string;
@@ -134,6 +153,7 @@ export type WorkspaceView = {
   localOnlySince: number | null;
   copies: { at: number; counted: boolean }[];
   status: ViewStatus;
+  draft: DraftView | null;
 };
 
 export type InitTicket = {
@@ -152,8 +172,8 @@ export type ViewInput =
   | { kind: 'restored'; live: boolean }
   | { kind: 'local-only-on'; at: number }
   | { kind: 'copy'; at: number; counted: boolean }
-  // A runtime call on this ticket (triage or finalize) rejected, for example on a failed IndexedDB
-  // read; no further events will come from it.
+  // A runtime call on this ticket (triage, finalize or a draft) rejected, for example on a failed
+  // IndexedDB read; no further events will come from it.
   | { kind: 'failed'; where: string; name: string };
 
 const SKELETON: ChipState = { value: null, status: 'skeleton' };
@@ -218,6 +238,22 @@ export function initView(ticket: InitTicket): WorkspaceView {
     localOnlySince: null,
     copies: [],
     status: 'streaming',
+    draft: null,
+  };
+}
+
+function noDraft(): DraftView {
+  return {
+    tier: null,
+    reason: null,
+    text: '',
+    done: false,
+    latencyMs: null,
+    unavailable: null,
+    regenerations: 0,
+    startedAt: null,
+    doneAt: null,
+    interrupted: false,
   };
 }
 
@@ -365,6 +401,8 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         cloud: {},
         checks: {},
         status: 'streaming',
+        // The new revision drafts again once it is answered.
+        draft: null,
       };
     case 'routed': {
       const tier = tierOf(event.route);
@@ -499,13 +537,46 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
         ...view,
         bank: { inBank: view.bank.inBank || event.op === 'upsert', excluded: event.excluded },
       };
-    // Plan 03-12: contract stub until the draft state lands.
+    case 'draft.regenerate': {
+      const draft = view.draft ?? noDraft();
+      return { ...view, draft: { ...draft, regenerations: draft.regenerations + 1 } };
+    }
     case 'draft.started':
+      // A new draft: the text starts over, and what failed before it no longer applies.
+      return {
+        ...view,
+        draft: {
+          ...noDraft(),
+          tier: event.tier,
+          reason: event.reason,
+          regenerations: view.draft?.regenerations ?? 0,
+          startedAt: event.at,
+        },
+      };
     case 'draft.delta':
+      if (view.draft === null || view.draft.done) return view;
+      return { ...view, draft: { ...view.draft, text: view.draft.text + event.text } };
     case 'draft.done':
+      return {
+        ...view,
+        draft: {
+          ...(view.draft ?? noDraft()),
+          tier: event.tier,
+          text: event.text,
+          done: true,
+          latencyMs: event.latencyMs,
+          unavailable: null,
+          doneAt: event.at,
+          interrupted: false,
+        },
+      };
     case 'draft.unavailable':
-    case 'draft.regenerate':
-      return view;
+      // A request refused before it started (a Regenerate offline) leaves a finished draft as it is.
+      if (view.draft?.done === true) return view;
+      return {
+        ...view,
+        draft: { ...(view.draft ?? noDraft()), text: '', done: false, unavailable: event.reason },
+      };
     default:
       return unhandled(event);
   }
@@ -525,15 +596,33 @@ export function reduce(view: WorkspaceView, input: ViewInput): WorkspaceView {
       return { ...view, trustAtRouting: trustNumbers(input.snapshot) };
     case 'ledger':
       return { ...view, ledger: input.entries.map((entry) => ({ ...entry })) };
-    case 'failed':
+    case 'failed': {
+      // A draft call that rejected stops its draft, which the card offers to restart; the answer
+      // it follows stays as it is.
+      if (input.where === 'draft') {
+        const draft =
+          view.draft?.done === true
+            ? view.draft
+            : { ...(view.draft ?? noDraft()), interrupted: true };
+        return { ...view, bugs: [...view.bugs, { where: input.where, name: input.name }], draft };
+      }
       return {
         ...view,
         bugs: [...view.bugs, { where: input.where, name: input.name }],
         status: view.status === 'streaming' ? 'no-answer' : view.status,
       };
-    case 'restored':
+    }
+    case 'restored': {
+      if (input.live) return view;
       // A ticket reopened with no answer and no live work stopped mid-triage.
-      return !input.live && view.answer === null ? { ...view, status: 'interrupted' } : view;
+      if (view.answer === null) return { ...view, status: 'interrupted' };
+      // An answered one whose draft never finished, or never started, stopped when Ratchet closed.
+      const draft = view.draft;
+      if (view.answer.source === 'none' || draft?.done === true || draft?.unavailable != null) {
+        return view;
+      }
+      return { ...view, draft: { ...(draft ?? noDraft()), interrupted: true } };
+    }
     case 'local-only-on':
       return view.localOnly ? view : { ...view, localOnly: true, localOnlySince: input.at };
     case 'copy':

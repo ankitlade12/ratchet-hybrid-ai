@@ -1,4 +1,4 @@
-import { bankSize, expect, script, test } from './fixtures.ts';
+import { bankSize, draftDone, expect, script, test } from './fixtures.ts';
 
 // The Workspace in the test build, driven by the labeled scripted adapter (D-30): no Firebase, no
 // model, every answer deterministic. The cloud streams its answer category first.
@@ -41,7 +41,11 @@ test('a scripted cloud answer streams a provisional category, is labeled scripte
   await expect(
     card.getByText('Scripted: answered by Gemini in the cloud', { exact: true }),
   ).toBeVisible();
-  await expect(card.getByText('Text sent to the cloud for triage', { exact: true })).toBeVisible();
+  // The cloud's draft follows the answer, so the sends name it too (plan 03-12).
+  await draftDone(page);
+  await expect(
+    card.getByText('Text sent to the cloud for triage and the draft', { exact: true }),
+  ).toBeVisible();
   await expect(
     card.getByText('Why the cloud: the example bank is still filling', { exact: true }),
   ).toBeVisible();

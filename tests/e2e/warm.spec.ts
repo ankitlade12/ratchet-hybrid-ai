@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, fakeNanoCreates, test } from './fixtures.ts';
+import { draftDone, expect, fakeNanoCreates, test } from './fixtures.ts';
 
 // The warm-up on open (D-16, ROUTE-09) in the test build without a script: the live adapter runs,
 // and so does the SDK's real on-device branch, against the fixture's fake LanguageModel, which
@@ -90,7 +90,11 @@ test('the next triage’s first text completes the record, and Settings shows th
   await expect
     .poll(async () => (await warmUp(page))?.warmFirstTextMs ?? null, { timeout: 15_000 })
     .toBeGreaterThanOrEqual(FAKE_DELAY_MS - 50);
-  expect(await fakeNanoCreates(page)).toBe(2);
+  // One session per call through the SDK's on-device branch: the warm-up's, the triage's, and the
+  // draft's, which has a model of its own (plan 03-12). The refused cloud call answers only at its
+  // 8 s deadline, so Nano's answer and its draft come after that.
+  await draftDone(page, 20_000);
+  expect(await fakeNanoCreates(page)).toBe(3);
 
   // The same page's runtime: Settings reads the record, with no second warm-up.
   await stripState(page, 'On-device AI ready').click();

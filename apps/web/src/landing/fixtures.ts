@@ -136,6 +136,8 @@ const panel: WorkspaceView = {
   localOnlySince: null,
   copies: [],
   status: 'answered',
+  // The front door draws no draft card yet (plan 03-14 adds its top).
+  draft: null,
 };
 
 // R3: Nano is still practicing, so the first test sent the ticket to the cloud, which answered.

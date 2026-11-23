@@ -95,12 +95,36 @@ export const test = base.extend<{ nano: NanoConfig }>({
 
 export { expect };
 
+// The draft a script with no draft call gets (plan 03-12): every answered ticket drafts its reply,
+// so the specs written before drafts get one plain draft per tier instead of a ScriptMiss. A script
+// that scripts any draft call gets no default, and a draft it doesn't fit still misses.
+export const DEFAULT_DRAFT =
+  'Hi [customer name],\n\nThanks for writing in. We’re looking into this now.\n\nBest regards,\n[your name]';
+
 // Hands a test build its script before any page script runs (D-30): the Workspace then answers
 // from the labeled scripted adapter, with no Firebase, instead of Gemini.
 export async function script(page: Page, value: RatchetScript): Promise<void> {
-  await page.addInitScript((scripted) => {
-    Object.assign(globalThis, { __RATCHET_SCRIPT__: scripted });
-  }, value);
+  const scripted: RatchetScript = value.calls.some((call) => call.task === 'draft')
+    ? value
+    : {
+        ...value,
+        calls: [
+          ...value.calls,
+          { task: 'draft', tier: 'device', text: DEFAULT_DRAFT },
+          { task: 'draft', tier: 'cloud', text: DEFAULT_DRAFT },
+        ],
+      };
+  await page.addInitScript((given) => {
+    Object.assign(globalThis, { __RATCHET_SCRIPT__: given });
+  }, scripted);
+}
+
+// Waits until the current ticket's draft is done (plan 03-12): every answered ticket drafts its
+// reply after the answer, and a cloud draft joins the ticket's sends.
+export async function draftDone(page: Page, timeout?: number): Promise<void> {
+  await expect(
+    page.getByRole('region', { name: 'Draft reply' }).getByRole('button', { name: /^Copy draft/ }),
+  ).not.toHaveAttribute('aria-disabled', 'true', timeout === undefined ? {} : { timeout });
 }
 
 // The example bank's size, read from the app's own IndexedDB; call it only after the app has

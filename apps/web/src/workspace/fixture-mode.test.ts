@@ -13,6 +13,7 @@ import { Lockup } from '../brand/lockup.tsx';
 import { DockedPanel } from '../landing/docked-panel.tsx';
 import { LANDING_FIXTURES } from '../landing/fixtures.ts';
 import { RecordEntries } from '../landing/record-entries.tsx';
+import { DraftCard } from './draft-card.tsx';
 import { recordPolicy } from './explain-text.ts';
 import { Explainer } from './explainer.tsx';
 import { NoticeStack } from './notice-stack.tsx';
@@ -23,7 +24,14 @@ import { RecordCard } from './record-card.tsx';
 import { StatusStrip } from './status-strip.tsx';
 import { stripItems } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
-import { answerStates, cloudAnswered, doubleChecked, NANO, PRACTICING } from './test-views.ts';
+import {
+  answerStates,
+  cloudAnswered,
+  deviceVerified,
+  doubleChecked,
+  NANO,
+  PRACTICING,
+} from './test-views.ts';
 import { TicketView } from './ticket-view.tsx';
 import { trustNumbers } from './trust-numbers.ts';
 import { TrustWhisker } from './trust-whisker.tsx';
@@ -100,6 +108,26 @@ describe('fixture renders hold no focusable control', () => {
   test('term help', () => {
     const html = renderToString(h(TermHelp, { term: 'Trust', interactive: false }));
     expect(html).toBe('<span class="term-help is-static" aria-hidden="true">?</span>');
+  });
+
+  test('the draft card, streaming and done, draws its text as text only (plan 03-12)', () => {
+    const streaming = deviceVerified(undefined, [
+      { type: 'draft.started', tier: 'device', reason: 'auto', promptHash: 'h-draft' },
+      { type: 'draft.delta', text: 'Hi <b>there</b>,' },
+    ]);
+    const done = deviceVerified(undefined, [
+      { type: 'draft.started', tier: 'device', reason: 'auto', promptHash: 'h-draft' },
+      { type: 'draft.done', tier: 'device', text: 'Hi <b>there</b>,', latencyMs: 9000 },
+    ]);
+    for (const view of [streaming, done]) {
+      const html = renderToString(h(DraftCard, { view, runtime: null, interactive: false }));
+      expect(html).toContain('Draft reply');
+      expect(html).toContain('Hi &lt;b>there&lt;/b>,');
+      expect(html).not.toMatch(FOCUSABLE);
+    }
+    expect(
+      renderToString(h(DraftCard, { view: done, runtime: null, interactive: false })),
+    ).toContain('Drafted by Nano on this device');
   });
 
   test('the record card that hosts the receipt', () => {
@@ -310,6 +338,8 @@ const ENTRIES = [
   'term-help.tsx',
   'explainer.tsx',
   'record-card.tsx',
+  // The draft card (plan 03-12), which plan 03-14 draws on the front door.
+  'draft-card.tsx',
   // The shell's fixture-capable parts (plan 03-07): the strip, its lockup and the notice stack.
   'status-strip.tsx',
   'notice-stack.tsx',

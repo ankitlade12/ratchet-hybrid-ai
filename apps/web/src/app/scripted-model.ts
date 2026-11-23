@@ -51,7 +51,7 @@ export function readScript(value: unknown): RatchetScript {
       (call) =>
         typeof call === 'object' &&
         call !== null &&
-        (call.task === 'triage' || call.task === 'urgency_check') &&
+        (call.task === 'triage' || call.task === 'urgency_check' || call.task === 'draft') &&
         (call.tier === 'device' || call.tier === 'cloud') &&
         typeof call.text === 'string',
     )
