@@ -8,6 +8,7 @@ import {
   createRouter,
   createSyncJobQueue,
   createVirtualClock,
+  LANE_BUSY,
   ModelCallError,
   type ModelRequest,
   permitCloud,
@@ -735,5 +736,42 @@ describe('the warm-up (D-16, ROUTE-09; research P5)', () => {
       },
     });
     expect(s.held()).toBe(false);
+  });
+});
+
+describe('a background device call (plan 03-10, device_sample; D-14)', () => {
+  test('asks for ratchet:nano only if it is free, then runs with the fresh probe as a foreground call does', async () => {
+    const s = setup();
+    const adapter = createLiveModelAdapter(s.deps);
+    await expect(adapter.generate(device, { background: true })).resolves.toMatchObject({
+      source: 'on_device',
+    });
+    expect(s.lockCalls).toEqual([
+      { name: NANO_LOCK, options: { mode: 'exclusive', ifAvailable: true } },
+    ]);
+    expect(s.availability).toHaveBeenCalledOnce();
+    expect(s.held()).toBe(false);
+  });
+
+  test('another context holding ratchet:nano gets a LaneBusy error, before any probe or model', async () => {
+    const s = setup();
+    s.holdElsewhere();
+    await expect(
+      createLiveModelAdapter(s.deps).generate(device, { background: true }),
+    ).rejects.toMatchObject({
+      name: 'ModelCallError',
+      captured: { tier: 'device', name: LANE_BUSY },
+    });
+    expect(s.availability).not.toHaveBeenCalled();
+    expect(s.modelFactory).not.toHaveBeenCalled();
+    expect(s.generateContentStream).not.toHaveBeenCalled();
+  });
+
+  test('a LaneBusy error is no bug and no lasting failure for the router', () => {
+    const captured = { tier: 'device' as const, name: LANE_BUSY, message: 'held' };
+    expect(classifyError(captured, { superseded: false, forCheck: false })).toMatchObject({
+      outcome: 'unavailable',
+      retry: true,
+    });
   });
 });

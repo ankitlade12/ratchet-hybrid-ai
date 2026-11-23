@@ -171,6 +171,10 @@ type CloudAnswer<T = TriageAnswer> = {
 };
 export const CLOUD_SHORT_BACKOFF_MS = 30000;
 export const CLOUD_LONG_BACKOFF_MS = 300000;
+// A retried trust sample (device_sample, plan 03-10) stops after this many runs or this long after
+// it was queued (research P3, a design value).
+export const SAMPLE_MAX_ATTEMPTS = 5;
+export const SAMPLE_MAX_AGE_MS = 30 * 60_000;
 const DONE: JobDisposition = { kind: 'done' };
 const CANCELLED: JobDisposition = { kind: 'cancelled' };
 const BLOCKED: JobDisposition = { kind: 'blocked', reason: 'offline' };

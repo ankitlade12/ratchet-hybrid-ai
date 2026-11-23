@@ -15,6 +15,7 @@ import {
   type JobDisposition,
   type JobQueue,
   type JobSpec,
+  LANE_BUSY,
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
@@ -90,6 +91,11 @@ export type DurableOptions = {
   shadow?: boolean;
   // The trust gate on: with an empty trust store every online ticket goes to the cloud.
   trustGate?: boolean;
+  // Plan 03-10: how long a device call takes, and whether another context holds ratchet:nano, in
+  // which case a background device call (io.background) is refused with LaneBusy, before any
+  // model call, as the live adapter refuses it.
+  deviceMs?: number;
+  deviceBusy?: boolean;
 };
 
 export function durableRig(options: DurableOptions = {}) {
@@ -102,6 +108,8 @@ export function durableRig(options: DurableOptions = {}) {
   const requests: ModelRequest[] = [];
   // Every permit any adapter call carried, whatever its tier.
   const permits: CloudPermit[] = [];
+  // Whether each device call that reached the model asked for the background lock (plan 03-10).
+  const deviceIo: { background: boolean }[] = [];
   const settings = { ...options, online: options.online ?? true };
   const policy: EffectivePolicy = {
     tau: 0.9,
@@ -120,10 +128,19 @@ export function durableRig(options: DurableOptions = {}) {
     kind: 'recorded',
     availability: async () => settings.availability ?? 'available',
     async generate(request, io) {
+      if (request.tier === 'device' && io.background === true && settings.deviceBusy === true)
+        throw new ModelCallError({
+          tier: 'device',
+          name: LANE_BUSY,
+          message: 'Another context holds the on-device model',
+        });
       requests.push(request);
       if (io.permit !== undefined) permits.push(io.permit);
+      if (request.tier === 'device') deviceIo.push({ background: io.background === true });
       if (request.tier === 'device' && settings.deviceError !== undefined)
         throw new ModelCallError(settings.deviceError);
+      if (request.tier === 'device' && settings.deviceMs !== undefined)
+        await clock.sleep(settings.deviceMs);
       if (request.tier === 'cloud') {
         // Every cloud call carries its own ticket's permit, after the write-ahead ledger entry.
         expect(io.permit?.ticketId).toBe(request.ticketId);
@@ -202,6 +219,7 @@ export function durableRig(options: DurableOptions = {}) {
     events,
     requests,
     permits,
+    deviceIo,
     settings,
     policy,
     hash,

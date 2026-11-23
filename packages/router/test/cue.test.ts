@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { expect, test } from 'vitest';
 import { cueFires, isUncheckedDowngrade, needsCueCheck, sortsAsHigh } from '../src/core/cue.ts';
 import { URGENCY_STATES } from '../src/events.ts';
-import type { CapturedError } from '../src/ports.ts';
+import type { CapturedError, JobSpec } from '../src/ports.ts';
 import { cleanTicket, ticketText } from '../src/prompts/clean.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
 import {
@@ -13,6 +13,7 @@ import {
   cueCheckRequest,
 } from '../src/runtime/router.ts';
 import { checkRig, label } from './check-rig.ts';
+import { durableRig } from './durable-rig.ts';
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL(`./fixtures/spike-001/${name}.json`, import.meta.url), 'utf8'));
@@ -392,7 +393,10 @@ test('a retriaged ticket that defers again gets its own deferral, sent with its 
   });
 });
 
-test('device_sample is an explicit Phase 2 bug and sends nothing', async () => {
+// Plan 03-10 replaced Phase 2's "device_sample is an explicit Phase 2 bug" case (D-07's one intended
+// Phase 2 test change): Phase 2's sync queue still never schedules it, so a delivery there stays a
+// bug that sends nothing, while under the durable queue it is ROUTE-08's retried trust sample.
+test('device_sample stays an explicit bug on the sync queue, and is a retried trust sample under the durable queue', async () => {
   const r = checkRig();
   await r.router.runJob(
     { id: 'T:device_sample', ticketId: 'T', kind: 'device_sample', notBefore: 0 },
@@ -400,4 +404,16 @@ test('device_sample is an explicit Phase 2 bug and sends nothing', async () => {
   );
   expect(r.events).toMatchObject([{ type: 'error.bug', where: 'runJob:device_sample' }]);
   expect(r.requests).toHaveLength(0);
+
+  const d = durableRig({
+    trustGate: true,
+    deviceError: { tier: 'device', name: 'UnknownError', message: 'kErrorUnknown' },
+  });
+  await d.triage(d.router(), { text: 'Please refund my order' });
+  const job = d.jobs.rows().find((row) => row.kind === 'device_sample');
+  expect(job).toMatchObject({ lane: 'device', revision: 1 });
+  d.settings.deviceError = undefined;
+  expect(await d.run(d.router(), job as JobSpec)).toEqual({ kind: 'done' });
+  expect(d.events.some((event) => event.type === 'error.bug')).toBe(false);
+  expect(d.requests.filter((request) => request.tier === 'device')).toHaveLength(2);
 });

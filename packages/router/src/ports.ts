@@ -54,6 +54,9 @@ export interface ModelAdapter {
       onText?: (delta: string, atMs: number) => void;
       signal?: AbortSignal;
       permit?: CloudPermit;
+      // Plan 03-10: background work (a retried trust sample) on the device: the adapter takes the
+      // device model only if no other context holds it, and throws a LANE_BUSY error if one does.
+      background?: boolean;
     },
   ): Promise<ModelResult>;
   // Plan 03-10 (D-16): one tiny on-device call through the long-lived triage model, so Chrome loads
@@ -61,6 +64,10 @@ export interface ModelAdapter {
   // the model, or it isn't available). Adapters without it are never warmed.
   warm?(): Promise<{ latencyMs: number } | null>;
 }
+
+// The name of the error a device call made with io.background throws when another context holds
+// the device model (plan 03-10): nothing ran, so the router waits its turn instead of failing.
+export const LANE_BUSY = 'LaneBusy';
 
 // What an adapter throws for a failed model call: the failure reduced to plain data (D-20), which
 // the router reads instead of the SDK's own error types.
@@ -163,6 +170,12 @@ export type TicketSnapshot = {
   // Plan 03-06: the cue check was queued while it could not run (offline, or a cloud backoff), for
   // when it can, instead of skipped. Written only when true.
   cueDeferred?: boolean;
+  // Plan 03-10: the triage's device prompt, its hash and how many bank examples it carries, kept
+  // only while a device_sample job may rebuild the request from them (ROUTE-08); purged with the
+  // ticket's text (D-13). Written only for such a ticket.
+  devicePrompt?: string;
+  devicePromptHash?: string;
+  devicePromptExamples?: number;
 };
 
 // The write-ahead send log (Pattern 3): "where the text went" reads it, never inferenceSource. It
@@ -189,6 +202,10 @@ export type JobSpec = {
   // token from a live one, and the lane it runs in. The router stamps both on every job it queues.
   revision?: number;
   lane?: JobLane;
+  // Plan 03-10: what a durable queue's claim knows of the job, how many runs it has put back for a
+  // retry and when it was queued, so a retried trust sample can stop (device_sample's limits).
+  attempts?: number;
+  createdAt?: number;
 };
 
 // What a run of one job came to, for a durable queue to commit (D-14): finished, no longer wanted

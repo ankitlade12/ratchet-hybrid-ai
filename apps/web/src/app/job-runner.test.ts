@@ -375,3 +375,94 @@ describe('commits wait for the writes a job caused (D-14, D-13)', () => {
     expect(await p.queue.counts(clock.now())).toEqual({ waiting: 0, retryWaiting: 0, running: 0 });
   });
 });
+
+// Plan 03-10 (D-14, ROUTE-08): a retried trust sample runs on the device lane: only in a visible
+// page, only while this page's router lane is idle (laneIdle() resolves at once), with or without a
+// connection, and once across pages, since the claim leases it in one transaction.
+function deviceJob(ticketId: string, notBefore = 0): JobSpec {
+  return {
+    id: `${ticketId}:device_sample`,
+    ticketId,
+    kind: 'device_sample',
+    notBefore,
+    revision: 1,
+    lane: 'device',
+  };
+}
+
+describe('the device lane (D-14)', () => {
+  test('a visible page runs a due device job while the lane is idle, offline too', async () => {
+    const db = await database();
+    await ticket(db, 'T');
+    const clock = manualClock();
+    const p = page(db, clock, { online: false });
+    await p.queue.enqueue(deviceJob('T'));
+    p.runner.wake();
+    await settle(p);
+    expect(p.ran).toEqual(['T']);
+    expect(await p.queue.counts(clock.now())).toEqual({ waiting: 0, retryWaiting: 0, running: 0 });
+  });
+
+  test('a hidden page runs no device job until it is visible again', async () => {
+    const db = await database();
+    await ticket(db, 'T');
+    const clock = manualClock();
+    const p = page(db, clock, { visible: false });
+    await p.queue.enqueue(deviceJob('T'));
+    p.runner.wake();
+    await settle(p);
+    expect(p.ran).toEqual([]);
+    p.visible.value = true;
+    p.doc.dispatchEvent(new Event('visibilitychange'));
+    await settle(p);
+    expect(p.ran).toEqual(['T']);
+  });
+
+  test('while the lane is busy nothing is claimed; the job runs once laneIdle() resolves', async () => {
+    const db = await database();
+    await ticket(db, 'T');
+    const clock = manualClock();
+    const p = page(db, clock);
+    const lane = Promise.withResolvers<void>();
+    p.laneIdle.value = lane.promise;
+    await p.queue.enqueue(deviceJob('T'));
+    p.runner.wake();
+    await settle(p);
+    expect(p.ran).toEqual([]);
+    // Still queued, never leased: another page may run it meanwhile.
+    expect(await p.queue.counts(clock.now())).toEqual({ waiting: 1, retryWaiting: 0, running: 0 });
+    lane.resolve();
+    await settle(p);
+    expect(p.ran).toEqual(['T']);
+  });
+
+  test('a device job due later wakes the runner when it falls due', async () => {
+    const db = await database();
+    await ticket(db, 'T');
+    const clock = manualClock();
+    const p = page(db, clock);
+    await settle(p);
+    await p.queue.enqueue(deviceJob('T', clock.now() + 15_000));
+    p.runner.wake();
+    await settle(p);
+    expect(p.ran).toEqual([]);
+    expect(clock.sleeping()).toEqual([clock.now() + 15_000]);
+    clock.advance(15_000);
+    await settle(p);
+    expect(p.ran).toEqual(['T']);
+  });
+
+  test('two pages on two connections run one device job once', async () => {
+    const first = await database();
+    const second = await database(first.name);
+    await ticket(first, 'T');
+    const clock = manualClock();
+    await createIdbJobQueue(first, { clock, rng: { next: () => 0.5 } }).enqueue(deviceJob('T'));
+    const a = page(first, clock, { owner: 'page-a' });
+    const b = page(second, clock, { owner: 'page-b' });
+    a.runner.wake();
+    b.runner.wake();
+    await settle(a, b);
+    expect([...a.ran, ...b.ran]).toEqual(['T']);
+  });
+});
