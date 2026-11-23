@@ -330,6 +330,27 @@ test('How Ratchet decides reads the policy as sentences, each tagged with where 
   );
 });
 
+test('the page title stands a step above its section titles: 24 px over 18 px, both 600 (W6)', async ({
+  page,
+}) => {
+  await agreeing(page);
+  await page.goto('/app/settings');
+  const type = (locator: ReturnType<Page['locator']>) =>
+    locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.fontSize, style.fontWeight];
+    });
+  expect(await type(page.getByRole('heading', { name: 'Settings', level: 1 }))).toEqual([
+    '24px',
+    '600',
+  ]);
+  // Every section title, once the sections have drawn: On-device AI to This build.
+  await expect(page.getByRole('heading', { name: 'This build', level: 2 })).toBeVisible();
+  const titles = await page.locator('main .card-title').all();
+  expect(titles.length).toBeGreaterThanOrEqual(6);
+  for (const title of titles) expect(await type(title)).toEqual(['18px', '600']);
+});
+
 // The judge token (S4; APP-02, D-28, T-03-31) through the live boot, where the real App Check SDK
 // starts in debug mode with it. Nothing here reaches Google: every request off this machine is
 // refused and the service worker is blocked. The token is made up: no project has registered it.

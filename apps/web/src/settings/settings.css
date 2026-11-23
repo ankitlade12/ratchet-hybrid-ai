@@ -19,10 +19,11 @@
   }
 }
 
+/* The page title takes the ladder's page step, 24px, over its 18px section titles (amendment A5). */
 .settings-title {
   margin: 0;
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
   font-weight: var(--weight-strong);
 }
 
