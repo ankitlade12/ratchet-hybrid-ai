@@ -40,12 +40,13 @@ export type LiveModelDeps = {
   ai: AI;
   modelFactory?: (ai: AI, params: HybridParams) => SdkModel;
   languageModel?: () => LanguageModelLike | undefined;
-  // Web Locks: a foreground call waits for ratchet:nano; a warm-up or a background sample asks
-  // ifAvailable, and its callback gets null when another context holds the lock.
+  // Web Locks: a foreground call waits for ratchet:nano, and stops waiting when its signal aborts;
+  // a warm-up or a background sample asks ifAvailable, and its callback gets null when another
+  // context holds the lock.
   locks?: {
     request<T>(
       name: string,
-      options: { mode: 'exclusive'; ifAvailable?: boolean },
+      options: { mode: 'exclusive'; ifAvailable?: boolean; signal?: AbortSignal },
       callback: (lock: unknown) => Promise<T>,
     ): Promise<T>;
   };
@@ -166,7 +167,11 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
         lock === null ? Promise.reject(laneBusy()) : run(),
       );
     }
-    return locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
+    // A call the router gave up on stops waiting for the lock (code review WR-02), so Nano never
+    // runs later for a ticket nobody waits on. Web Locks refuse a signal with ifAvailable, so only
+    // this foreground request carries one.
+    const signal = io.signal === undefined ? {} : { signal: io.signal };
+    return locks.request(NANO_LOCK, { mode: 'exclusive', ...signal }, run);
   }
 
   // The warm-up (D-16; research P5): only while ratchet:nano is free, since a context already

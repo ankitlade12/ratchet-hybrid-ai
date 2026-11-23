@@ -777,6 +777,60 @@ describe('a background device call (plan 03-10, device_sample; D-14)', () => {
   });
 });
 
+// Code review WR-02: the router aborts a foreground device call it gave up on. A call still waiting
+// for ratchet:nano then stops waiting, so Nano never runs later for a ticket nobody waits on. Web
+// Locks refuse a signal together with ifAvailable, so a background call never sends one.
+describe('a device call the router gave up on (WR-02)', () => {
+  test('waiting for ratchet:nano, it stops on its signal and never probes or runs Nano', async () => {
+    const s = setup();
+    const granted = Promise.withResolvers<void>();
+    const seen: { mode: 'exclusive'; ifAvailable?: boolean; signal?: AbortSignal }[] = [];
+    s.deps.locks = {
+      async request(_name, options, callback) {
+        seen.push(options);
+        // As Web Locks do: a request whose signal aborts before the grant rejects with its reason.
+        await new Promise<void>((resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject(options.signal?.reason), {
+            once: true,
+          });
+          void granted.promise.then(resolve);
+        });
+        return callback({});
+      },
+    };
+    const controller = new AbortController();
+    const call = createLiveModelAdapter(s.deps).generate(device, { signal: controller.signal });
+    await flush();
+    controller.abort();
+    // By the next macrotask the call has stopped waiting, or it is still waiting for the lock.
+    const outcome = await Promise.race([
+      call.then(
+        () => 'answered',
+        (error: unknown) => error,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting for the lock'), 0)),
+    ]);
+    granted.resolve();
+    await flush();
+    expect(outcome).toMatchObject({ captured: { tier: 'device', name: 'AbortError' } });
+    expect(seen).toEqual([{ mode: 'exclusive', signal: controller.signal }]);
+    expect(s.availability).not.toHaveBeenCalled();
+    expect(s.generateContentStream).not.toHaveBeenCalled();
+  });
+
+  test('a background call asks with ifAvailable and no signal', async () => {
+    const s = setup();
+    const controller = new AbortController();
+    await createLiveModelAdapter(s.deps).generate(device, {
+      background: true,
+      signal: controller.signal,
+    });
+    expect(s.lockCalls).toEqual([
+      { name: NANO_LOCK, options: { mode: 'exclusive', ifAvailable: true } },
+    ]);
+  });
+});
+
 describe('the draft models (plan 03-12; D-09)', () => {
   const draftDevice: ModelRequest = { ...device, task: 'draft', schemaVersion: 'draft-1' };
   const draftCloud: ModelRequest = { ...cloud, task: 'draft', schemaVersion: 'draft-1' };

@@ -556,6 +556,12 @@ export function createRouter(deps: RouterDeps): Router {
       if (release === null) return zombieHolds();
       let abandoned = false;
       const timer = new AbortController();
+      // Under the durable queue (the web app, where ratchet:nano is shared across pages) a call the
+      // watchdog gives up on is aborted (code review WR-02): one still waiting for the lock in the
+      // adapter stops, so Nano never runs it later for nobody, and the lane frees when it settles.
+      // Phase 2's sync path passes no signal: an abandoned call keeps the lane until it truly
+      // settles there, as its evidence was recorded.
+      const giveUp = sharedStores() ? new AbortController() : null;
       // The watchdog runs from lane acquisition (D-41). The firebase-default baseline has none: the
       // SDK's PREFER_ON_DEVICE sets no on-device timeout, so it waits for its call however long
       // the call takes, and never leaves a zombie (T-02-36).
@@ -565,6 +571,7 @@ export function createRouter(deps: RouterDeps): Router {
           : deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(
               () => {
                 abandoned = true;
+                giveUp?.abort();
                 return null;
               },
               () => null,
@@ -577,6 +584,7 @@ export function createRouter(deps: RouterDeps): Router {
       emit({ type: 'device.started', promptHash: request.promptHash, examples: fit.used });
       const call = attempt(() =>
         deps.adapter.generate(request, {
+          ...(giveUp === null ? {} : { signal: giveUp.signal }),
           onText: (delta, atMs) => {
             if (!abandoned) stream(delta, atMs);
           },

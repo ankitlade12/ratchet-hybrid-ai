@@ -147,8 +147,10 @@ export function durableRig(options: DurableOptions = {}) {
       if (request.tier === 'device') deviceIo.push({ background: io.background === true });
       if (request.tier === 'device' && settings.deviceError !== undefined)
         throw new ModelCallError(settings.deviceError);
+      // A device call stops when the router aborts it (code review WR-02), as the live adapter's
+      // wait for ratchet:nano does.
       if (request.tier === 'device' && settings.deviceMs !== undefined)
-        await clock.sleep(settings.deviceMs);
+        await clock.sleep(settings.deviceMs, io.signal);
       if (request.tier === 'cloud') {
         // Every cloud call carries its own ticket's permit, after the write-ahead ledger entry.
         expect(io.permit?.ticketId).toBe(request.ticketId);
