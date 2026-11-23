@@ -441,6 +441,11 @@ test.describe('at 360 × 800 (SS45)', () => {
       expect((number?.x ?? 0) + (number?.width ?? 0)).toBeLessThanOrEqual(entryClaim?.x ?? 0);
     }
 
+    // Chip 4's order ID stays whole (finish review L4).
+    const id = page.locator('#sample-every-field-subject .keep-whole');
+    await expect(id).toHaveText('NWO-58210');
+    expect(await id.evaluate((element) => element.getClientRects().length)).toBe(1);
+
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,

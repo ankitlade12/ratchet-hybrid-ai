@@ -9,6 +9,7 @@
 import { Lockup } from '../brand/lockup.tsx';
 import { SAMPLES } from '../workspace/samples.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
+import { WholeIds } from '../workspace/whole-ids.tsx';
 import { DockedPanel } from './docked-panel.tsx';
 import { RecordEntries } from './record-entries.tsx';
 import './landing.css';
@@ -35,7 +36,7 @@ function SampleChips() {
               {sample.caption}
             </span>
             <span id={`sample-${sample.id}-subject`} class="sample-chip-subject">
-              {sample.subject}
+              <WholeIds text={sample.subject} />
             </span>
           </a>
         </li>

@@ -5,6 +5,7 @@
 // router import.
 import { useId } from 'preact/hooks';
 import { SAMPLES, type Sample } from './samples.ts';
+import { WholeIds } from './whole-ids.tsx';
 
 export type SampleListProps = { onPick(sample: Sample): void };
 
@@ -29,7 +30,7 @@ export function SampleList({ onPick }: SampleListProps) {
               onClick={() => onPick(sample)}
             >
               <span id={`${id}-${sample.id}`} class="sample-subject">
-                {sample.subject}
+                <WholeIds text={sample.subject} />
               </span>
               <span id={`${id}-${sample.id}-caption`} class="sample-caption">
                 {sample.caption}

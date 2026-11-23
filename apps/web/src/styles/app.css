@@ -226,6 +226,11 @@
   text-decoration-thickness: 2px;
 }
 
+/* An order ID in Ratchet's own labels stays on one line (finish review L4; workspace/whole-ids.tsx). */
+.keep-whole {
+  white-space: nowrap;
+}
+
 /* §9.6 tags: a label, not a control. */
 .tag {
   box-sizing: border-box;
