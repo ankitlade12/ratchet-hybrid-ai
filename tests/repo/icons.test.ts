@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { crc32, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { MARK_LIGHT, MARK_VARIANT, markSvg } from '../../apps/web/src/brand/mark.ts';
+import { MARK_GLYPHS, MARK_LIGHT, MARK_VARIANT, markSvg } from '../../apps/web/src/brand/mark.ts';
 import { ICONS, PROVENANCE_KEY, provenanceFor, withProvenance } from '../../scripts/gen-icons.ts';
 
 // One mark, every icon (D-29a; UI-SPEC §6, §23): every PNG that scripts/gen-icons.ts draws from
@@ -170,6 +170,14 @@ describe('the favicon is the shipped mark (one source)', () => {
     expect(readText(`${WEB}favicon.svg`).trim()).toBe(
       markSvg({ variant: MARK_VARIANT, ...MARK_LIGHT }),
     );
+  });
+
+  it('the shipped mark is the user’s D-29a choice: the "R" monogram, its counter cut evenodd', () => {
+    expect(MARK_VARIANT).toBe('monogram');
+    const favicon = readText(`${WEB}favicon.svg`);
+    expect(favicon).toContain(`d="${MARK_GLYPHS.monogram.d}"`);
+    expect(favicon).toContain('fill-rule="evenodd"');
+    expect(favicon).not.toContain(MARK_GLYPHS.teeth.d);
   });
 });
 

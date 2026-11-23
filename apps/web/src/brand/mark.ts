@@ -1,16 +1,17 @@
 // The mark's one source (D-29a; 03-DESIGN.md §8, UI-SPEC §23): a 32-unit tile with corner radius
-// 3 holding one glyph. The proposal is "rising ratchet teeth", three sawtooth teeth rising left to
-// right; the two alternatives the user may pick instead are drawn in the same tile. The lockup
-// draws MARK_VARIANT inline with theme classes, and scripts/gen-icons.ts rasterizes every favicon,
-// app icon and extension icon from markSvg. The user approves the final form at plan 03-14's
-// checkpoint: another choice changes MARK_VARIANT and reruns `npm run gen:icons`.
+// 3 holding one glyph. Three marks were drawn in the same tile: the "rising ratchet teeth"
+// proposal, the whisker glyph and the "R" monogram. At plan 03-14's checkpoint (2026-11-23) the
+// user chose the monogram: at 16 to 32 px the teeth read as phone signal bars, a network-status
+// icon in an app about on-device versus cloud. The lockup draws MARK_VARIANT inline with theme
+// classes, and scripts/gen-icons.ts rasterizes every favicon, app icon and extension icon from
+// markSvg; another mark changes MARK_VARIANT and reruns `npm run gen:icons`.
 // Node-importable: no DOM, no JSX, no imports.
 
 // The proposal and the two alternatives (03-DESIGN.md §8).
 export type MarkVariant = 'teeth' | 'whisker' | 'monogram';
 export const MARK_VARIANTS: readonly MarkVariant[] = ['teeth', 'whisker', 'monogram'];
-// The mark Ratchet ships.
-export const MARK_VARIANT: MarkVariant = 'teeth';
+// The mark Ratchet ships: the user's D-29a choice.
+export const MARK_VARIANT: MarkVariant = 'monogram';
 
 export const MARK_VIEWBOX = '0 0 32 32';
 export const MARK_TILE_RX = 3;

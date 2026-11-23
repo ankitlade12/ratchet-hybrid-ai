@@ -9,7 +9,9 @@ import { expect, script, test } from './fixtures.ts';
 // present, and the notice stack says what failed, what still works and what to do. Answers come
 // from the labeled scripted adapter (D-30), connectivity is Playwright's own offline emulation,
 // never the Mac's Wi-Fi, and no update or notice ever reloads a page without a click.
-const TEETH = 'M6 25 L12 19 L12 25 L18 14 L18 25 L24 8 L24 25 Z';
+// The user's D-29a mark (plan 03-14, 2026-11-23): the "R" monogram, its counter cut by evenodd.
+const MONOGRAM =
+  'M9 7 H18.5 A5.5 5.5 0 0 1 18.5 18 H18 L23.5 25 H18.9 L13.7 18 H13 V25 H9 Z M13 10.5 V14.5 H18.25 A2 2 0 0 0 18.25 10.5 Z';
 
 // This run's test build, served by vite preview (playwright.config.ts): a spec can change the
 // service worker script on disk, as a deploy would.
@@ -111,7 +113,8 @@ test.describe('the status strip (W1)', () => {
     const lockup = strip.getByRole('link', { name: 'Ratchet Workspace' });
     await expect(lockup).toBeVisible();
     await expect(lockup).toHaveAttribute('href', '/app');
-    await expect(lockup.locator('.mark-teeth')).toHaveAttribute('d', TEETH);
+    await expect(lockup.locator('.mark-teeth')).toHaveAttribute('d', MONOGRAM);
+    await expect(lockup.locator('.mark-teeth')).toHaveAttribute('fill-rule', 'evenodd');
     await expect(lockup.locator('svg')).toHaveAttribute('aria-hidden', 'true');
     const ready = strip.getByRole('link', {
       name: 'On-device AI ready. Open on-device AI settings',
