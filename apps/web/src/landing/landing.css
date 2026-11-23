@@ -170,12 +170,13 @@ html:has(.landing) {
   border-block: var(--rule-hair);
 }
 
-/* The "Example" band, above the panel's strip. */
+/* The "Example" band, above the panel's strip: the tag and its caption on one line at the panel's
+   400px, 4px apart, so the panel's height goes to the ticket, the record and the draft. */
 .example-band {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-1);
   margin: 0;
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-sm);

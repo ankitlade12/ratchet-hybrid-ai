@@ -65,9 +65,16 @@
   }
 }
 
-/* Fixture mode draws the panel's ticket at any viewport: its first four lines, cut hard, with no
-   toggle, like a real side panel showing its top. */
+/* Fixture mode draws the panel's ticket at any viewport: its first six lines, cut hard, enough to
+   read what the record card shows (amendment A9), with the panel's toggle as plain text and no
+   control, like a real side panel showing its top. */
 .ticket-view.is-static .ticket-text {
-  max-height: 4lh;
+  max-height: 6lh;
   overflow: hidden;
+}
+
+/* The fixture's toggle words show at any viewport, as its panel form does. */
+.ticket-view.is-static .ticket-more.is-static {
+  display: block;
+  cursor: default;
 }

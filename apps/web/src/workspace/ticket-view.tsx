@@ -4,8 +4,9 @@
 // ticket ({n} lines)"; the tab shows it all. It is part of the ticket region, so C, U, F, E and N
 // work from here as from the record card (UI-SPEC §15.1). Text renders as a text node only, never
 // as HTML (T-03-04). Fixture mode (interactive false, the front door's docked example panel) draws
-// the panel's form at any width, its text cut at four lines, with no toggle, no New ticket and no
-// focusable control (UI-SPEC §2). Fixture-safe: no Firebase or router import.
+// the panel's form at any width, its text cut at six lines (amendment A9) with the toggle's words
+// as plain text under the cut, no New ticket and no focusable control (UI-SPEC §2). Fixture-safe:
+// no Firebase or router import.
 import type { ComponentChildren } from 'preact';
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { formatCount, formatTime } from './format.ts';
@@ -44,6 +45,8 @@ export function patternNames(patterns: readonly string[]): string {
 }
 
 const CLAMP_LINES = 4;
+// The front door's example shows more of its ticket, through the damage the record names.
+const FIXTURE_LINES = 6;
 
 export function TicketView({
   view,
@@ -61,8 +64,7 @@ export function TicketView({
 
   useLayoutEffect(() => {
     const element = text.current;
-    // A fixture has no toggle to label, so it never measures.
-    if (element === null || !interactive) return;
+    if (element === null) return;
     const measure = () => {
       const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
       // The clamp hides the overflow; scrollHeight is still the whole text's height.
@@ -79,6 +81,8 @@ export function TicketView({
   }, [view.text, purged, interactive]);
 
   const clampable = interactive && !purged && lines > CLAMP_LINES;
+  // A fixture's cut, labeled as the panel labels its own.
+  const cut = !interactive && !purged && lines > FIXTURE_LINES;
   const flagged = view.flagged.length > 0;
 
   return (
@@ -126,6 +130,11 @@ export function TicketView({
         >
           {expanded ? 'Show less' : `Show full ticket (${formatCount(lines)} lines)`}
         </button>
+      )}
+      {cut && (
+        <span class="text-button ticket-more is-static">
+          Show full ticket ({formatCount(lines)} lines)
+        </span>
       )}
       {flagged && (
         <div class="notice notice-caution" role="status">

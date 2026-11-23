@@ -153,7 +153,8 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
     expect(await fill(panel)).toBe('rgb(237, 241, 235)');
     expect(await fill(panel.locator('.record-card'))).toBe('rgb(255, 255, 255)');
 
-    // The band, the strip, the ticket cut at four lines, and the record card with receipt R1.
+    // The band, the strip, the ticket cut at six lines through the damage the record names
+    // (amendment A9), the panel's toggle as plain text, and the record card with receipt R1.
     await expect(panel.locator('.example-band')).toHaveText(
       'ExampleIllustrative example. No model runs on this page.',
     );
@@ -164,7 +165,20 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
       element.getBoundingClientRect().height,
       Number.parseFloat(getComputedStyle(element).lineHeight),
     ]);
-    expect(height).toBeCloseTo(4 * lineHeight, 0);
+    expect(height).toBeCloseTo(6 * lineHeight, 0);
+    // The sixth line reaches the torn shoulder strap.
+    const strap = await text.evaluate((element) => {
+      const node = element.firstChild;
+      const at = node?.textContent?.indexOf('torn shoulder strap') ?? -1;
+      if (node === null || at < 0) return null;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 'torn shoulder strap'.length);
+      const box = range.getBoundingClientRect();
+      return { bottom: box.bottom, end: element.getBoundingClientRect().bottom };
+    });
+    expect(strap?.bottom ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(strap?.end ?? 0);
+    await expect(panel.locator('.ticket-more')).toHaveText(/^Show full ticket \(\d+ lines\)$/);
     const card = panel.locator('.record-card');
     await expect(card.locator('.chip-category')).toContainText('Damaged item');
     await expect(card.locator('.chip-urgency')).toContainText('Medium');
@@ -178,7 +192,8 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
     await expect(card.locator('.receipt-trust')).toContainText('trusted 96% (n=180) · verified');
     await expect(card.locator('.receipt-trust svg.whisker')).toBeVisible();
 
-    // Then the top of Nano's draft, which the panel's bottom edge cuts (§24.1 item 5).
+    // Then the top of Nano's draft, which the panel's bottom edge cuts (§24.1 item 5): its title
+    // and who drafted it are whole above the edge (amendments A1 and A9 moved the rest under it).
     const draft = panel.locator('.draft-card');
     // The frame is hidden from assistive technology, so the title is found by its class.
     await expect(draft.locator('.card-title')).toHaveText('Draft reply');
@@ -190,7 +205,10 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
     const top = (await draft.boundingBox()) ?? { y: 0, height: 0 };
     const recordBox = (await card.boundingBox()) ?? { y: 0, height: 0 };
     expect(top.y).toBeGreaterThan(recordBox.y + recordBox.height);
-    expect(top.y + 120).toBeLessThan(edge.y + edge.height);
+    for (const part of [draft.locator('.card-title'), draft.locator('.receipt-who')]) {
+      const box = (await part.boundingBox()) ?? { y: 0, height: Number.POSITIVE_INFINITY };
+      expect(box.y + box.height).toBeLessThanOrEqual(edge.y + edge.height);
+    }
     expect(top.y + top.height).toBeGreaterThan(edge.y + edge.height);
   });
 });
