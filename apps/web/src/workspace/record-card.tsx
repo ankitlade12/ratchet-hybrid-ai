@@ -198,10 +198,13 @@ function Caption(props: {
 }
 
 // W6's ticket note for this ticket's cloud double-check that came back different: what the cloud
-// says for each part that differs, against what the card shows. The chips stay as shown (D-24).
+// says for each part that differs, against what the card shows now, the agent's decision once there
+// is one, so a chip already set to the cloud's value is no longer asked for (code review B IN-05).
+// The chips stay as shown (D-24).
 export function doubleCheckNote(view: WorkspaceView): string | null {
   const check = view.checks.shadow;
   if (check?.state !== 'done' || check.result !== 'changed' || check.answer === null) return null;
+  const now = { ...view, shown: view.finalized?.label ?? view.shown };
   const item = reviewItemFromEvent(
     {
       v: 1,
@@ -214,7 +217,7 @@ export function doubleCheckNote(view: WorkspaceView): string | null {
       answer: check.answer,
       urgency: null,
     },
-    view,
+    now,
     false,
   );
   if (item === null) return null;
