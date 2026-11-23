@@ -7,6 +7,7 @@ import {
   initializeAuth,
 } from 'firebase/auth';
 import { firebaseConfig, RECAPTCHA_SITE_KEY } from './firebase-config.ts';
+import { applyJudgeToken } from './judge-token.ts';
 
 export type CoreServices = { app: FirebaseApp; appCheck: AppCheck };
 export type FirebaseServices = CoreServices & { auth: Auth };
@@ -17,10 +18,13 @@ let services: FirebaseServices | undefined;
 // The app, then App Check, once per page (C-12, D-28). App Check comes first because AI captures it
 // when getAI runs (research P7), so the Workspace calls this before getAI and Remote Config. Only
 // the Workspace and the diagnostics run path call it, so / never spends a reCAPTCHA assessment (10K
-// a month). Nothing here sets the App Check debug token; under vite dev, /local-secrets.js provides
-// it before this module runs (D-11, D-23).
+// a month). Under vite dev, /local-secrets.js provides the App Check debug token before this module
+// runs (D-11, D-23). A judge's token, kept in this browser, reaches App Check here, before it
+// initializes, whichever route initializes it first (D-28; code review IN-04): the SDK reads the
+// global once.
 export function getCore(): CoreServices {
   if (core === undefined) {
+    applyJudgeToken();
     const app = initializeApp(firebaseConfig);
     // 12 h tokens with auto-refresh, never limited-use tokens.
     const appCheck = initializeAppCheck(app, {
