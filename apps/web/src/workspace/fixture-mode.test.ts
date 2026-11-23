@@ -10,6 +10,7 @@ import { renderToString } from 'preact-render-to-string';
 import { describe, expect, test } from 'vitest';
 import type { ShellView } from '../app/shell-state.ts';
 import { Lockup } from '../brand/lockup.tsx';
+import { MARK_GLYPHS, MARK_VARIANT } from '../brand/mark.ts';
 import { DockedPanel } from '../landing/docked-panel.tsx';
 import { LANDING_FIXTURES } from '../landing/fixtures.ts';
 import { RecordEntries } from '../landing/record-entries.tsx';
@@ -143,7 +144,8 @@ describe('fixture renders hold no focusable control', () => {
       const html = renderToString(h(StatusStrip, { items, surface, interactive: false }));
       expect(html).not.toMatch(FOCUSABLE);
       expect(html).toContain('class="lockup"');
-      expect(html).toContain('M6 25 L12 19 L12 25 L18 14 L18 25 L24 8 L24 25 Z');
+      // The lockup draws the mark Ratchet ships: the user's "R" monogram (D-29a).
+      expect(html).toContain(`d="${MARK_GLYPHS[MARK_VARIANT].d}"`);
       for (const item of items) expect(html).toContain(item.text);
       expect(html).toContain('Settings');
     }
