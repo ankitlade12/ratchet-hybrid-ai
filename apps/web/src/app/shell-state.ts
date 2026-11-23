@@ -21,6 +21,7 @@ import { announce } from '../workspace/live-regions.tsx';
 import {
   downloadPercent,
   type OnDeviceFacts,
+  type OnDeviceId,
   onDeviceState,
 } from '../workspace/on-device-state.ts';
 import { backOnlineMessage, offlineMessage } from '../workspace/strip-items.ts';
@@ -124,12 +125,8 @@ export const BACK_ONLINE_MS = 4_000;
 
 // What the strip says of a download, in the states the card shows (§12, §18): this page's with its
 // percent (O5), then unpacking (O6); another context's with no percent (O7).
-function downloadOf(
-  availability: Availability | 'checking',
-  facts: OnDeviceFacts,
-  now: number,
-): DownloadShell | undefined {
-  switch (onDeviceState({ ...facts, availability, now }).id) {
+function downloadOf(id: OnDeviceId, facts: OnDeviceFacts): DownloadShell | undefined {
+  switch (id) {
     case 'O5':
       return { phase: 'downloading', percent: downloadPercent(facts.progress) };
     case 'O6':
@@ -167,11 +164,17 @@ export function createShellState(deps: ShellDeps): ShellState {
     const attached = runtime.value;
     const availability = attached?.availability.value ?? 'checking';
     const paused = devicePaused.value;
-    const download =
-      attached === null
-        ? undefined
-        : downloadOf(availability, attached.onDevice.value, deps.clock.now());
-    return download === undefined ? { availability, paused } : { availability, paused, download };
+    if (attached === null) return { availability, paused };
+    const facts = attached.onDevice.value;
+    // One state for the card and the strip (§12): a download, or a warm-up (O3, D-16).
+    const { id } = onDeviceState({ ...facts, availability, now: deps.clock.now() });
+    const download = downloadOf(id, facts);
+    return {
+      availability,
+      paused,
+      ...(download === undefined ? {} : { download }),
+      ...(id === 'O3' ? { warming: true } : {}),
+    };
   });
   const cleanups: (() => void)[] = [];
 

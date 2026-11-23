@@ -3,6 +3,7 @@ import {
   type CapturedError,
   CLOUD_MAX_OUTPUT_TOKENS,
   CLOUD_SCHEMA_BRANCH,
+  DEVICE_MODEL_ID,
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
@@ -56,6 +57,21 @@ const CREATE_OPTIONS = {
 } satisfies SdkCreateOptions;
 type StreamModel = Pick<GenerativeModel, 'generateContentStream'>;
 type CallIO = Parameters<ModelAdapter['generate']>[1];
+type Locks = NonNullable<LiveModelDeps['locks']>;
+
+// The warm-up's call (D-16): a few words and no ticket text, through the triage model. Its schema
+// constraint still applies, so Nano answers with one short triage record, which is drained and
+// dropped: what matters is that Chrome loads the model, and how long that took.
+const WARM_REQUEST: ModelRequest = {
+  ticketId: 'warm-up',
+  task: 'triage',
+  tier: 'device',
+  modelId: DEVICE_MODEL_ID,
+  schemaVersion: 'warm-up',
+  options: {},
+  prompt: 'Warm-up request. There is no ticket. Reply with one short record.',
+  promptHash: 'warm-up',
+};
 
 // The live adapter, with the one way Ratchet downloads Gemini Nano (ONB-02, D-27).
 export type LiveModelAdapter = ModelAdapter & {
@@ -95,6 +111,11 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     }
   }
 
+  // ratchet:nano's lock manager: the injected one, else the page's Web Locks.
+  function lockManager(): Locks | undefined {
+    return deps.locks ?? globalThis.navigator?.locks;
+  }
+
   async function device(request: ModelRequest, io: CallIO) {
     // The SDK falls back to cloud if constructed without LanguageModel, even in ONLY_ON_DEVICE.
     // Construct lazily, only after the guard; never start a download as a side effect of routing.
@@ -104,8 +125,7 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
       if ((await availability()) !== 'available' || !languageModel()) throw nanoMissing();
       return consume(triageDeviceModel(), request, io, now);
     };
-    if (deps.locks) return deps.locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
-    const locks = globalThis.navigator?.locks;
+    const locks = lockManager();
     if (locks) return locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
     throw new ModelCallError({
       tier: 'device',
@@ -113,6 +133,31 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
       code: 'nano-lock-missing',
       message: 'Nano requires Web Locks',
     });
+  }
+
+  // The warm-up (D-16; research P5): only while ratchet:nano is free, since a context already
+  // running Nano has the model loaded; only after a fresh availability check inside the lock,
+  // because ONLY_ON_DEVICE on a downloadable model would start a download; and only through the
+  // one triage model, so the session the SDK keeps afterwards is the one the next triage prompts.
+  // Never a throwaway model, and never the raw Prompt API. Null when it didn't run.
+  async function warm(): Promise<{ latencyMs: number } | null> {
+    if (!languageModel()) return null;
+    const locks = lockManager();
+    if (locks === undefined) return null;
+    try {
+      return await locks.request(
+        NANO_LOCK,
+        { mode: 'exclusive', ifAvailable: true },
+        async (lock) => {
+          if (lock === null) return null;
+          if ((await availability()) !== 'available' || !languageModel()) return null;
+          const result = await consume(triageDeviceModel(), WARM_REQUEST, {}, now);
+          return { latencyMs: result.latencyMs };
+        },
+      );
+    } catch (error) {
+      throw capturedError(error, 'device');
+    }
   }
 
   async function cloud(request: ModelRequest, io: CallIO) {
@@ -156,7 +201,7 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     kind: 'live',
     availability,
     initializeDeviceModel,
-    warm: async () => null,
+    warm,
     async generate(request, io) {
       try {
         return await (request.tier === 'device' ? device(request, io) : cloud(request, io));

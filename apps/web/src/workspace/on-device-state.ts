@@ -124,7 +124,9 @@ function stateId(input: OnDeviceInput): OnDeviceId {
     case 'unavailable':
       return 'O8';
     case 'available':
-      return input.doneAt !== null && input.now - input.doneAt < DONE_SHOWS_MS ? 'O11' : 'O2';
+      if (input.doneAt !== null && input.now - input.doneAt < DONE_SHOWS_MS) return 'O11';
+      // Warming up (D-16): until the warm-up settles, the strip says so in place of ready.
+      return input.warming === true ? 'O3' : 'O2';
     default:
       break;
   }

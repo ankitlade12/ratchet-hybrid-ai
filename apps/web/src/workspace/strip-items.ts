@@ -2,8 +2,8 @@
 // what is present, in W1's order, each with W1's words, tone and action. Pure: the strip renders
 // the list, and the front door's docked example panel renders one from a fixture view. A download
 // reads with its percent while this page follows it, without one while another context runs it,
-// then as unpacking (§18); plan 03-10 adds warming through onDeviceItem. Fixture-safe: only types
-// come from app/.
+// then as unpacking (§18); a warm-up reads as warming until it settles (D-16). Fixture-safe: only
+// types come from app/.
 import type { ShellView } from '../app/shell-state.ts';
 import { plural } from './format.ts';
 
@@ -83,17 +83,24 @@ function downloadState(
   };
 }
 
+// While Nano warms up (O3, D-16) the strip says so in place of "On-device AI ready".
+const WARMING: { text: string; tone: StripTone } = {
+  text: 'Warming up on-device AI…',
+  tone: 'secondary',
+};
+
 // The on-device state, a link to its settings named "{state}. Open on-device AI settings" (§15.3).
 export function onDeviceItem(onDevice: ShellView['onDevice'], surface: StripSurface): StripItem {
+  const warming = onDevice.warming === true;
   const state = onDevice.paused
     ? { text: 'On-device AI paused', tone: 'caution' as const }
-    : (downloadState(onDevice.download) ?? ON_DEVICE[onDevice.availability]);
+    : (downloadState(onDevice.download) ?? (warming ? WARMING : ON_DEVICE[onDevice.availability]));
   return {
     id: 'on-device',
     text: state.text,
     tone: state.tone,
     bar: onDevice.paused,
-    dot: !onDevice.paused && onDevice.availability === 'available',
+    dot: !onDevice.paused && !warming && onDevice.availability === 'available',
     action: {
       kind: 'link',
       href: settingsHref(surface, '#on-device-ai'),

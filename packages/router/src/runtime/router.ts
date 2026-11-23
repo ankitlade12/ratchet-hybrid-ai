@@ -1241,8 +1241,33 @@ export function createRouter(deps: RouterDeps): Router {
       deviceZombie: lane.zombie(),
     };
   }
+  // The warm-up (D-16, ROUTE-09): the adapter's one tiny on-device call, which loads Gemini Nano
+  // before the agent's first ticket. It holds the lane in the background class, so a ticket that
+  // arrives meanwhile waits behind it, and the wait is never charged to the ticket: its watchdog
+  // starts when it gets the lane (D-41). It is bounded as a triage call is: one that hasn't settled
+  // by the watchdog turns the lane zombie, so the tickets waiting behind it are refused and go on to
+  // the cloud instead of waiting on a call with no bound (WR-01); the lane frees when it settles.
   async function warm(): Promise<{ latencyMs: number } | null> {
-    return null;
+    if (deps.adapter.warm === undefined || lane.busy() || lane.zombie()) return null;
+    const release = await lane.acquire('background');
+    if (release === null) return null;
+    const timer = new AbortController();
+    const timeout = deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(
+      () => 'abandoned' as const,
+      () => null,
+    );
+    const call = attempt(async () => (await deps.adapter.warm?.()) ?? null);
+    void call.then(release);
+    const outcome = await Promise.race([timeout, call]);
+    timer.abort();
+    if (outcome === 'abandoned') {
+      lane.markZombie(call);
+      return null;
+    }
+    // A warm-up that failed or didn't run is no answer and teaches nothing: the first ticket is
+    // simply the cold call.
+    if (outcome === null || !outcome.ok || outcome.value === null) return null;
+    return { latencyMs: outcome.value.latencyMs };
   }
   return { triage, finalize, laneIdle, runJob, evict, health, warm };
 }

@@ -82,6 +82,16 @@ export const DOWNLOAD_OWNER_KEY = 'download:owner';
 // The availability probe runs at most once a second, whatever asks for it (D-26).
 export const PROBE_GAP_MS = 1_000;
 
+// meta: the last warm-up (D-16), { coldMs, warmFirstTextMs, at }: how long it took, and the first
+// text of the next triage this page ran after it (null until then). Settings shows the pair, and
+// the live check and the README read it.
+export const WARMUP_KEY = 'warmup:last';
+export type WarmUpRecord = { coldMs: number; warmFirstTextMs: number | null; at: number };
+
+// A page that becomes visible after this long without a device call warms Nano again: Chrome may
+// have unloaded the model meanwhile (research A2, a design value).
+export const REWARM_IDLE_MS = 5 * 60_000;
+
 // Everything the runtime needs from its composition root (live-root.ts), so a test or the scripted
 // test build can pass its own.
 export type RuntimeParts = {
@@ -279,6 +289,11 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   // unpacking.
   let saidQuarter = 0;
   let saidUnpacking = false;
+  // The warm-up in flight (D-16), when this page last finished a device call, and the warm-up whose
+  // record still waits for the next triage's first text.
+  let warming: Promise<void> | null = null;
+  let lastDeviceAt = Number.NEGATIVE_INFINITY;
+  let awaitingFirstText: WarmUpRecord | null = null;
 
   function setOnDevice(next: Partial<OnDeviceFacts>): void {
     onDevice.value = { ...onDevice.peek(), ...next };
@@ -457,6 +472,57 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     if (event.type.startsWith('cloud.')) void readLedger(event.ticketId);
     // A job this page just queued is in IndexedDB already: run it now if it can run.
     if (event.type === 'check.queued') runner?.wake();
+    if (event.type === 'device.done') deviceCallDone(event.firstTextMs);
+  }
+
+  async function saveWarmUp(record: WarmUpRecord): Promise<void> {
+    try {
+      await parts.db.put('meta', { key: WARMUP_KEY, value: record });
+    } catch (error) {
+      report('warm-up save', error);
+    }
+  }
+
+  // A device call finished in this page: the model is loaded now. The first one after a warm-up
+  // completes the warm-up's record with its first text, the warm figure (D-16).
+  function deviceCallDone(firstTextMs: number | null): void {
+    lastDeviceAt = parts.clock.now();
+    const record = awaitingFirstText;
+    if (record === null || firstTextMs === null || !Number.isFinite(firstTextMs)) return;
+    awaitingFirstText = null;
+    void saveWarmUp({ ...record, warmFirstTextMs: firstTextMs });
+  }
+
+  // The warm-up (D-16, ROUTE-09): when Nano is available and the adapter can warm, one tiny call in
+  // the device lane's background class, shown as "Warming up on-device AI…" until it settles, so
+  // the cold call lands before the agent's first ticket. The router skips it while the lane is
+  // busy, and the adapter while another context holds Nano; then nothing is recorded.
+  function warmUp(): Promise<void> {
+    if (warming !== null) return warming;
+    if (parts.adapter.warm === undefined || availability.peek() !== 'available') {
+      return Promise.resolve();
+    }
+    setOnDevice({ warming: true });
+    const run = (async () => {
+      let result: { latencyMs: number } | null = null;
+      try {
+        result = await router.warm();
+      } finally {
+        setOnDevice({ warming: false });
+      }
+      if (result === null) return;
+      const at = parts.clock.now();
+      lastDeviceAt = at;
+      const record: WarmUpRecord = { coldMs: result.latencyMs, warmFirstTextMs: null, at };
+      awaitingFirstText = record;
+      await saveWarmUp(record);
+    })()
+      .catch((error: unknown) => report('on-device warm-up', error))
+      .finally(() => {
+        warming = null;
+      });
+    warming = run;
+    return run;
   }
 
   async function triageCurrent(ticket: CurrentTicket): Promise<void> {
@@ -696,10 +762,14 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     return running;
   }
 
-  // A page that becomes visible again may be on a device whose model changed meanwhile.
+  // A page that becomes visible again may be on a device whose model changed meanwhile, and after
+  // a long idle Chrome may have unloaded the model: then it is warmed again (D-16).
   const visibility = parts.visibility ?? (typeof document === 'undefined' ? undefined : document);
   visibility?.addEventListener('visibilitychange', () => {
-    if ((parts.isVisible ?? pageVisible)()) void probe();
+    if (!(parts.isVisible ?? pageVisible)()) return;
+    void probe().then(() => {
+      if (parts.clock.now() - lastDeviceAt >= REWARM_IDLE_MS) void warmUp();
+    });
   });
 
   // What this device kept, read before the page can show a card, so a hidden offer never shows for
@@ -713,7 +783,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   } catch (error) {
     report('on-device facts read', error);
   }
-  void probe();
+  // The boot probe, then the warm-up on open when it reads available (D-16).
+  void probe().then(() => warmUp());
 
   return {
     view,
