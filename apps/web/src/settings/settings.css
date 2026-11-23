@@ -249,3 +249,74 @@
   flex: 1 1 12rem;
   font-variant-numeric: tabular-nums lining-nums;
 }
+
+/* S4: the judge token field, a password field at the body size. */
+.judge-field {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 28rem;
+}
+
+.judge-label {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.judge-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  background: var(--color-surface-sunken);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.judge-input[aria-invalid="true"] {
+  border-color: var(--color-critical-mark);
+}
+
+.judge-problem {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-critical-ink);
+}
+
+/* S5: one sentence per row, its source tag after it; hairlines between rows. */
+.policy-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.policy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: var(--rule-hair);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.policy-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.policy-row-text {
+  flex: 1 1 18rem;
+  max-width: 65ch;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.policy-row-source {
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+}

@@ -11,7 +11,13 @@ import {
   RECOVERY_STREAK,
   shouldAutoExclude,
 } from '@ratchet/router';
-import { formatCount, modelDisplayName, plural } from '../workspace/format.ts';
+import {
+  formatCount,
+  formatNeeded,
+  formatSeconds,
+  modelDisplayName,
+  plural,
+} from '../workspace/format.ts';
 import type { GlossaryTerm, GlossaryValues } from '../workspace/glossary.ts';
 import { CATEGORY_LABELS } from '../workspace/labels.ts';
 import { trustText } from '../workspace/receipt-text.ts';
@@ -131,7 +137,9 @@ export function versionLine(parts: {
 export const NO_NANO_TRUST =
   'Nano isn’t available in this browser, so there’s no on-device trust to show.';
 
-// S5, how Ratchet decides (D-37): the policy as sentences. Contract stub (03-11 Task 3 RED).
+// S5, how Ratchet decides (D-37): the policy as sentences, each with where its value came from
+// (clampParam's source) and the term help it needs. The prompt version and the thinking level stay
+// off the page: they mean nothing to the agent.
 export type PolicyRow = {
   key: PolicyKey;
   text: string;
@@ -140,11 +148,65 @@ export type PolicyRow = {
   values?: GlossaryValues;
 };
 
+const SOURCE_TAGS_POLICY: Readonly<Record<ClampSource, string>> = {
+  remote: 'set remotely',
+  clamped: 'held at its limit',
+  default: 'built-in default',
+};
+
 export function policySentences(
-  _policy: EffectivePolicy,
-  _sources: Record<PolicyKey, ClampSource>,
+  policy: EffectivePolicy,
+  sources: Record<PolicyKey, ClampSource>,
 ): PolicyRow[] {
-  return [];
+  const needed = formatNeeded(policy.tau);
+  const window = formatCount(policy.window);
+  const x = formatCount(Math.round(1 / policy.shadowRate));
+  const row = (
+    key: PolicyKey,
+    text: string,
+    help: GlossaryTerm | null = null,
+    values?: GlossaryValues,
+  ): PolicyRow => ({
+    key,
+    text,
+    source: SOURCE_TAGS_POLICY[sources[key]],
+    help,
+    ...(values === undefined ? {} : { values }),
+  });
+  return [
+    row('trust_tau', `Trust needed to answer on device: ${needed}`, 'Trust', { needed }),
+    row('trust_window', `Trust is based on your last ${window} reviewed tickets`, 'Trust basis', {
+      window,
+    }),
+    row(
+      'shadow_rate',
+      `Cloud double-checks: about 1 in ${x} on-device answers`,
+      'Cloud double-check',
+      { x },
+    ),
+    row(
+      'bank_min_size',
+      `Nano answers on its own once the example bank holds ${plural(policy.bankMinSize, 'ticket', 'tickets')}`,
+      'Example bank',
+    ),
+    row(
+      'cloud_deadline_ms',
+      `If the cloud takes longer than ${formatSeconds(policy.cloudDeadlineMs)}, Ratchet shows the on-device answer, unverified`,
+      'Unverified',
+    ),
+    row(
+      'draft_heavy_edit_ratio',
+      `A draft counts as heavily edited when more than ${Math.round(policy.draftHeavyEditRatio * 100)}% of its words change`,
+    ),
+    row('cloud_model_id', `Cloud model: ${modelDisplayName(policy.cloudModelId)}`),
+    row(
+      'local_routing_kill_switch',
+      policy.killSwitch
+        ? 'On-device answers: paused by Ratchet’s policy'
+        : 'On-device answers: allowed',
+    ),
+  ];
 }
 
-export const POLICY_FOOTER = '';
+export const POLICY_FOOTER =
+  'Read-only. Ratchet sets these remotely and keeps each within built-in limits.';

@@ -21,6 +21,7 @@ import { watchAppCheckAfterOfflineBoot } from '../platform/appcheck-health.ts';
 import { isOnline } from '../platform/connectivity.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { getCore } from '../platform/firebase.ts';
+import { applyJudgeToken } from '../platform/judge-token.ts';
 import {
   bundledPolicy,
   type ClampedPolicySource,
@@ -125,6 +126,8 @@ function openDb(): Promise<RuntimeParts['db']> {
 async function bootLive(): Promise<WorkspaceRuntime> {
   // Whether the page is online when App Check initializes decides whether reCAPTCHA can load.
   const bootedOffline = !isOnline();
+  // A judge's token, kept in this browser, reaches App Check before it initializes (D-28).
+  applyJudgeToken();
   const { app, appCheck } = getCore();
   watchAppCheck(bootedOffline, () => getToken(appCheck, false));
   const ai = getAI(app, { backend: new GoogleAIBackend() });

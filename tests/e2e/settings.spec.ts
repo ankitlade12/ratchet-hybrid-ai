@@ -298,3 +298,112 @@ test('a new Chrome version restarts trust with a notice that stays until dismiss
   await expect(onDeviceReady(page)).toBeVisible();
   await expect(page.locator('[data-notice^="notice:"]')).toHaveCount(0);
 });
+
+test('How Ratchet decides reads the policy as sentences, each tagged with where it came from, and names no model ID', async ({
+  page,
+}) => {
+  await agreeing(page);
+  await page.goto('/app/settings');
+  const policy = page.getByRole('region', { name: 'How Ratchet decides' });
+  const rows = policy.locator('.policy-row');
+  await expect(rows).toHaveCount(8);
+  const sentences = [
+    'Trust needed to answer on device: 90%',
+    'Trust is based on your last 200 reviewed tickets',
+    'Cloud double-checks: about 1 in 5 on-device answers',
+    'Nano answers on its own once the example bank holds 3 tickets',
+    'If the cloud takes longer than 8 s, Ratchet shows the on-device answer, unverified',
+    'A draft counts as heavily edited when more than 30% of its words change',
+    'Cloud model: Gemini 3.8 Flash',
+    'On-device answers: allowed',
+  ];
+  for (const [index, sentence] of sentences.entries()) {
+    await expect(rows.nth(index)).toContainText(sentence);
+    await expect(rows.nth(index).locator('.policy-row-source')).toHaveText('built-in default');
+  }
+  await expect(policy).toContainText(
+    'Read-only. Ratchet sets these remotely and keeps each within built-in limits.',
+  );
+  // Every word on the page, the term help's included.
+  expect((await page.locator('main').textContent()) ?? '').not.toMatch(
+    /gemini-\d|\bLOW\b|day0|p2-2026/,
+  );
+});
+
+// The judge token (S4; APP-02, D-28, T-03-31) through the live boot, where the real App Check SDK
+// starts in debug mode with it. Nothing here reaches Google: every request off this machine is
+// refused and the service worker is blocked. The token is made up: no project has registered it.
+test.describe('judge access', () => {
+  const FAKE = '6f1c2a9e-4b7d-4c3a-9e21-7d5b8c0a1f3e';
+  // Any 8-character run of the token counts as the token (Phase 1 decision 126).
+  const leaks = (text: string) =>
+    Array.from({ length: FAKE.length - 7 }, (_, at) => FAKE.slice(at, at + 8)).some((run) =>
+      text.includes(run),
+    );
+
+  test.use({ serviceWorkers: 'block' });
+  test.beforeEach(async ({ context }) => {
+    await context.route(/^https?:\/\/(?!localhost[:/])/, (route) => route.abort());
+  });
+
+  test('a judge pastes a token: it is checked, saved, applied before App Check, and never shown or logged', async ({
+    page,
+  }) => {
+    const lines: string[] = [];
+    page.on('console', (message) => lines.push(message.text()));
+    await page.goto('/app/settings');
+    const judge = page.getByRole('region', { name: 'Judge access' });
+    const field = judge.getByLabel('Judge token');
+    await expect(field).toHaveAttribute('type', 'password');
+    await expect(field).toHaveAttribute('autocomplete', 'off');
+    await expect(field).toHaveAttribute('spellcheck', 'false');
+    await expect(field).toHaveAttribute('autocapitalize', 'off');
+    const save = judge.getByRole('button', { name: 'Save token and reload' });
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(judge.getByText('Paste a token first.', { exact: true })).toBeVisible();
+
+    await field.fill('not-a-token');
+    await save.click();
+    await expect(
+      judge.getByText('This doesn’t look like a judge token. Check it and paste it again.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('ratchet:judge-token'))).toBeNull();
+
+    await field.fill(FAKE);
+    await Promise.all([page.waitForEvent('load'), save.click()]);
+    await expect(judge.getByText('A judge token is in use.', { exact: true })).toBeVisible();
+    await expect(judge.getByRole('button', { name: 'Remove token and reload' })).toBeVisible();
+    await expect(judge.getByLabel('Judge token')).toHaveCount(0);
+    // The live boot handed it to App Check: the SDK runs in debug mode with it.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (token) => Reflect.get(globalThis, 'FIREBASE_APPCHECK_DEBUG_TOKEN') === token,
+          FAKE,
+        ),
+      )
+      .toBe(true);
+    // ...and printed its debug-token line, which the filter dropped.
+    await page.waitForTimeout(500);
+    expect(leaks(await page.evaluate(() => document.documentElement.outerHTML))).toBe(false);
+    const values = await page.evaluate(() =>
+      [...document.querySelectorAll('input, textarea')].map(
+        (element) => (element as HTMLInputElement).value,
+      ),
+    );
+    expect(values.some(leaks)).toBe(false);
+    expect(lines.filter(leaks)).toEqual([]);
+    expect(lines.some((line) => line.startsWith('Firebase App Check debug token:'))).toBe(false);
+
+    await Promise.all([
+      page.waitForEvent('load'),
+      judge.getByRole('button', { name: 'Remove token and reload' }).click(),
+    ]);
+    await expect(judge.getByLabel('Judge token')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('ratchet:judge-token'))).toBeNull();
+    expect(lines.filter(leaks)).toEqual([]);
+  });
+});

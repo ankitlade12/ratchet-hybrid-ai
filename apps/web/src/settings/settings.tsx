@@ -1,8 +1,9 @@
 // Settings (/app/settings; UI-SPEC §13): the page's status strip, whose text button reads
 // "Workspace" here, then the h1 "Settings" and one column of section cards: S1, On-device AI (the
 // OnDeviceCard in every §12 state, without "Keep using the cloud", and "Check availability again"),
-// trust on this device (S2), the example bank (S3), and S6, This build (W19's line and "Keyboard
-// shortcuts"). S2 and S3 read the stores again whenever the bank or trust changes. The page
+// trust on this device (S2), the example bank (S3), judge access (S4), how Ratchet decides (S5),
+// and S6, This build (W19's line and "Keyboard shortcuts"). S2 and S3 read the stores again
+// whenever the bank or trust changes. The page
 // boots the same runtime and shell as the Workspace, so a ticket open there is untouched, and the
 // strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18).
 import { useEffect, useId, useState } from 'preact/hooks';
@@ -24,6 +25,8 @@ import { stripItems } from '../workspace/strip-items.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
 import { BankSection } from './bank-section.tsx';
+import { JudgeAccess } from './judge-access.tsx';
+import { PolicySection } from './policy-section.tsx';
 import { TrustSection } from './trust-section.tsx';
 import { useSettingsChanges } from './use-store-read.ts';
 import './settings.css';
@@ -199,6 +202,8 @@ export function Settings() {
         </section>
         <TrustSection runtime={runtime} changes={changes} />
         <BankSection runtime={runtime} changes={changes} onChanged={changed} />
+        <JudgeAccess />
+        <PolicySection runtime={runtime} />
         <section class="card settings-section" aria-labelledby={`${buildId}-title`}>
           <h2 id={`${buildId}-title`} class="card-title">
             This build
