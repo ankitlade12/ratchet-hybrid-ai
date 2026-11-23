@@ -430,11 +430,13 @@ function Card({
           showCopied();
           return;
         }
-        // The clipboard refused it: the whole draft is selected for the agent to copy by hand.
+        // The clipboard refused it: the whole draft is selected for the agent to copy by hand, and
+        // the polite region says which keys to press (§15.4; code review B WR-06).
         setFallback(true);
         const element = editor.current;
         element?.focus();
         element?.select();
+        announce(clipboardFallback());
       })
       .finally(() => setBusy(false));
   }

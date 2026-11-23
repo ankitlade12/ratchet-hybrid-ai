@@ -676,6 +676,11 @@ test('a clipboard that refuses the draft selects it, and copying all of it by ha
   await expect(editor).toBeFocused();
   expect(await selectedText(page)).toBe(CLEAN_DRAFT);
   expect((await storedRow(page))?.copies).toEqual([]);
+  // §15.4: the polite region says it too, so a screen reader hears which keys to press (code
+  // review B WR-06).
+  await expect(page.locator('.visually-hidden[role="status"]')).toHaveText(
+    /^Couldn’t copy automatically\. The draft is selected: press (⌘C|Ctrl\+C) to copy it\.$/,
+  );
 
   // Part of the draft never counts.
   await editor.evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(0, 9));

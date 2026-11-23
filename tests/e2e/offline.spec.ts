@@ -141,6 +141,10 @@ test('offline without usable Nano, a ticket waits for connection, and the cloud 
   const card = page.getByRole('region', { name: 'Triage' });
   await expect(card.getByText('Waiting for connection', { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: /^Confirm triage/ })).toHaveCount(0);
+  // §15.4's "The ticket is waiting", said once in the polite region (code review B WR-06).
+  await expect(page.locator('.visually-hidden[role="status"]')).toHaveText(
+    'Ticket saved. It waits for a connection.',
+  );
 
   await context.setOffline(false);
   await expect(

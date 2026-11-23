@@ -325,6 +325,16 @@ function Card({
     card.current?.focus();
   }, []);
 
+  // §15.4's "The ticket is waiting": said once, when this ticket starts waiting for a connection
+  // (code review B WR-06).
+  const waiting = live && block?.kind === 'waiting';
+  const saidWaiting = useRef(false);
+  useEffect(() => {
+    if (!waiting || saidWaiting.current) return;
+    saidWaiting.current = true;
+    announce('Ticket saved. It waits for a connection.');
+  }, [waiting]);
+
   // E10: an internal error shows only as a ticket note; its name and where go to the console.
   const logged = useRef(0);
   useEffect(() => {
