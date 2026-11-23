@@ -140,6 +140,8 @@ type RuntimeOptions = {
   // A clock in place of the real one, and where visibilitychange fires.
   clock?: Clock;
   visibility?: EventTarget;
+  // Where Copy draft writes; by default one that takes the text.
+  clipboard?: Pick<Clipboard, 'writeText'>;
 };
 
 async function runtimeWith(availability: Availability, options: RuntimeOptions = {}) {
@@ -184,6 +186,7 @@ async function runtimeWith(availability: Availability, options: RuntimeOptions =
     isVisible: () => options.visible?.value ?? true,
     ...(options.announce === undefined ? {} : { announce: options.announce }),
     ...(options.visibility === undefined ? {} : { visibility: options.visibility }),
+    clipboard: options.clipboard ?? { writeText: async () => {} },
   });
   runtimes.push(runtime);
   return { runtime, calls, db };
@@ -579,11 +582,12 @@ describe('Changed after review across tickets and pages (WORK-09, D-24, D-14)', 
         localOnly: false,
       });
       expect(shown(first).urgencyState).toBe('high_unverified');
-      await first.eventsSettled();
-      // A was copied before its check came back (plan 03-13 persists the copies).
-      const row = await db.get('tickets', a);
-      if (row === undefined) throw new Error('expected A’s row');
-      await db.put('tickets', { ...row, copies: [{ at: first.clock.now(), counted: true }] });
+      // A's draft was copied within the dwell, so it isn't reviewed and its check still runs; the
+      // Copy is on A's row before the Copy resolves (plan 03-13).
+      expect(await first.copyDraft('Hello Grace, we’re looking into the two charges.')).toBe(true);
+      expect((await db.get('tickets', a))?.copies).toEqual([
+        { at: expect.any(Number), counted: false },
+      ]);
       const b = await first.startTicket({
         text: TICKET,
         source: { kind: 'paste' },
@@ -1132,5 +1136,52 @@ describe('the draft on the row (plan 03-13; D-02, UI-SPEC W11)', () => {
     expect(emitted.length).toBeGreaterThan(3);
     expect(stored.length).toBeLessThan(emitted.length);
     expect(stored.join('')).toBe(emitted.join(''));
+  });
+});
+
+describe('Copy history (plan 03-13; D-19, D-24, UI-SPEC W11, W12)', () => {
+  test('every Copy is on the row before Copy resolves, and a reopened page shows it', async () => {
+    const written: string[] = [];
+    const { runtime, db } = await runtimeWith('available', {
+      clipboard: { writeText: async (text) => void written.push(text) },
+    });
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await drafted(runtime);
+    expect(await runtime.copyDraft('The draft, as copied')).toBe(true);
+    expect(written).toEqual(['The draft, as copied']);
+    // Within the dwell: kept, not counted, and the ticket isn't reviewed (D-19, W12).
+    expect((await createIdbTicketStore(db, runtime.clock).ticket(id))?.copies).toEqual([
+      { at: expect.any(Number), counted: false },
+    ]);
+    expect(shown(runtime).finalized).toBeNull();
+    const { runtime: reopened } = await runtimeWith('available', { reopen: db.name });
+    expect(shown(reopened).copies).toEqual([{ at: expect.any(Number), counted: false }]);
+  });
+
+  test('a clipboard that refuses the text records nothing, and a copy by hand then counts as Copy', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { runtime, db } = await runtimeWith('available', {
+      clipboard: {
+        writeText: async () => {
+          throw new DOMException('Write permission denied.', 'NotAllowedError');
+        },
+      },
+    });
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await drafted(runtime);
+    expect(await runtime.copyDraft('The draft')).toBe(false);
+    const store = createIdbTicketStore(db, runtime.clock);
+    expect((await store.ticket(id))?.copies).toEqual([]);
+    await runtime.copiedByHand('The draft');
+    expect((await store.ticket(id))?.copies).toEqual([{ at: expect.any(Number), counted: false }]);
+    expect(shown(runtime).copies).toHaveLength(1);
   });
 });

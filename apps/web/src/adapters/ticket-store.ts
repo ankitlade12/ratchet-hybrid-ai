@@ -62,6 +62,8 @@ export type IdbTicketStore = TicketStore & {
   enforceCap(max: number): Promise<string[]>;
   // Plan 03-13 (D-02): keeps the agent's edit of the draft and when it was made; null clears it.
   saveDraftEdit(ticketId: string, text: string | null, at: number): Promise<void>;
+  // Plan 03-13 (D-19, D-24): appends one Copy to the row's history.
+  recordCopy(ticketId: string, copy: TicketCopy): Promise<void>;
 };
 
 // The one transaction retention runs in: the row, its jobs and the surfaces' current tickets.
@@ -266,6 +268,9 @@ export function createIdbTicketStore(
       }
       await tx.done;
       return removed;
+    },
+    async recordCopy() {
+      // Contract stub (plan 03-13 Task 2 RED): nothing is kept yet.
     },
     async saveDraftEdit(ticketId, text, at) {
       await change(ticketId, (row) => {

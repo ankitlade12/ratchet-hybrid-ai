@@ -106,6 +106,9 @@ export type DraftView = {
   doneAt: number | null;
   // A reopened ticket whose draft never finished, or never started: Ratchet closed first.
   interrupted: boolean;
+  // For a fallback draft (W11's explainer): when the device draft it replaced started, or null
+  // when Nano never started one.
+  fallbackFrom: number | null;
 };
 
 export type WorkspaceView = {
@@ -260,6 +263,7 @@ function noDraft(): DraftView {
     startedAt: null,
     doneAt: null,
     interrupted: false,
+    fallbackFrom: null,
   };
 }
 

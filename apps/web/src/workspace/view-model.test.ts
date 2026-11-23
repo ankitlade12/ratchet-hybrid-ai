@@ -546,6 +546,52 @@ describe('the draft (plan 03-12; D-09, UI-SPEC W11)', () => {
     expect(kept.draft).toMatchObject({ text: 'Kept.', done: true, unavailable: null });
   });
 
+  test('a fallback keeps when the device draft it replaced started, or null when Nano never started (W11)', () => {
+    const fallback: TicketEventBody = {
+      type: 'draft.started',
+      tier: 'cloud',
+      reason: 'fallback',
+      promptHash: 'h-cloud',
+    };
+    const tried = stream(received, routedLocal, answeredLocal, deviceStarted, fallback);
+    expect(fold(tried).draft).toMatchObject({ reason: 'fallback', fallbackFrom: tried[3]?.at });
+    expect(fold(stream(received, routedLocal, answeredLocal, fallback)).draft).toMatchObject({
+      reason: 'fallback',
+      fallbackFrom: null,
+    });
+    // A draft that isn't a fallback never carries one.
+    expect(
+      fold(stream(received, routedLocal, answeredLocal, deviceStarted)).draft?.fallbackFrom,
+    ).toBe(null);
+  });
+
+  test('a draft edit holds only for the finished draft it was made on (D-02)', () => {
+    const finished = stream(received, routedLocal, answeredLocal, deviceStarted, {
+      type: 'draft.done',
+      tier: 'device',
+      text: 'One.',
+      latencyMs: 1,
+    });
+    const doneAt = finished.at(-1)?.at ?? 0;
+    const edited = reduce(fold(finished), { kind: 'draft-edit', text: 'One!', at: doneAt + 5 });
+    expect(edited.draftEdit).toEqual({ text: 'One!', at: doneAt + 5 });
+    // Made before this draft started (another page regenerated since): never shown over it.
+    expect(reduce(fold(finished), { kind: 'draft-edit', text: 'Old', at: 1 }).draftEdit).toBeNull();
+    // A new draft replaces the edit.
+    const again = reduce(edited, {
+      type: 'draft.started',
+      tier: 'cloud',
+      reason: 'regenerate',
+      promptHash: 'h2',
+      v: 1,
+      ticketId: TICKET.id,
+      seq: 9,
+      at: doneAt + 50,
+    });
+    expect(again.draftEdit).toBeNull();
+    expect(reduce(edited, { kind: 'draft-edit', text: null, at: doneAt + 9 }).draftEdit).toBeNull();
+  });
+
   test('a reopened ticket whose draft stopped, or never started, reads as interrupted; a new revision drafts again', () => {
     const partial = stream(received, routedLocal, answeredLocal, deviceStarted, {
       type: 'draft.delta',

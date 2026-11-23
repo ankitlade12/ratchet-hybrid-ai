@@ -295,6 +295,39 @@ describe('the draft on the row (D-02, D-13)', () => {
   });
 });
 
+// Plan 03-13 (D-19, D-24; UI-SPEC W12, W15): every Copy is kept on the ticket's row with its time
+// and whether it counted, so Changed after review reads the copied flag from the row, whichever
+// page or ticket is on screen when a check comes back.
+describe('Copy history on the row (D-24, WORK-09)', () => {
+  test('each Copy appends its time and whether it counted, read back from another connection', async () => {
+    const first = await database();
+    const a = createIdbTicketStore(first, clock);
+    await a.createTicket(ticket());
+    await a.recordCopy('T1', { at: 6_000, counted: false });
+    await a.recordCopy('T1', { at: 12_000, counted: true });
+    const b = createIdbTicketStore(await database(first.name), clock);
+    expect((await b.ticket('T1'))?.copies).toEqual([
+      { at: 6_000, counted: false },
+      { at: 12_000, counted: true },
+    ]);
+    await expect(a.recordCopy('missing', { at: 1, counted: false })).rejects.toThrow(
+      'No ticket missing',
+    );
+  });
+
+  test('a row written before 03-13 takes its first Copy too', async () => {
+    const db = await database();
+    const store = createIdbTicketStore(db, clock);
+    await store.createTicket(ticket());
+    const row = await db.get('tickets', 'T1');
+    if (row === undefined) throw new Error('expected the row');
+    const { copies: _copies, draftEdit: _edit, ...older } = row as Record<string, unknown>;
+    await db.put('tickets', older as typeof row);
+    await store.recordCopy('T1', { at: 6_000, counted: true });
+    expect((await store.ticket('T1'))?.copies).toEqual([{ at: 6_000, counted: true }]);
+  });
+});
+
 // D-13's text retention (plan 03-10; research P2): a ticket's text leaves the device once it is
 // finalized, no job needs it and no surface shows it, and never sooner. One transaction over
 // tickets, jobs and meta checks all three before blanking. The store keeps at most 500 rows.
@@ -367,6 +400,105 @@ describe('text retention (D-13)', () => {
     });
     // Nothing is left to remove a second time.
     expect(await store.purge('T1')).toBe(false);
+  });
+
+  // A reviewed ticket that drafted: its draft events, the snapshot's draft and the agent's edit.
+  async function draftedTicket(db: IDBPDatabase<RatchetDB>, id = 'T1') {
+    const store = await finalizedTicket(db, id);
+    const base = { v: 1 as const, ticketId: id, seq: 0 };
+    await store.appendEvent(id, {
+      ...base,
+      at: 3_000,
+      type: 'draft.started',
+      tier: 'device',
+      reason: 'auto',
+      promptHash: 'h-draft',
+    });
+    await store.appendEvent(id, { ...base, at: 3_100, type: 'draft.delta', text: 'Hi Grace,' });
+    await store.appendEvent(id, { ...base, at: 3_500, type: 'draft.delta', text: ' sorry.' });
+    await store.appendEvent(id, {
+      ...base,
+      at: 3_600,
+      type: 'draft.done',
+      tier: 'device',
+      text: 'Hi Grace, sorry.',
+      latencyMs: 600,
+    });
+    const routing = await store.loadState(id);
+    if (routing === undefined) throw new Error('expected the snapshot');
+    await store.saveState({
+      ...routing,
+      draft: {
+        tier: 'device',
+        reason: 'auto',
+        promptHash: 'h-draft',
+        text: 'Hi Grace, sorry.',
+        textHash: 'hash-of-draft',
+        doneAt: 3_600,
+        latencyMs: 600,
+        regenerations: 0,
+      },
+    });
+    await store.saveDraftEdit(id, 'Hi Grace, so sorry.', 3_900);
+    return store;
+  }
+
+  test('the purge removes the draft’s text too: the edit, the log’s pieces and the snapshot’s draft', async () => {
+    const db = await database();
+    const store = await draftedTicket(db);
+    const before = await store.ticket('T1');
+    expect(await store.purge('T1')).toBe(true);
+    const after = await store.ticket('T1');
+    expect(after?.draftEdit).toBeNull();
+    expect(after?.draftEditAt).toBeNull();
+    const drafts = (after?.events ?? []).filter((event) => event.type.startsWith('draft.'));
+    expect(drafts.map((event) => event.type)).toEqual([
+      'draft.started',
+      'draft.delta',
+      'draft.delta',
+      'draft.done',
+    ]);
+    for (const event of drafts) {
+      if (event.type === 'draft.delta' || event.type === 'draft.done') expect(event.text).toBe('');
+    }
+    // Who drafted, why and when stay (D-13): the tier, the reason, the times and the hashes.
+    const done = drafts.find((event) => event.type === 'draft.done');
+    expect(done).toMatchObject({ tier: 'device', latencyMs: 600, at: 3_600 });
+    expect(drafts[0]).toEqual(before?.events.find((event) => event.type === 'draft.started'));
+    expect(after?.routing?.draft).toEqual({
+      tier: 'device',
+      reason: 'auto',
+      promptHash: 'h-draft',
+      text: '',
+      textHash: 'hash-of-draft',
+      doneAt: 3_600,
+      latencyMs: 600,
+      regenerations: 0,
+    });
+    expect(JSON.stringify(after)).not.toContain('sorry');
+  });
+
+  test('a ticket purged before 03-13 that still holds its draft text loses it at the next sweep', async () => {
+    const db = await database();
+    const store = await draftedTicket(db);
+    // The ticket text went by 03-10's purge, which left the draft's text behind.
+    const row = await store.ticket('T1');
+    if (row === undefined || row.routing === null) throw new Error('expected the row');
+    await db.put('tickets', {
+      ...row,
+      text: '',
+      purged: true,
+      routing: {
+        ...row.routing,
+        input: { ...row.routing.input, text: '' },
+        cleaned: '',
+        devicePrompt: '',
+      },
+    });
+    expect(await store.retained()).toEqual(['T1']);
+    expect(await store.purge('T1')).toBe(true);
+    expect(JSON.stringify(await store.ticket('T1'))).not.toContain('sorry');
+    expect(await store.retained()).toEqual([]);
   });
 
   test('an open ticket keeps its text', async () => {

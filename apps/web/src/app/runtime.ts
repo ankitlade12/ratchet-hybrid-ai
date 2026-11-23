@@ -202,6 +202,9 @@ export type WorkspaceRuntime = {
   // names its ticket in draftEditFailed until a later one lands (E11).
   editDraft(text: string | null): void;
   draftEditFailed: ReadonlySignal<string | null>;
+  // Plan 03-13 (W11's clipboard fallback): the agent copied the whole draft by hand after the
+  // clipboard refused it; it counts as Copy.
+  copiedByHand(text: string): Promise<void>;
 };
 
 const report = reportFailure;
@@ -1181,6 +1184,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     },
     editDraft,
     draftEditFailed,
+    async copiedByHand() {
+      // Contract stub (plan 03-13 Task 2 RED).
+    },
   };
 }
 
