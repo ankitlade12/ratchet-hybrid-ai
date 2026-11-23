@@ -30,6 +30,8 @@ local-secrets.*
 docs/
 .git-internal-backup/
 .claude/
+# Agent memory a coding tool writes at the root
+AGENTS.md
 
 # Local tool state
 .impeccable/

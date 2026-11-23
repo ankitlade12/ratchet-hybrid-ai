@@ -14,27 +14,31 @@ const git = (...args: string[]) =>
   spawnSync('git', args, { cwd: fileURLToPath(root), encoding: 'utf8' });
 
 // A new file in each place the ignore lines must cover: planning notes, an internal doc in a
-// subfolder, and a key at the root or beside the extension manifest.
+// subfolder, a key at the root or beside the extension manifest, and the agent memory a coding tool
+// writes at the root (code review B WR-16).
 const NEW_FILES = [
   '.planning/STATE.md',
   'docs/hackathon/FIREBASE-SETUP.md',
   'extension-key.pem',
   'apps/extension/extension-key.pem',
+  'AGENTS.md',
 ];
 
 // A tracked path those lines would have ignored: a .planning or docs folder at any depth (a
-// .gitignore line without a leading slash matches at any depth), or a .pem file in any case.
+// .gitignore line without a leading slash matches at any depth), a .pem file in any case, or an
+// AGENTS.md.
 function internalOrKey(path: string): boolean {
   return (
     path.split('/').some((segment) => segment === '.planning' || segment === 'docs') ||
-    /\.pem$/i.test(path)
+    /\.pem$/i.test(path) ||
+    path.split('/').at(-1) === 'AGENTS.md'
   );
 }
 
 describe('internal material and keys stay out of git', () => {
-  it('.gitignore lists .planning/, docs/ and *.pem', () => {
+  it('.gitignore lists .planning/, docs/, *.pem and AGENTS.md', () => {
     expect(readText('.gitignore').split(/\r?\n/)).toEqual(
-      expect.arrayContaining(['.planning/', 'docs/', '*.pem']),
+      expect.arrayContaining(['.planning/', 'docs/', '*.pem', 'AGENTS.md']),
     );
   });
 
