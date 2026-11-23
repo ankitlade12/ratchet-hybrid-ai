@@ -133,9 +133,11 @@ export function Receipt({
     x: formatCount(Math.round(1 / policy.shadowRate)),
   };
 
-  // UI-SPEC §15.4: one polite announcement per answer, once its chips are final.
-  const announced = useRef<number | null>(null);
+  // UI-SPEC §15.4: one polite announcement per answer, once its chips are final. A reopened
+  // ticket's answer (a reload, a row from Recent) was said when it came in, so it stays quiet, as a
+  // reopened draft does (code review B IN-01).
   const answerAt = view.status === 'answered' ? (view.answer?.at ?? null) : null;
+  const announced = useRef<number | null>(answerAt);
   useEffect(() => {
     if (!live || answerAt === null || announced.current === answerAt || view.shown === null) return;
     announced.current = answerAt;

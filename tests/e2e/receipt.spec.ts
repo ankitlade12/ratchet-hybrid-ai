@@ -179,6 +179,24 @@ test('the explainer on a cloud answer whose similar past tickets disagreed tells
   for (const pattern of FORBIDDEN) expect(text, String(pattern)).not.toMatch(pattern);
 });
 
+// §15.4: "Triage ready" is said once, for an answer that comes in while the agent waits; a
+// reopened ticket's answer (a reload, a row from Recent) stays quiet, as a reopened draft does
+// (code review B IN-01).
+test('“Triage ready” is said for an answer as it comes in, not again when the ticket reopens', async ({
+  page,
+}) => {
+  await cloudAnswer(page);
+  const polite = page.locator('.visually-hidden[role="status"]');
+  await expect(polite).toHaveText(/^Triage ready: Damaged item, urgency Medium\./);
+  await draftDone(page);
+  await page.reload();
+  await expect(
+    card(page).getByText('Scripted: answered by Gemini in the cloud', { exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await expect(polite).not.toHaveText(/^Triage ready/);
+});
+
 test('E toggles the explainer, and a click on the receipt opens it too', async ({ page }) => {
   await cloudAnswer(page);
   const record = card(page);
