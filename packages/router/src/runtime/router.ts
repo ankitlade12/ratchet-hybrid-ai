@@ -593,6 +593,20 @@ export function createRouter(deps: RouterDeps): Router {
         await enqueue(state, 'cloud_triage');
       }
     }
+    // Offline with no usable Nano, a ticket that may use the cloud waits on this device for the
+    // connection instead of ending with no answer (D-15). A Local only ticket keeps its local
+    // route and queues nothing (D-23). Durable queue only: Phase 2's sync queue never sees it.
+    if (
+      deps.jobs.durable === true &&
+      cloudResult === null &&
+      localAnswer === null &&
+      !input.online &&
+      !input.localOnly
+    ) {
+      route = 'deferred';
+      emit({ type: 'routed', route, reasons: ['offline'] });
+      await enqueue(state, 'cloud_triage');
+    }
     const shown: Shown =
       cloudAnswer === null
         ? deviceShown(
@@ -646,12 +660,18 @@ export function createRouter(deps: RouterDeps): Router {
     if (
       shown.source === 'on_device' &&
       route === 'local' &&
-      verified &&
       !input.localOnly &&
       deps.config.shadow
     ) {
-      const sample = deps.rng.next() < policy.shadowRate;
-      if (sample && deps.clock.now() >= cloudHealth.shedShadowUntil) await enqueue(state, 'shadow');
+      if (verified) {
+        const sample = deps.rng.next() < policy.shadowRate;
+        if (sample && deps.clock.now() >= cloudHealth.shedShadowUntil)
+          await enqueue(state, 'shadow');
+      } else if (deps.jobs.durable === true && !input.online) {
+        // D-43 (research A8): offline, an answer that failed the trust rules always gets a cloud
+        // double-check on reconnect; a verified one stays sampled at the shadow rate above.
+        await enqueue(state, 'shadow');
+      }
     }
     state.answerAt = answered.at;
     state.source = shown.source;

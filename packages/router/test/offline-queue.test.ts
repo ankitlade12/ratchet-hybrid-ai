@@ -214,6 +214,18 @@ describe('cloud backoffs under the durable queue', () => {
     });
   });
 
+  test('offline during a cloud backoff a job waits for connection, not for the backoff', async () => {
+    const r = durableRig({ cloudError: SERVER_ERROR });
+    const a = r.router();
+    await r.triage(a);
+    await r.run(a, only(r.jobs.take()));
+    await r.triage(a, { ticketId: 'U' });
+    r.setOnline(false);
+    const from = r.events.length;
+    expect(await r.run(a, only(r.jobs.take()))).toEqual({ kind: 'blocked', reason: 'offline' });
+    expect(r.events).toHaveLength(from);
+  });
+
   test('health() reports the backoff the router holds and whether the cloud can come back', async () => {
     const r = durableRig({ cloudError: SERVER_ERROR });
     const a = r.router();

@@ -51,8 +51,9 @@ export type IdbJobQueue = JobQueue & {
   // job's current lease (it expired and another page took the job, or the job was replaced).
   commit(job: JobRecord, disposition: JobDisposition): Promise<boolean>;
   counts(now: number): Promise<JobCounts>;
-  // The earliest time a queued job falls due or a lease runs out, or null with no rows.
-  earliestNotBefore(): Promise<number | null>;
+  // The earliest time a queued job falls due or a lease runs out, of one lane or of any, or null
+  // with no such row.
+  earliestNotBefore(lane?: JobLane): Promise<number | null>;
 };
 
 // The delay before a failed job's next attempt (research A2): 30 s doubling per attempt up to 5
@@ -66,6 +67,11 @@ export function backoffMs(attempts: number, rng: Rng): number {
 
 const QUEUED = 'queued';
 const LEASED = 'leased';
+
+// Double-checks are samples, so they may be shed (D-14, research P3): queued longer than a day, or
+// beyond 50 queued, the oldest go first. Urgency checks and deferred triage are never shed.
+export const SHADOW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const SHADOW_MAX_QUEUED = 50;
 
 // Every row of one state, in notBefore order, up to `until` (inclusive).
 function stateRange(state: JobRecord['state'], until = Number.POSITIVE_INFINITY): IDBKeyRange {
@@ -115,6 +121,20 @@ export function createIdbJobQueue(
       void tx.done.catch(() => {});
       const jobs = tx.objectStore('jobs');
       const tickets = tx.objectStore('tickets');
+      // Shedding first, so a shed double-check is never the one claimed.
+      const shadows: { id: string; createdAt: number }[] = [];
+      let queued = await jobs.index('state_notBefore').openCursor(stateRange(QUEUED));
+      while (queued !== null) {
+        const job = asJob(queued.value);
+        if (job?.kind === 'shadow') {
+          if (now - job.createdAt > SHADOW_MAX_AGE_MS) await queued.delete();
+          else shadows.push({ id: job.id, createdAt: job.createdAt });
+        }
+        queued = await queued.continue();
+      }
+      shadows.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+      for (const oldest of shadows.slice(0, Math.max(0, shadows.length - SHADOW_MAX_QUEUED)))
+        await jobs.delete(oldest.id);
       for (const state of [QUEUED, LEASED] as const) {
         let cursor = await jobs.index('state_notBefore').openCursor(stateRange(state, now));
         while (cursor !== null) {
@@ -207,15 +227,22 @@ export function createIdbJobQueue(
       const running = await index.count(stateRange(LEASED));
       return { waiting, retryWaiting, running };
     },
-    async earliestNotBefore() {
+    async earliestNotBefore(lane) {
       const tx = db.transaction('jobs', 'readonly');
       void tx.done.catch(() => {});
       const index = tx.store.index('state_notBefore');
       let earliest: number | null = null;
       for (const state of [QUEUED, LEASED] as const) {
-        const first = asJob((await index.openCursor(stateRange(state)))?.value);
-        if (first !== undefined && (earliest === null || first.notBefore < earliest))
-          earliest = first.notBefore;
+        // Each state's rows come in notBefore order: the first of the lane is that state's earliest.
+        let cursor = await index.openCursor(stateRange(state));
+        while (cursor !== null) {
+          const job = asJob(cursor.value);
+          if (job !== undefined && (lane === undefined || job.lane === lane)) {
+            if (earliest === null || job.notBefore < earliest) earliest = job.notBefore;
+            break;
+          }
+          cursor = await cursor.continue();
+        }
       }
       return earliest;
     },

@@ -1,5 +1,7 @@
 // The JobRunner (D-14, ROUTE-08; research P3): one per visible page of the hosted origin, tab, PWA
-// window or panel alike. It wakes on events, never on a polling loop, claims due jobs from the
+// window or panel alike. It wakes on events, never on a polling loop (boot, online, visible again,
+// focus, a throttled pointerdown or keydown, a local enqueue or a jobs-changed hint, one timer at
+// the earliest notBefore, and the end of a foreground device call), claims due jobs from the
 // shared IndexedDB queue, runs each through router.runJob and commits the disposition under the
 // claim's fence. It runs nothing while its page is hidden, and cloud jobs only while online; at
 // most two cloud jobs run at once across every page of the origin, each holding one of two Web
@@ -20,6 +22,7 @@ type Listenable = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 
 export type JobRunnerOptions = {
   queue: Pick<IdbJobQueue, 'claimNext' | 'commit' | 'earliestNotBefore'>;
+  // runJob runs a claimed job; laneIdle resolves once a foreground device call has ended.
   router: Pick<Router, 'runJob' | 'laneIdle'>;
   sink: EventSink;
   isOnline(): boolean;
@@ -38,9 +41,9 @@ export type JobRunnerOptions = {
 export type JobRunner = {
   // Runs every due job this page may run now; a wake during a drain runs one more pass after it.
   wake(): void;
-  // Resolves once no drain is running.
+  // Resolves once no drain, and no timer it schedules, is pending.
   idle(): Promise<void>;
-  // RED stub (plan 03-06 Task 2): the end of a foreground device call.
+  // Wakes the runner once the device lane is idle after a foreground call (a triage here).
   afterForeground(): void;
   stop(): void;
 };
@@ -50,12 +53,18 @@ export const CLOUD_SLOTS = ['ratchet:cloud:1', 'ratchet:cloud:2'] as const;
 
 type Step = 'ran' | 'empty' | 'busy' | 'blocked' | 'failed';
 
+// An agent's input wakes the runner at most once in this long (research P3).
+export const INPUT_WAKE_MS = 2_000;
+
 export function startJobRunner(options: JobRunnerOptions): JobRunner {
   const owner = options.owner ?? crypto.randomUUID();
   const report = options.report ?? (() => {});
   let stopped = false;
   let draining: Promise<void> | null = null;
   let again = false;
+  // The one timer, at the earliest time a cloud job falls due or a lease runs out.
+  let timer: AbortController | null = null;
+  let lastInput = Number.NEGATIVE_INFINITY;
 
   // One claimed job, start to commit. A run that throws is due again after its backoff, so a
   // failing job can never be retried in a tight loop.
@@ -107,6 +116,27 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     }
   }
 
+  // After a drain: one timer for the next job that falls due later, or none. A job due now that
+  // this page could not run waits for the event that lets it run (online, visible, jobs-changed),
+  // so nothing ever spins.
+  async function schedule(): Promise<void> {
+    timer?.abort();
+    timer = null;
+    if (stopped) return;
+    const at = await options.queue.earliestNotBefore('cloud');
+    const now = options.clock.now();
+    if (at === null || at <= now || stopped) return;
+    const controller = new AbortController();
+    timer = controller;
+    options.clock.sleep(at - now, controller.signal).then(
+      () => {
+        if (timer === controller) timer = null;
+        wake();
+      },
+      () => {},
+    );
+  }
+
   function wake(): void {
     if (stopped) return;
     if (draining !== null) {
@@ -114,14 +144,27 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
       return;
     }
     draining = (async () => {
-      do {
+      for (;;) {
         again = false;
         // Two workers, so this page can use both cloud slots when no other page holds one.
         await Promise.all([worker(), worker()]);
-      } while (again && !stopped);
-    })().finally(() => {
-      draining = null;
-    });
+        if (again && !stopped) continue;
+        await schedule();
+        if (!again || stopped) break;
+      }
+    })()
+      .catch((error: unknown) => report('background jobs', error))
+      .finally(() => {
+        draining = null;
+      });
+  }
+
+  // Pointer and key input count once per INPUT_WAKE_MS: an agent at work keeps the queue moving.
+  function onInput(): void {
+    const now = options.clock.now();
+    if (now - lastInput < INPUT_WAKE_MS) return;
+    lastInput = now;
+    wake();
   }
 
   const win = options.events?.window ?? (typeof window === 'undefined' ? undefined : window);
@@ -129,7 +172,11 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
   const onVisibility = () => {
     if (options.isVisible()) wake();
   };
+  const passive = { passive: true } as const;
   win?.addEventListener('online', wake);
+  win?.addEventListener('focus', wake);
+  win?.addEventListener('pointerdown', onInput, passive);
+  win?.addEventListener('keydown', onInput, passive);
   doc?.addEventListener('visibilitychange', onVisibility);
   // Boot: work another page or an earlier visit left behind runs as soon as this page can.
   wake();
@@ -139,10 +186,17 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     idle: async () => {
       while (draining !== null) await draining;
     },
-    afterForeground() {},
+    afterForeground() {
+      void options.router.laneIdle().then(wake, (error: unknown) => report('device lane', error));
+    },
     stop() {
       stopped = true;
+      timer?.abort();
+      timer = null;
       win?.removeEventListener('online', wake);
+      win?.removeEventListener('focus', wake);
+      win?.removeEventListener('pointerdown', onInput);
+      win?.removeEventListener('keydown', onInput);
       doc?.removeEventListener('visibilitychange', onVisibility);
     },
   };

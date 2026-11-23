@@ -358,6 +358,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       report('triage', error);
       dispatch(ticket.id, { kind: 'failed', where: 'triage', name: errorCode(error) });
     }
+    // The foreground device call is over: background work may have been waiting for the lane.
+    runner?.afterForeground();
   }
 
   // Makes a stored ticket the current one and shows it as it was shown.
