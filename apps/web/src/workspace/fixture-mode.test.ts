@@ -187,9 +187,8 @@ describe('fixture renders hold no focusable control', () => {
       'Draft reply',
       'Drafted by Nano on this device',
       'Text stayed on this device',
-      // The trust line's words, and their sentence form (its "?" stays with "(n=4)").
-      'Nano’s drafts: learning </span>',
-      '(n=4)',
+      // The trust line's words as one unit with its "?" (amendment A1), and their sentence form.
+      'Nano’s drafts: learning (n=4)</span><span class="term-help is-static" aria-hidden="true">?</span>',
       'Nano’s drafts: learning from 4 drafts.',
       'Hi Marisol,',
     ]) {

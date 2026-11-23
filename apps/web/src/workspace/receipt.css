@@ -64,16 +64,21 @@
   background: var(--color-cloud);
 }
 
-/* Line 3: the small whisker leads, centred on the first line; trust and its tags wrap beside it. */
+/* Line 3 (amendment A1): in the panel the whisker takes its own line at the receipt's width, its
+   trust-needed value printed at the line's top, and the trust sentence follows under it; in the
+   tab the whisker is 240px wide with the sentence beside it (below). The sentence's units never
+   break inside, so a narrow line breaks only before a "·". */
 .receipt-trust {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
+  display: grid;
+  gap: var(--space-1);
 }
 
 .receipt-trust-words {
-  flex: 1 1 auto;
   min-width: 0;
+}
+
+.receipt-unit {
+  white-space: nowrap;
 }
 
 /* Tap-to-explain for pointers: the whole receipt toggles the explainer, with a ground wash on
@@ -100,6 +105,22 @@
 /* In the tab the toggle sits at the end of the receipt's first line, so the wide card spends no
    row on it (UI-SPEC §7's 3:2 budget); in the panel it keeps its own line. */
 @media (min-width: 900px) {
+  /* The tab's whisker, 240px and never under 160px, with the sentence beside it, the plot's axis
+     level with the words' middle; a line too narrow for both wraps the sentence under it. */
+  .workspace-record .receipt-trust {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    column-gap: var(--space-2);
+  }
+
+  .workspace-record .receipt-trust .whisker-receipt {
+    flex: 0 1 auto;
+    width: 240px;
+    min-width: 160px;
+    margin-block-end: 2px;
+  }
+
   .workspace-record .receipt:has(> .receipt-explain) {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--space-3);
@@ -144,10 +165,6 @@
   flex: none;
 }
 
-.receipt-trust .whisker {
-  margin-block-start: 2px;
-}
-
 .whisker-axis {
   stroke: var(--color-rule-strong);
   stroke-width: 1;
@@ -164,6 +181,13 @@
   stroke: var(--color-gate);
   stroke-width: 1;
   shape-rendering: crispEdges;
+}
+
+/* The trust needed, printed at the top of its line (amendment A1). */
+.whisker-gate-label {
+  fill: var(--color-gate);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .whisker-interval {

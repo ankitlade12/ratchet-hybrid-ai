@@ -649,6 +649,41 @@ test.describe('streaming and final answers (SS07 to SS16, SS43, SS49)', () => {
       await expect(record(page).locator('.receipt-trust')).toContainText(
         'trusted 96% (n=180) · verified',
       );
+      // Amendment A1: in the panel the whisker takes its own line at the receipt's width, with the
+      // words under it; in the tab it is 240 px with the words beside it. Both print the trust
+      // needed at its line, and no unit of a trust sentence splits across two lines.
+      for (const line of [
+        record(page).locator('.receipt-trust'),
+        draftCard(page).locator('.receipt-trust'),
+      ]) {
+        await expect(line.locator('.whisker-gate-label')).toHaveText('90% needed');
+        const geometry = await line.evaluate((element) => {
+          const box = (selector: string) =>
+            element.querySelector(selector)?.getBoundingClientRect();
+          const whisker = box('svg.whisker');
+          const words = box('.receipt-trust-words');
+          return {
+            width: element.getBoundingClientRect().width,
+            whisker: {
+              width: whisker?.width ?? 0,
+              right: whisker?.right ?? 0,
+              bottom: whisker?.bottom ?? 0,
+            },
+            words: { left: words?.left ?? 0, top: words?.top ?? 0 },
+            split: [...element.querySelectorAll('.receipt-unit')].some(
+              (unit) => unit.getClientRects().length > 1,
+            ),
+          };
+        });
+        expect(geometry.split).toBe(false);
+        if (v.panel) {
+          expect(geometry.whisker.width).toBeCloseTo(geometry.width, 0);
+          expect(geometry.words.top).toBeGreaterThanOrEqual(geometry.whisker.bottom);
+        } else {
+          expect(geometry.whisker.width).toBe(240);
+          expect(geometry.words.left).toBeGreaterThan(geometry.whisker.right);
+        }
+      }
       await shot(page, 'SS10', v, { focus: record(page) });
       if (v.key !== '320-light') {
         // The packet's named Workspace captures: the receipt and whisker with the draft card.

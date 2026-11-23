@@ -1,9 +1,9 @@
 // S2, Trust on this device (UI-SPEC §13, §10; D-17, D-22): Nano's trust for triage, urgency and
-// drafts under this browser's version keys, each drawn as a 160 × 14 whisker against the trust
-// needed, with its words and the "Trust" help; the categories held in the cloud for now; and which
-// Chrome, browser and cloud model the keys name, so a reset reads as the honest consequence of a
-// change. Every number comes from the live trust store, read again whenever the bank or trust
-// changes here or in another Ratchet tab or panel.
+// drafts under this browser's version keys, each drawn as a 160px whisker against the trust needed
+// printed at its line (amendment A1), with its words and the "Trust" help; the categories held in
+// the cloud for now; and which Chrome, browser and cloud model the keys name, so a reset reads as
+// the honest consequence of a change. Every number comes from the live trust store, read again
+// whenever the bank or trust changes here or in another Ratchet tab or panel.
 import type { FieldGroup, TrustSnapshot } from '@ratchet/router';
 import { useId } from 'preact/hooks';
 import type { WorkspaceRuntime } from '../app/runtime.ts';

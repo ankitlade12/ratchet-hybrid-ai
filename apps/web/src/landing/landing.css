@@ -290,12 +290,17 @@ html:has(.landing) {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+/* Each row's label sits level with its whisker's axis, under the printed trust needed. */
 .whisker-row {
   display: grid;
   grid-template-columns: 5.5rem auto;
   justify-content: start;
-  align-items: center;
+  align-items: end;
   gap: var(--space-1) var(--space-3);
+}
+
+.whisker-row .whisker {
+  margin-block-end: 2px;
 }
 
 .whisker-row-label {

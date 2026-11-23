@@ -27,6 +27,7 @@ import { InlineConfirm } from './inline-confirm.tsx';
 import { announce } from './live-regions.tsx';
 import { TermHelp } from './term-help.tsx';
 import { TrustWhisker } from './trust-whisker.tsx';
+import { TrustWords } from './trust-words.tsx';
 import type { WorkspaceView } from './view-model.ts';
 
 export { type DraftLine, draftLine1 } from './draft-text.ts';
@@ -297,10 +298,6 @@ function Card({
         : availability !== 'unavailable' && availability !== 'checking',
   });
   const line1 = receipt.line1;
-  const trustWords = receipt.line3?.text ?? '';
-  const trustCut = trustWords.lastIndexOf(' ') + 1;
-  const trustHead = trustWords.slice(0, trustCut);
-  const trustTail = trustWords.slice(trustCut);
   const explained = draftExplain(view, {
     draftHeavyEditRatio: runtime?.policy.snapshot().draftHeavyEditRatio ?? DRAFT_HEAVY_EDIT_RATIO,
   });
@@ -638,16 +635,18 @@ function Card({
             <p class="receipt-line receipt-trust">
               <TrustWhisker numbers={receipt.line3.whisker} tau={policy.tau} size="receipt" />
               <span class="receipt-trust-words">
-                {/* The "?" stays on the line with the last word, never on a line of its own. */}
-                <span aria-hidden="true">{trustHead}</span>
-                <span class="receipt-keep">
-                  <span aria-hidden="true">{trustTail}</span>
-                  <TermHelp
-                    term="Trust"
-                    values={{ needed: formatNeeded(policy.tau) }}
-                    interactive={live}
-                  />
-                </span>
+                {/* One unit, its "?" with it: it never wraps inside "learning (n=4)". */}
+                <TrustWords
+                  text={receipt.line3.text}
+                  tags={[]}
+                  help={
+                    <TermHelp
+                      term="Trust"
+                      values={{ needed: formatNeeded(policy.tau) }}
+                      interactive={live}
+                    />
+                  }
+                />
               </span>
             </p>
           )}

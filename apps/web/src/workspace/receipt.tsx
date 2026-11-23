@@ -1,7 +1,8 @@
 // The route receipt (WORK-06, D-21; UI-SPEC W7, W8): three facts on every answer, every word from
 // receiptLines. Line 1 says who answered; line 2 where the text went, from the send ledger and the
-// cloud events, never from the route or the SDK's reported source; line 3 trust with its n beside
-// the small whisker, or why the cloud answered. A visually hidden paragraph reads the three lines
+// cloud events, never from the route or the SDK's reported source; line 3 trust with its n under
+// the whisker (beside it in the tab), kept whole so it breaks only before a "·" (amendment A1), or
+// why the cloud answered. A visually hidden paragraph reads the three lines
 // as sentences, so the visible lines are aria-hidden while their "?" buttons stay focusable.
 // "Explain this answer", a click on the receipt, or E opens tap-to-explain inline below it; on a
 // cloud answer the practice meter follows. Text renders through Preact text nodes only.
@@ -21,6 +22,7 @@ import { CAUTION_TAGS, receiptLines, receiptSentence } from './receipt-text.ts';
 import { urgencyChip } from './record-text.ts';
 import { TermHelp } from './term-help.tsx';
 import { TrustWhisker } from './trust-whisker.tsx';
+import { TrustWords } from './trust-words.tsx';
 import type { WorkspaceView } from './view-model.ts';
 import './receipt.css';
 
@@ -171,6 +173,14 @@ export function Receipt({
   }
 
   const hasLine3 = line3.text !== '' || line3.tags.length > 0;
+  const line3Help =
+    line3.help === null ? null : (
+      <TermHelp
+        term={line3.help === 'trust' ? 'Trust' : 'Unverified'}
+        values={values}
+        interactive={live}
+      />
+    );
   return (
     <>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut only; the keyboard path is the "Explain this answer" button and E */}
@@ -203,18 +213,18 @@ export function Receipt({
               <TrustWhisker numbers={line3.whisker} tau={policy.tau} size="receipt" />
             )}
             <span class="receipt-trust-words">
-              <Words
-                segments={segmentsOf(line3.text, line3.tags)}
-                help={
-                  line3.help === null ? null : (
-                    <TermHelp
-                      term={line3.help === 'trust' ? 'Trust' : 'Unverified'}
-                      values={values}
-                      interactive={live}
-                    />
-                  )
-                }
-              />
+              {line3.whisker !== null ? (
+                <TrustWords
+                  text={line3.text}
+                  tags={line3.tags.map((tag) => ({
+                    text: tag,
+                    tone: CAUTION_TAGS.has(tag) ? 'caution' : 'calm',
+                  }))}
+                  help={line3Help}
+                />
+              ) : (
+                <Words segments={segmentsOf(line3.text, line3.tags)} help={line3Help} />
+              )}
             </span>
           </p>
         )}
