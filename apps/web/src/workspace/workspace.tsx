@@ -6,10 +6,13 @@
 
 import { signal } from '@preact/signals';
 import { MAX_HANDOFF_TEXT } from '@ratchet/bridge';
+import { createRealClock } from '@ratchet/router';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import type { TicketSource, WorkspaceRuntime } from '../app/runtime.ts';
 import { type ShellBridge, startShellBridge } from '../app/shell-bridge.ts';
+import { createShellState, readShell } from '../app/shell-state.ts';
+import { online } from '../platform/connectivity.ts';
 import { errorCode } from '../platform/errors.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { formatCount } from './format.ts';
@@ -17,10 +20,16 @@ import { RecordCard } from './record-card.tsx';
 import { ReviewStrip } from './review-strip.tsx';
 import { SampleList } from './sample-list.tsx';
 import { sampleById } from './samples.ts';
+import { StatusStrip } from './status-strip.tsx';
+import { settingsHref, stripItems } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
 import { TestAdapterBand } from './test-band.tsx';
 import { TicketView } from './ticket-view.tsx';
 import './workspace.css';
+
+// The shell's state, one per page (W1): it exists before the runtime, so the strip shows from the
+// first frame, and the boot below attaches the runtime once it is up.
+const shell = createShellState({ online, clock: createRealClock() });
 
 // The new ticket's Local only flag, the one place every entry point reads it (paste, sample,
 // /app?sample= and the shell bridge; D-23). It is off until plan 03-08 points it at the persisted
@@ -121,6 +130,7 @@ export default function Workspace() {
     startWorkspace().then(
       (runtime) => {
         if (!live) return;
+        shell.attach(runtime);
         const bridge = startShellBridge(window, runtime, {
           newTicketLocalOnly,
           onTicket: (replaced) => {
@@ -215,13 +225,19 @@ export default function Workspace() {
 
   const shortcut = boot.kind === 'ready' ? boot.bridge.shortcut.value : null;
   const cloudOnly = runtime?.availability.value === 'unavailable';
-  const settingsHref = `/app/settings${panelHint ? '?surface=panel' : ''}#on-device-ai`;
+  // Internal links keep the panel's ?surface= hint (§7).
+  const linkSurface = panelHint ? 'panel' : 'tab';
   const triageHint = shortcutHint('triage');
   const shownNotices = notices.value;
 
   return (
     <>
       <TestAdapterBand adapterKind={runtime?.adapterKind ?? null} />
+      <StatusStrip
+        items={stripItems(readShell(shell), linkSurface)}
+        page="workspace"
+        surface={linkSurface}
+      />
       <main class="workspace">
         <h1 class="visually-hidden">Ratchet Workspace</h1>
         {(boot.kind === 'failed' || shownNotices.length > 0) && (
@@ -343,7 +359,7 @@ export default function Workspace() {
                   <p>
                     This browser can’t run on-device AI, so the cloud answers every ticket.{' '}
                     <TermHelp term="On-device AI" />{' '}
-                    <a class="text-button" href={settingsHref}>
+                    <a class="text-button" href={settingsHref(linkSurface, '#on-device-ai')}>
                       See requirements
                     </a>
                   </p>

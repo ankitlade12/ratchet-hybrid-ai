@@ -1,0 +1,28 @@
+/* The lockup (UI-SPEC §23), tokens only: the mark at 20px, an 8px gap, then the wordmark in Public
+   Sans 600 at --text-lg with -0.01em tracking. The wordmark's box is trimmed to its capitals, so
+   centring the row centres the mark on the cap height. The mark's colours come from tokens.css
+   (.mark-tile, .mark-teeth). */
+
+.lockup {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink);
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+
+.mark {
+  display: block;
+  flex: none;
+}
+
+.lockup-wordmark {
+  font-size: var(--text-lg);
+  line-height: 1;
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-box: trim-both cap alphabetic;
+}

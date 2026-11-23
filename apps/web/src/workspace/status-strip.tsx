@@ -1,0 +1,118 @@
+// The status strip (UI-SPEC §7, W1, §23, §15.3): a <header> that starts with the lockup, then the
+// on-device state, then only what is present. Its own width picks the form:
+// - narrow (the side panel): row 1 is the plain lockup, the on-device state and "Settings"; row 2
+//   holds the other states and appears only when one is present;
+// - from 900px (a tab): one row, the lockup linking to the Workspace, the "Ratchet" nav with
+//   aria-current, a flexible gap, then every state.
+// Both forms share one DOM order, so the tab order follows what is shown. Fixture mode
+// (interactive false) draws the same strip from its props with no focusable control, for the
+// front door's docked example panel. Fixture-safe: no Firebase or router import.
+import { Lockup } from '../brand/lockup.tsx';
+import { type StripItem, type StripSurface, settingsHref } from './strip-items.ts';
+import './status-strip.css';
+
+export type StripPage = 'workspace' | 'settings';
+
+export type StatusStripProps = {
+  items: readonly StripItem[];
+  // The page the strip is on: the nav marks it, and the panel's text button goes to the other.
+  page?: StripPage;
+  surface?: StripSurface;
+  interactive?: boolean;
+};
+
+type PageLink = { page: StripPage; text: string; href: string };
+
+function pageLinks(surface: StripSurface): { workspace: PageLink; settings: PageLink } {
+  return {
+    workspace: {
+      page: 'workspace',
+      text: 'Workspace',
+      href: surface === 'panel' ? '/app?surface=panel' : '/app',
+    },
+    settings: { page: 'settings', text: 'Settings', href: settingsHref(surface) },
+  };
+}
+
+function itemClass(item: StripItem): string {
+  return `strip-state is-${item.tone}${item.bar ? ' has-bar' : ''}`;
+}
+
+function Item({ item, interactive }: { item: StripItem; interactive: boolean }) {
+  const body = (
+    <>
+      {item.dot && <span class="strip-dot" aria-hidden="true" />}
+      {item.text}
+    </>
+  );
+  if (!interactive || item.action === null) return <span class={itemClass(item)}>{body}</span>;
+  return (
+    <a
+      class={`${itemClass(item)} strip-link`}
+      href={item.action.href}
+      aria-label={item.action.label}
+    >
+      {body}
+    </a>
+  );
+}
+
+export function StatusStrip({
+  items,
+  page = 'workspace',
+  surface = 'tab',
+  interactive = true,
+}: StatusStripProps) {
+  const onDevice = items.find((item) => item.id === 'on-device');
+  const more = items.filter((item) => item.id !== 'on-device');
+  const links = pageLinks(surface);
+  const other = page === 'workspace' ? links.settings : links.workspace;
+  return (
+    <header class="status-strip">
+      <div class="strip-inner">
+        <div class="strip-main">
+          <div class="strip-start">
+            {interactive ? (
+              <>
+                <Lockup class="strip-lockup-plain" />
+                <Lockup class="strip-lockup-link" href={links.workspace.href} />
+                <nav class="strip-nav" aria-label="Ratchet">
+                  {[links.workspace, links.settings].map((link) => (
+                    <a
+                      key={link.page}
+                      href={link.href}
+                      aria-current={link.page === page ? 'page' : undefined}
+                    >
+                      {link.text}
+                    </a>
+                  ))}
+                </nav>
+              </>
+            ) : (
+              <Lockup />
+            )}
+          </div>
+          <div class="strip-end">
+            {onDevice !== undefined && <Item item={onDevice} interactive={interactive} />}
+            {interactive ? (
+              <a class="text-button strip-page" href={other.href}>
+                {other.text}
+              </a>
+            ) : (
+              <span class="text-button strip-page is-static">{other.text}</span>
+            )}
+          </div>
+        </div>
+        {more.length > 0 && (
+          <ul class="strip-more">
+            {more.map((item) => (
+              <li key={item.id}>
+                <Item item={item} interactive={interactive} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </header>
+  );
+}

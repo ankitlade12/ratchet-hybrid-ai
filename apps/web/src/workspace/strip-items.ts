@@ -1,18 +1,104 @@
-// RED contract stub for plan 03-07 Task 1: the shape the tests pin, with no behavior yet.
+// The status strip's items (UI-SPEC W1, W13; D-25, ONB-01): the on-device state first, then only
+// what is present, in W1's order, each with W1's words, tone and action. Pure: the strip renders
+// the list, and the front door's docked example panel renders one from a fixture view. Plans 03-08
+// and 03-10 add the download, unpacking and warming states through onDeviceItem. Fixture-safe:
+// only types come from app/.
 import type { ShellView } from '../app/shell-state.ts';
+import { plural } from './format.ts';
 
+// secondary: ink-secondary; ink; caution: caution ink; critical: critical ink.
 export type StripTone = 'secondary' | 'ink' | 'caution' | 'critical';
+
 export type StripAction = { kind: 'link'; href: string; label: string };
+
 export type StripItem = {
   id: 'on-device' | 'connectivity' | 'pending';
   text: string;
   tone: StripTone;
+  // The 4 px bar in the tone's mark colour (W1's caution bar).
   bar: boolean;
+  // The device dot before the text: "On-device AI ready" only.
   dot: boolean;
   action: StripAction | null;
 };
+
+// Which ?surface= hint internal links keep (UI-SPEC §7): the panel's, or none.
 export type StripSurface = 'panel' | 'tab';
 
-export function stripItems(_state: ShellView, _surface: StripSurface): StripItem[] {
-  return [];
+// /app/settings, with the panel hint kept, and an optional #section.
+export function settingsHref(surface: StripSurface, hash = ''): string {
+  return `/app/settings${surface === 'panel' ? '?surface=panel' : ''}${hash}`;
+}
+
+const ON_DEVICE: Readonly<
+  Record<ShellView['onDevice']['availability'], { text: string; tone: StripTone }>
+> = {
+  checking: { text: 'Checking on-device AI…', tone: 'secondary' },
+  available: { text: 'On-device AI ready', tone: 'ink' },
+  downloadable: { text: 'On-device AI not downloaded', tone: 'secondary' },
+  // Plan 03-08 adds the percent when this page started the download or attached to it.
+  downloading: { text: 'Downloading on-device AI', tone: 'ink' },
+  unavailable: { text: 'On-device AI not available here', tone: 'secondary' },
+};
+
+// The on-device state, a link to its settings named "{state}. Open on-device AI settings" (§15.3).
+export function onDeviceItem(onDevice: ShellView['onDevice'], surface: StripSurface): StripItem {
+  const state = onDevice.paused
+    ? { text: 'On-device AI paused', tone: 'caution' as const }
+    : ON_DEVICE[onDevice.availability];
+  return {
+    id: 'on-device',
+    text: state.text,
+    tone: state.tone,
+    bar: onDevice.paused,
+    dot: !onDevice.paused && onDevice.availability === 'available',
+    action: {
+      kind: 'link',
+      href: settingsHref(surface, '#on-device-ai'),
+      label: `${state.text}. Open on-device AI settings`,
+    },
+  };
+}
+
+// Pending checks (D-25): offline every queued check waits for connection; online only the ones
+// due later wait to retry, and the rest are running. Zero hides the item (§17.5).
+function pendingItem({ online, pending }: ShellView): StripItem | null {
+  if (!online && pending.queued > 0) {
+    return {
+      id: 'pending',
+      text: plural(pending.queued, 'check waiting for connection', 'checks waiting for connection'),
+      tone: 'caution',
+      bar: false,
+      dot: false,
+      action: null,
+    };
+  }
+  if (online && pending.retryWaiting > 0) {
+    return {
+      id: 'pending',
+      text: plural(pending.retryWaiting, 'check waiting to retry', 'checks waiting to retry'),
+      tone: 'secondary',
+      bar: false,
+      dot: false,
+      action: null,
+    };
+  }
+  return null;
+}
+
+export function stripItems(state: ShellView, surface: StripSurface): StripItem[] {
+  const items = [onDeviceItem(state.onDevice, surface)];
+  if (!state.online) {
+    items.push({
+      id: 'connectivity',
+      text: 'Offline',
+      tone: 'caution',
+      bar: true,
+      dot: false,
+      action: null,
+    });
+  }
+  const pending = pendingItem(state);
+  if (pending !== null) items.push(pending);
+  return items;
 }

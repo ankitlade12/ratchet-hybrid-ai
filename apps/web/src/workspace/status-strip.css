@@ -1,0 +1,169 @@
+/* The status strip (UI-SPEC §7, W1, §23), tokens only. It sits on the ground with a hairline rule
+   below, at least 40px tall, and its content lines up with the Workspace's cards: the same width
+   and gutter as .workspace. Its own width picks its form through a container query, so a strip
+   inside the front door's docked example panel takes the panel form at any viewport:
+   - below 900px, row 1 holds the lockup and, at the far side, the on-device state and "Settings";
+     when they don't fit, that pair moves under the lockup as a unit; row 2 holds the other states;
+   - from 900px, one row: the lockup link, the nav, a flexible gap, then every state.
+   Nothing in it is ever cut: every group wraps, and an item longer than its line wraps its words. */
+
+.status-strip {
+  container-type: inline-size;
+  background: var(--color-ground);
+  border-block-end: var(--rule-hair);
+}
+
+.strip-inner {
+  display: grid;
+  row-gap: var(--space-2);
+  align-content: center;
+  min-height: calc(40px - 2 * var(--space-2));
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink);
+}
+
+.strip-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.strip-start,
+.strip-end,
+.strip-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.strip-more {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.strip-more > li {
+  display: flex;
+  min-width: 0;
+}
+
+/* The nav (tab form): the current page in ink at 600, the other in ink-secondary. */
+.strip-nav {
+  gap: var(--space-3);
+}
+
+.status-strip .strip-lockup-link,
+.status-strip .strip-nav {
+  display: none;
+}
+
+.strip-nav a {
+  color: var(--color-ink-secondary);
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+
+.strip-nav a:hover {
+  color: var(--color-ink);
+  text-decoration: underline 1px;
+  text-underline-offset: 2px;
+}
+
+.strip-nav a[aria-current="page"] {
+  color: var(--color-ink);
+  font-weight: var(--weight-strong);
+}
+
+/* A state: its words in its tone's ink, a 4px bar for caution and critical states that need one,
+   and the 8px device dot before "On-device AI ready". */
+.strip-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.strip-state.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+.strip-state.is-ink {
+  color: var(--color-ink);
+}
+
+.strip-state.is-caution {
+  color: var(--color-caution-ink);
+}
+
+.strip-state.is-critical {
+  color: var(--color-critical-ink);
+}
+
+.strip-state.has-bar {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 4px solid var(--color-caution-mark);
+}
+
+.strip-state.is-critical.has-bar {
+  border-inline-start-color: var(--color-critical-mark);
+}
+
+.strip-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-device);
+}
+
+/* The on-device state is a link to its settings: plain until hovered, like the nav. */
+.strip-link {
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+
+.strip-link:hover {
+  text-decoration: underline 1px;
+  text-underline-offset: 2px;
+}
+
+.text-button.strip-page.is-static {
+  cursor: default;
+}
+
+@container (min-width: 900px) {
+  .strip-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    max-width: var(--content-max);
+    padding-inline: var(--space-4);
+  }
+
+  .strip-main {
+    flex: 1 1 auto;
+  }
+
+  .status-strip .strip-lockup-plain,
+  .status-strip .strip-page {
+    display: none;
+  }
+
+  .status-strip .strip-lockup-link {
+    display: inline-flex;
+  }
+
+  .status-strip .strip-nav {
+    display: flex;
+  }
+}
