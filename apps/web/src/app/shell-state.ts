@@ -16,12 +16,24 @@ import { parseHint } from './runtime.ts';
 
 export type PendingCounts = { queued: number; retryWaiting: number };
 export type OnDeviceShell = { availability: Availability | 'checking'; paused: boolean };
+export type StorageState = 'ok' | 'blocked' | 'blocking' | 'unavailable';
+export type CloudHealth = { appCheckBlocked: boolean; busy: boolean; paused: boolean };
 
 // One plain snapshot of the shell, what the strip's pure item list reads (strip-items.ts).
 export type ShellView = {
   online: boolean;
   pending: PendingCounts;
   onDevice: OnDeviceShell;
+  cloud: CloudHealth;
+  storage: StorageState;
+  updateReady: boolean;
+  appCheckStuck: boolean;
+};
+
+// RED stub: the live root's facts, not yet wired.
+export const bootFacts = {
+  storage: signal<StorageState>('ok'),
+  appCheckStuck: signal(false),
 };
 
 // Where another page's hints arrive: BroadcastChannel 'ratchet' (research P2).
@@ -42,6 +54,9 @@ export type ShellDeps = {
   clock: Clock;
   // Undefined: the page's own BroadcastChannel 'ratchet'; null: none.
   hints?: HintSource | null;
+  storage?: ReadonlySignal<StorageState>;
+  updateReady?: ReadonlySignal<boolean>;
+  appCheckStuck?: ReadonlySignal<boolean>;
   report?: (where: string, error: unknown) => void;
 };
 
@@ -49,6 +64,10 @@ export type ShellState = {
   online: ReadonlySignal<boolean>;
   pending: ReadonlySignal<PendingCounts>;
   onDevice: ReadonlySignal<OnDeviceShell>;
+  cloud: ReadonlySignal<CloudHealth>;
+  storage: ReadonlySignal<StorageState>;
+  updateReady: ReadonlySignal<boolean>;
+  appCheckStuck: ReadonlySignal<boolean>;
   // Connects the runtime: its events, its queue and its availability. Once per shell.
   attach(runtime: ShellRuntime): void;
   stop(): void;
@@ -143,6 +162,11 @@ export function createShellState(deps: ShellDeps): ShellState {
     online: deps.online,
     pending,
     onDevice,
+    // RED stub: inert until GREEN.
+    cloud: signal<CloudHealth>({ appCheckBlocked: false, busy: false, paused: false }),
+    storage: signal<StorageState>('ok'),
+    updateReady: signal(false),
+    appCheckStuck: signal(false),
     attach(next) {
       if (runtime.peek() !== null) return;
       runtime.value = next;
@@ -161,5 +185,9 @@ export function readShell(shell: ShellState): ShellView {
     online: shell.online.value,
     pending: shell.pending.value,
     onDevice: shell.onDevice.value,
+    cloud: shell.cloud.value,
+    storage: shell.storage.value,
+    updateReady: shell.updateReady.value,
+    appCheckStuck: shell.appCheckStuck.value,
   };
 }

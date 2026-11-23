@@ -1,0 +1,291 @@
+import { describe, expect, test } from 'vitest';
+import type { ShellView } from '../app/shell-state.ts';
+import { type Notice, type NoticeState, shellNotices } from './notices.ts';
+
+// The notice stack (UI-SPEC W2, §9.7, §14 E1 to E3 and E6 to E9; D-25, D-28, D-44): critical first,
+// then caution, then neutral, each saying what happened, what still works and what to do, in fixed
+// words keyed by state; never anything from an error, and never a judge token's value.
+const SHELL: ShellView = {
+  online: true,
+  pending: { queued: 0, retryWaiting: 0 },
+  onDevice: { availability: 'available', paused: false },
+  cloud: { appCheckBlocked: false, busy: false, paused: false },
+  storage: 'ok',
+  updateReady: false,
+  appCheckStuck: false,
+};
+
+const QUIET: NoticeState = {
+  ...SHELL,
+  judgeToken: false,
+  updateOpened: false,
+  updateFailed: false,
+  workspaceFailed: false,
+  start: [],
+};
+
+function state(over: Partial<NoticeState>): NoticeState {
+  return { ...QUIET, ...over };
+}
+
+const WITHOUT_NANO = { onDevice: { availability: 'unavailable', paused: false } } as const;
+const ids = (notices: Notice[]) => notices.map((notice) => notice.id);
+
+function only(notices: Notice[]): Notice {
+  expect(notices).toHaveLength(1);
+  return notices[0] as Notice;
+}
+
+describe('nothing to say', () => {
+  test('a working shell shows no notice', () => {
+    expect(shellNotices(QUIET, null)).toEqual([]);
+    expect(shellNotices(QUIET, false)).toEqual([]);
+  });
+});
+
+describe('order (W2)', () => {
+  test('critical (App Check, then storage), then caution (busy, paused), then neutral (update), then the start notices', () => {
+    const everything = state({
+      cloud: { appCheckBlocked: true, busy: true, paused: true },
+      appCheckStuck: true,
+      storage: 'blocked',
+      updateReady: true,
+      start: ['handoff', 'unknown-sample', 'empty-handoff'],
+    });
+    expect(ids(shellNotices(everything, null))).toEqual([
+      'app-check',
+      'app-check-stuck',
+      'storage-blocked',
+      'cloud-busy',
+      'cloud-paused',
+      'update',
+      'unknown-sample',
+      'empty-handoff',
+      'handoff',
+    ]);
+    expect(shellNotices(everything, null).map((notice) => notice.tone)).toEqual([
+      'critical',
+      'critical',
+      'critical',
+      'caution',
+      'caution',
+      'neutral',
+      'neutral',
+      'neutral',
+      'neutral',
+    ]);
+  });
+
+  test('a Workspace that failed to start for another reason is critical, after storage', () => {
+    expect(
+      ids(shellNotices(state({ storage: 'unavailable', workspaceFailed: true }), null)),
+    ).toEqual(['storage-unavailable', 'workspace-failed']);
+  });
+});
+
+describe('E1: App Check blocked', () => {
+  test('with Nano, and no judge token stored', () => {
+    const e1 = only(
+      shellNotices(state({ cloud: { appCheckBlocked: true, busy: false, paused: false } }), null),
+    );
+    expect(e1).toEqual({
+      id: 'app-check',
+      tone: 'critical',
+      first: 'Cloud blocked by App Check.',
+      rest: 'On-device answers still work. Reload Ratchet to retry.',
+      note: 'Judges: add your judge token in Settings, then reload.',
+      action: 'reload',
+      announce: 'assertive',
+    });
+  });
+
+  test('with a judge token stored, its second line says the token in use was refused', () => {
+    const e1 = only(
+      shellNotices(
+        state({ judgeToken: true, cloud: { appCheckBlocked: true, busy: false, paused: false } }),
+        null,
+      ),
+    );
+    expect(e1.note).toBe(
+      'The judge token in use was refused. Check it in Settings, or remove it, then reload.',
+    );
+  });
+
+  test('without Nano, tickets wait on this device', () => {
+    const e1 = only(
+      shellNotices(
+        state({ ...WITHOUT_NANO, cloud: { appCheckBlocked: true, busy: false, paused: false } }),
+        null,
+      ),
+    );
+    expect(e1.first).toBe('Cloud blocked by App Check.');
+    expect(e1.rest).toBe('Tickets wait on this device. Reload Ratchet to retry.');
+  });
+});
+
+describe('D-44: App Check after an offline boot', () => {
+  test('back online with no App Check, the agent reloads to reconnect the cloud', () => {
+    expect(only(shellNotices(state({ appCheckStuck: true }), null))).toEqual({
+      id: 'app-check-stuck',
+      tone: 'critical',
+      first: 'Back online. Reload Ratchet to reconnect the cloud.',
+      rest: 'On-device answers still work.',
+      note: null,
+      action: 'reload',
+      announce: 'assertive',
+    });
+  });
+
+  test('without Nano it never claims on-device answers work', () => {
+    expect(only(shellNotices(state({ ...WITHOUT_NANO, appCheckStuck: true }), null)).rest).toBe(
+      'Tickets wait on this device.',
+    );
+  });
+});
+
+describe('E2 and E3: the cloud busy or paused', () => {
+  test('E2, with and without Nano, announced once and with no action', () => {
+    const busy = { cloud: { appCheckBlocked: false, busy: true, paused: false } };
+    expect(only(shellNotices(state(busy), null))).toEqual({
+      id: 'cloud-busy',
+      tone: 'caution',
+      first: 'The cloud is over its request limit for now.',
+      rest: 'On-device answers still work, and Ratchet retries checks automatically.',
+      note: null,
+      action: null,
+      announce: 'polite',
+    });
+    expect(only(shellNotices(state({ ...busy, ...WITHOUT_NANO }), null)).rest).toBe(
+      'Tickets wait on this device, and Ratchet retries them automatically.',
+    );
+  });
+
+  test('E3, with and without Nano, with Reload Ratchet', () => {
+    const paused = { cloud: { appCheckBlocked: false, busy: false, paused: true } };
+    expect(only(shellNotices(state(paused), null))).toEqual({
+      id: 'cloud-paused',
+      tone: 'caution',
+      first: 'Cloud calls are paused for this project.',
+      rest: 'On-device answers still work, marked unverified. Reload Ratchet later to check again.',
+      note: null,
+      action: 'reload',
+      announce: 'polite',
+    });
+    const without = only(shellNotices(state({ ...paused, ...WITHOUT_NANO }), null));
+    expect(without.first).toBe(
+      'Cloud calls are paused for this project, so tickets can’t be answered here right now.',
+    );
+    expect(without.rest).toBe('Reload Ratchet later to check again.');
+  });
+});
+
+describe('E6: an update waits for a click', () => {
+  test('with no ticket open it shows on its own', () => {
+    expect(only(shellNotices(state({ updateReady: true }), null))).toEqual({
+      id: 'update',
+      tone: 'neutral',
+      first: 'A new version of Ratchet is ready.',
+      rest: null,
+      note: null,
+      action: 'update',
+      announce: null,
+    });
+  });
+
+  test('with a ticket open it waits until the strip opens it', () => {
+    expect(shellNotices(state({ updateReady: true }), false)).toEqual([]);
+    expect(shellNotices(state({ updateReady: true }), true)).toEqual([]);
+  });
+
+  test('opened over a ticket not yet reviewed, it asks to reload when the ticket is done', () => {
+    const e6 = only(shellNotices(state({ updateReady: true, updateOpened: true }), false));
+    expect(e6.first).toBe('A new version of Ratchet is ready.');
+    expect(e6.rest).toBe('Reload Ratchet when you finish this ticket.');
+  });
+
+  test('opened over a reviewed ticket, it only says the update is ready', () => {
+    const e6 = only(shellNotices(state({ updateReady: true, updateOpened: true }), true));
+    expect(e6.first).toBe('A new version of Ratchet is ready.');
+    expect(e6.rest).toBeNull();
+  });
+
+  test('a failed update says so and offers to try again', () => {
+    const e6 = only(
+      shellNotices(state({ updateReady: true, updateOpened: true, updateFailed: true }), false),
+    );
+    expect(e6).toMatchObject({
+      first: 'The update didn’t load.',
+      rest: 'Reload Ratchet to try again.',
+      action: 'update',
+    });
+  });
+
+  test('no update, no notice, however it was asked for', () => {
+    expect(shellNotices(state({ updateOpened: true }), null)).toEqual([]);
+  });
+});
+
+describe('E7 to E9: storage', () => {
+  test('E7, blocked by an older version elsewhere', () => {
+    expect(only(shellNotices(state({ storage: 'blocked' }), null))).toEqual({
+      id: 'storage-blocked',
+      tone: 'critical',
+      first: 'Another Ratchet tab or panel is using an older version.',
+      rest: 'Close the other Ratchet tabs and panels, then reload this one.',
+      note: null,
+      action: 'reload',
+      announce: 'assertive',
+    });
+  });
+
+  test('E8, a newer version opened elsewhere', () => {
+    expect(only(shellNotices(state({ storage: 'blocking' }), null))).toMatchObject({
+      id: 'storage-blocking',
+      tone: 'critical',
+      first: 'A newer version of Ratchet opened in another tab or panel.',
+      rest: 'Reload this one to keep your tickets in sync.',
+      action: 'reload',
+      announce: 'assertive',
+    });
+  });
+
+  test('E9, no storage at all', () => {
+    expect(only(shellNotices(state({ storage: 'unavailable' }), null))).toMatchObject({
+      id: 'storage-unavailable',
+      tone: 'critical',
+      first: 'Ratchet can’t use this browser’s storage, so it can’t keep tickets or learn.',
+      rest: 'Allow site data for this site, then reload.',
+      action: 'reload',
+      announce: 'assertive',
+    });
+  });
+});
+
+describe('the Workspace’s own notices', () => {
+  test('an unknown sample and an empty handoff can be dismissed; the handoff notice cannot', () => {
+    const notices = shellNotices(
+      state({ start: ['handoff', 'empty-handoff', 'unknown-sample'] }),
+      false,
+    );
+    expect(notices.map(({ id, first, rest, action }) => ({ id, first, rest, action }))).toEqual([
+      {
+        id: 'unknown-sample',
+        first: 'That sample ticket isn’t available.',
+        rest: 'Pick one below.',
+        action: 'dismiss',
+      },
+      {
+        id: 'empty-handoff',
+        first: 'The page sent no text.',
+        rest: 'Select the ticket text, then try again.',
+        action: 'dismiss',
+      },
+      {
+        id: 'handoff',
+        first: 'New ticket from the page.',
+        rest: 'The previous one is in Recent.',
+        action: null,
+      },
+    ]);
+  });
+});

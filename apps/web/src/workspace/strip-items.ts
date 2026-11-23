@@ -9,10 +9,20 @@ import { plural } from './format.ts';
 // secondary: ink-secondary; ink; caution: caution ink; critical: critical ink.
 export type StripTone = 'secondary' | 'ink' | 'caution' | 'critical';
 
-export type StripAction = { kind: 'link'; href: string; label: string };
+export type StripAction =
+  | { kind: 'link'; href: string; label: string }
+  | { kind: 'open-update' }
+  | { kind: 'focus-notice'; notice: 'app-check' | 'app-check-stuck' };
 
 export type StripItem = {
-  id: 'on-device' | 'connectivity' | 'pending';
+  id:
+    | 'on-device'
+    | 'connectivity'
+    | 'pending'
+    | 'cloud-blocked'
+    | 'cloud-busy'
+    | 'cloud-paused'
+    | 'update';
   text: string;
   tone: StripTone;
   // The 4 px bar in the tone's mark colour (W1's caution bar).

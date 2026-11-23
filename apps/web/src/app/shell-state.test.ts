@@ -10,7 +10,7 @@ import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbJobQueue, type JobRecord } from '../adapters/job-queue.ts';
-import { createShellState, type ShellState } from './shell-state.ts';
+import { bootFacts, createShellState, type ShellState, type StorageState } from './shell-state.ts';
 
 // The shell's state (UI-SPEC W1, W13; D-25) against the real IndexedDB queue on fake-indexeddb:
 // pending work is the queue's own count, and the shell recounts it when this page's check events,
@@ -27,17 +27,51 @@ afterEach(async () => {
   names.clear();
 });
 
-// A clock that stays at NOW unless the test moves it; nothing here sleeps.
-function fixedClock(): Clock {
-  return { now: () => NOW, sleep: () => new Promise(() => {}) };
+// A clock whose time moves only when the test says so; sleeps resolve as it passes them.
+function manualClock(start = NOW) {
+  let now = start;
+  const sleeps = new Set<{ at: number; resolve: () => void }>();
+  const clock: Clock & { advance(ms: number): void } = {
+    now: () => now,
+    sleep(ms, signal) {
+      return new Promise<void>((resolve, reject) => {
+        const entry = { at: now + Math.max(0, ms), resolve };
+        sleeps.add(entry);
+        signal?.addEventListener(
+          'abort',
+          () => {
+            sleeps.delete(entry);
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    },
+    advance(ms) {
+      now += ms;
+      for (const entry of [...sleeps]) {
+        if (entry.at > now) continue;
+        sleeps.delete(entry);
+        entry.resolve();
+      }
+    },
+  };
+  return clock;
 }
 
-async function rig(options: { availability?: Availability | 'checking' } = {}) {
+type RigOptions = {
+  availability?: Availability | 'checking';
+  storage?: StorageState;
+  updateReady?: boolean;
+  appCheckStuck?: boolean;
+};
+
+async function rig(options: RigOptions = {}) {
   const name = `shell-${crypto.randomUUID()}`;
   names.add(name);
   const db = await openRatchetDb(name);
   connections.push(db);
-  const clock = fixedClock();
+  const clock = manualClock();
   const jobs = createIdbJobQueue(db, { clock, rng: { next: () => 0.5 } });
   const listeners = new Set<(event: TicketEvent) => void>();
   const health: RouterHealth = {
@@ -60,15 +94,45 @@ async function rig(options: { availability?: Availability | 'checking' } = {}) {
   };
   const hints = new EventTarget();
   const online = signal(true);
-  const shell = createShellState({ online, clock, hints });
+  const storage = signal<StorageState>(options.storage ?? 'ok');
+  const updateReady = signal(options.updateReady ?? false);
+  const appCheckStuck = signal(options.appCheckStuck ?? false);
+  const shell = createShellState({ online, clock, hints, storage, updateReady, appCheckStuck });
   shells.push(shell);
   let seq = 0;
   const emit = (body: TicketEventBody) => {
-    const event = { ...body, v: 1, ticketId: 't1', seq: seq++, at: NOW } as TicketEvent;
+    const event = { ...body, v: 1, ticketId: 't1', seq: seq++, at: clock.now() } as TicketEvent;
     for (const listener of listeners) listener(event);
   };
   const hint = (data: unknown) => hints.dispatchEvent(new MessageEvent('message', { data }));
-  return { db, runtime, shell, online, emit, hint };
+  return {
+    db,
+    runtime,
+    shell,
+    online,
+    emit,
+    hint,
+    clock,
+    health,
+    storage,
+    updateReady,
+    appCheckStuck,
+  };
+}
+
+// A cloud call's failure as the router reports it: only its status and code matter.
+function cloudFailed(status: number | undefined, code = 'fetch-error'): TicketEventBody {
+  return {
+    type: 'cloud.unavailable',
+    kind: 'triage',
+    error: {
+      tier: 'cloud',
+      name: 'FirebaseError',
+      code,
+      ...(status === undefined ? {} : { status }),
+      message: 'whatever the service said, which the shell never shows',
+    },
+  };
 }
 
 function job(id: string, state: JobRecord['state'], notBefore: number): JobRecord {
@@ -212,5 +276,105 @@ describe('the on-device state (W1, ONB-01)', () => {
     emit({ type: 'device.unavailable', reason: 'nano_unavailable', detail: 'error', error: null });
     emit({ type: 'device.unavailable', reason: 'nano_missing', detail: 'missing', error: null });
     expect(shell.onDevice.value.paused).toBe(false);
+  });
+});
+
+describe('the cloud’s state, from the router’s events and health (D-28, Pitfall 4)', () => {
+  const CLEAR = { appCheckBlocked: false, busy: false, paused: false };
+
+  test('starts clear', async () => {
+    const { runtime, shell } = await rig();
+    shell.attach(runtime);
+    expect(shell.cloud.value).toEqual(CLEAR);
+  });
+
+  test('a 401 or 403, or an appCheck/ code, blocks it by App Check', async () => {
+    for (const failure of [
+      cloudFailed(401),
+      cloudFailed(403),
+      cloudFailed(undefined, 'appCheck/throttled'),
+    ]) {
+      const { runtime, shell, emit } = await rig();
+      shell.attach(runtime);
+      emit(failure);
+      expect(shell.cloud.value).toEqual({ ...CLEAR, appCheckBlocked: true });
+    }
+  });
+
+  test('a 429 makes it busy and a 402 pauses it', async () => {
+    const busy = await rig();
+    busy.shell.attach(busy.runtime);
+    busy.emit(cloudFailed(429));
+    expect(busy.shell.cloud.value).toEqual({ ...CLEAR, busy: true });
+    const paused = await rig();
+    paused.shell.attach(paused.runtime);
+    paused.emit(cloudFailed(402));
+    expect(paused.shell.cloud.value).toEqual({ ...CLEAR, paused: true });
+  });
+
+  test('other failures, and a skip during the router’s backoff, change nothing', async () => {
+    const { runtime, shell, emit } = await rig();
+    shell.attach(runtime);
+    emit(cloudFailed(500));
+    emit(cloudFailed(undefined, 'error'));
+    emit({ type: 'cloud.unavailable', kind: 'cue', error: null });
+    emit({ type: 'cloud.timeout', kind: 'triage', deadlineMs: 8_000 });
+    expect(shell.cloud.value).toEqual(CLEAR);
+  });
+
+  test('a cloud answer clears blocked and busy; paused lasts as the router’s own block does', async () => {
+    const { runtime, shell, emit } = await rig();
+    shell.attach(runtime);
+    emit(cloudFailed(403));
+    emit(cloudFailed(429));
+    emit(cloudFailed(402));
+    emit({ type: 'cloud.done', kind: 'triage', latencyMs: 1_200 });
+    expect(shell.cloud.value).toEqual({ ...CLEAR, paused: true });
+  });
+
+  test('busy ends when the router’s backoff does', async () => {
+    const { runtime, shell, emit, clock, health } = await rig();
+    shell.attach(runtime);
+    health.blockedUntil = NOW + 30_000;
+    emit(cloudFailed(429));
+    expect(shell.cloud.value.busy).toBe(true);
+    clock.advance(29_999);
+    await Promise.resolve();
+    expect(shell.cloud.value.busy).toBe(true);
+    clock.advance(1);
+    await vi.waitFor(() => expect(shell.cloud.value.busy).toBe(false));
+  });
+
+  test('a backoff the router extends keeps it busy until the new end', async () => {
+    const { runtime, shell, emit, clock, health } = await rig();
+    shell.attach(runtime);
+    health.blockedUntil = NOW + 30_000;
+    emit(cloudFailed(429));
+    health.blockedUntil = NOW + 60_000;
+    clock.advance(30_000);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(shell.cloud.value.busy).toBe(true);
+    clock.advance(30_000);
+    await vi.waitFor(() => expect(shell.cloud.value.busy).toBe(false));
+  });
+});
+
+describe('what the live root and the service worker report', () => {
+  test('storage, a waiting update and a stuck App Check pass through as they change', async () => {
+    const { shell, storage, updateReady, appCheckStuck } = await rig();
+    expect(shell.storage.value).toBe('ok');
+    expect(shell.updateReady.value).toBe(false);
+    expect(shell.appCheckStuck.value).toBe(false);
+    storage.value = 'blocking';
+    updateReady.value = true;
+    appCheckStuck.value = true;
+    expect(shell.storage.value).toBe('blocking');
+    expect(shell.updateReady.value).toBe(true);
+    expect(shell.appCheckStuck.value).toBe(true);
+  });
+
+  test('the live root’s boot facts start clear', () => {
+    expect(bootFacts.storage.value).toBe('ok');
+    expect(bootFacts.appCheckStuck.value).toBe(false);
   });
 });

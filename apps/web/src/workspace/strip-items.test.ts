@@ -8,6 +8,10 @@ const SHELL: ShellView = {
   online: true,
   pending: { queued: 0, retryWaiting: 0 },
   onDevice: { availability: 'available', paused: false },
+  cloud: { appCheckBlocked: false, busy: false, paused: false },
+  storage: 'ok',
+  updateReady: false,
+  appCheckStuck: false,
 };
 
 function shell(over: Partial<ShellView>): ShellView {
@@ -107,5 +111,68 @@ describe('the on-device state (W1, ONB-01)', () => {
     expect(stripItems(SHELL, 'panel')[0]?.action).toMatchObject({
       href: '/app/settings?surface=panel#on-device-ai',
     });
+  });
+});
+
+describe('the cloud and updates (W1, §14)', () => {
+  const blocked = { cloud: { appCheckBlocked: true, busy: false, paused: false } };
+
+  test('App Check blocked reads "Cloud blocked" in critical with its bar, and moves focus to E1', () => {
+    expect(item(shell(blocked), 'cloud-blocked')).toEqual({
+      id: 'cloud-blocked',
+      text: 'Cloud blocked',
+      tone: 'critical',
+      bar: true,
+      dot: false,
+      action: { kind: 'focus-notice', notice: 'app-check' },
+    });
+  });
+
+  test('an App Check that never loaded after an offline boot is blocked too, pointing at its notice', () => {
+    expect(item(shell({ appCheckStuck: true }), 'cloud-blocked')?.action).toEqual({
+      kind: 'focus-notice',
+      notice: 'app-check-stuck',
+    });
+    expect(item(shell({ ...blocked, appCheckStuck: true }), 'cloud-blocked')?.action).toMatchObject(
+      { notice: 'app-check' },
+    );
+  });
+
+  test('busy and paused read in caution with no bar and no action', () => {
+    expect(
+      item(shell({ cloud: { appCheckBlocked: false, busy: true, paused: false } }), 'cloud-busy'),
+    ).toMatchObject({ text: 'Cloud busy', tone: 'caution', bar: false, action: null });
+    expect(
+      item(shell({ cloud: { appCheckBlocked: false, busy: false, paused: true } }), 'cloud-paused'),
+    ).toMatchObject({ text: 'Cloud paused', tone: 'caution', bar: false, action: null });
+  });
+
+  test('a waiting update reads "Update ready", which opens its notice', () => {
+    expect(item(shell({ updateReady: true }), 'update')).toMatchObject({
+      text: 'Update ready',
+      tone: 'ink',
+      action: { kind: 'open-update' },
+    });
+  });
+
+  test('everything at once keeps W1’s order', () => {
+    expect(
+      texts(
+        shell({
+          online: false,
+          pending: { queued: 2, retryWaiting: 0 },
+          cloud: { appCheckBlocked: true, busy: true, paused: true },
+          updateReady: true,
+        }),
+      ),
+    ).toEqual([
+      'On-device AI ready',
+      'Offline',
+      '2 checks waiting for connection',
+      'Cloud blocked',
+      'Cloud busy',
+      'Cloud paused',
+      'Update ready',
+    ]);
   });
 });
