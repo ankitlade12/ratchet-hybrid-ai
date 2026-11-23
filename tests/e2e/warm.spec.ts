@@ -8,7 +8,7 @@ import { expect, fakeNanoCreates, test } from './fixtures.ts';
 // request. Real Nano's cold and warm times are measured in plan 03-14's live check, not here: this
 // Chrome has no Nano, so these timings are the fake's.
 const ANSWER = JSON.stringify({
-  category: 'other',
+  category: 'shipping_delay',
   urgency: 'low',
   sentiment: 'neutral',
   order_id: '',
