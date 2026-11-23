@@ -253,6 +253,28 @@
   }
 }
 
+/* The tab's record sets the route receipt beside the field rows (receipt.css draws its column rule)
+   once the record column has room for both, about 640px (a 1280px tab): the record ends a
+   receipt's height sooner, so the draft's first paragraph shows above its Copy row at 1280 × 800
+   (finish verdict 1, R1; UI-SPEC A16). A narrower tab and the panel keep the stacked record. A
+   note between the fields and the receipt (W6) keeps the panel's order: the receipt then follows
+   it at the card's width. */
+@container record-column (min-width: 640px) {
+  .record-card:has(> .record-fields + .receipt) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  /* Every other part spans both columns; :where() keeps this rule below the two placements. */
+  .record-card:where(:has(> .record-fields + .receipt)) > * {
+    grid-column: 1 / -1;
+  }
+
+  .record-card > .record-fields:has(+ .receipt) {
+    grid-column: 1;
+    align-self: start;
+  }
+}
+
 .field-row {
   display: contents;
 }

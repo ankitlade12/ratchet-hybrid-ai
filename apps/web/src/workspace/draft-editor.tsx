@@ -3,11 +3,13 @@
 // The textarea's own background is transparent, so each unfilled [placeholder] shows through in the
 // caution field with a 1 px caution-mark underline while the textarea draws the text itself; the
 // draft check lists each one by name, so colour is never the only signal. The backdrop scrolls with
-// the textarea. Read-only while the draft streams; Esc hands focus back to the card. Fixture-safe:
-// preact only, and the placeholder pattern from the draft check.
-import type { Ref } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+// the textarea. Read-only while the draft streams; Esc hands focus back to the card. In the tab its
+// box fits the viewport above the card's Copy row (draft-fit.ts). Fixture-safe: preact only, the
+// placeholder pattern from the draft check, and the pure fit.
+import type { Ref, RefObject } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { PLACEHOLDER_PATTERN } from './draft-check.ts';
+import { fitEditorHeight } from './draft-fit.ts';
 
 export type DraftEditorProps = {
   value: string;
@@ -20,7 +22,75 @@ export type DraftEditorProps = {
   onEscape(): void;
   // A copy event from the editor (the clipboard fallback, W11).
   onCopy?(event: ClipboardEvent): void;
+  // The draft card: in the tab the editor's box ends where this card's Copy row ends at the
+  // viewport's bottom edge (finish verdict 1, R1; UI-SPEC A16).
+  fitWithin?: RefObject<HTMLElement | null>;
 };
+
+// The tab layout (UI-SPEC §7): the fit applies there only; the panel keeps W11's sizes.
+const TAB_LAYOUT = '(min-width: 900px)';
+
+// The editor's fitted height in the tab, or null (draft-fit.ts). It measures as if the page were at
+// its top, so scrolling never moves it, and again whenever the page, the card or the record above
+// it changes size. A resize runs the measure in the next frame, so the fit it applies is never a
+// size change inside the observer's own callback.
+function useTabFit(
+  box: RefObject<HTMLDivElement | null>,
+  area: RefObject<HTMLTextAreaElement | null>,
+  card: RefObject<HTMLElement | null> | undefined,
+): number | null {
+  const [fit, setFit] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const within = card?.current ?? null;
+    const own = box.current;
+    if (within === null || own === null) return;
+    const tab = window.matchMedia(TAB_LAYOUT);
+    const px = (value: string) => Number.parseFloat(value);
+    const measure = () => {
+      const editor = area.current;
+      if (!tab.matches || editor === null) {
+        setFit(null);
+        return;
+      }
+      const at = own.getBoundingClientRect();
+      const style = getComputedStyle(editor);
+      const viewport = document.documentElement.clientHeight;
+      setFit(
+        fitEditorHeight({
+          viewport,
+          editorTop: at.top + window.scrollY,
+          tail: within.getBoundingClientRect().bottom - at.bottom,
+          cap: Math.min(0.6 * viewport, 480),
+          fontSize: px(style.fontSize),
+          lineHeight: px(style.lineHeight),
+          paddingTop: px(style.paddingTop),
+          paddingBottom: px(style.paddingBottom),
+          borderTop: px(style.borderTopWidth),
+          borderBottom: px(style.borderBottomWidth),
+        }),
+      );
+    };
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    const observer = new ResizeObserver(later);
+    for (const element of [document.body, ...(within.parentElement?.children ?? [within])]) {
+      observer.observe(element);
+    }
+    window.addEventListener('resize', later);
+    tab.addEventListener('change', later);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('resize', later);
+      tab.removeEventListener('change', later);
+    };
+  }, [box, area, card]);
+  return fit;
+}
 
 type Piece = { key: string; text: string; mark: boolean };
 
@@ -64,9 +134,12 @@ export function DraftEditor({
   onInput,
   onEscape,
   onCopy,
+  fitWithin,
 }: DraftEditorProps) {
   const backdrop = useRef<HTMLDivElement>(null);
   const own = useRef<HTMLTextAreaElement | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const fit = useTabFit(box, own, fitWithin);
 
   // The backdrop follows the textarea's scroll, so the marks stay under their words.
   function follow() {
@@ -79,7 +152,12 @@ export function DraftEditor({
   useLayoutEffect(follow, [value]);
 
   return (
-    <div class="draft-editor-box">
+    <div
+      ref={box}
+      class="draft-editor-box"
+      data-fit={fit === null ? undefined : ''}
+      style={fit === null ? undefined : { '--draft-fit': `${fit}px` }}
+    >
       <div ref={backdrop} class="draft-backdrop" aria-hidden="true">
         <MarkedText text={value} />
         {/* A last line break keeps its line, as it does in the textarea. */}

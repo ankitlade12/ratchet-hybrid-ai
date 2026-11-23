@@ -428,6 +428,52 @@ async function streaming(
   await context.close();
 }
 
+// R1 (finish verdict 1; UI-SPEC A16), in the tab at the top of the page: the record sets its receipt
+// beside the field rows; the draft's editor ends above its Copy row and opens at the greeting,
+// showing whole lines (under the last one only the next line's leading, where no letter is), at
+// least four of them; the check and Copy draft are in view; and nothing sticks over the draft.
+async function tabFit(page: Page, v: Variant): Promise<void> {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const fields = await record(page).locator('.record-fields').boundingBox();
+  const receipt = await record(page).locator('.receipt').boundingBox();
+  expect(receipt?.x ?? 0).toBeGreaterThan((fields?.x ?? 0) + (fields?.width ?? 0));
+  expect(Math.abs((receipt?.y ?? 0) - (fields?.y ?? 100))).toBeLessThanOrEqual(8);
+  const fit = await draftCard(page).evaluate((card) => {
+    const editor = card.querySelector<HTMLTextAreaElement>('textarea.draft-editor');
+    const row = card.querySelector<HTMLElement>('.draft-copy-row');
+    if (editor === null || row === null) return null;
+    const box = editor.getBoundingClientRect();
+    const style = getComputedStyle(editor);
+    const px = (value: string) => Number.parseFloat(value);
+    const line = px(style.lineHeight);
+    const inside =
+      box.height - px(style.borderTopWidth) - px(style.paddingTop) - px(style.borderBottomWidth);
+    return {
+      editorBottom: box.bottom,
+      rowTop: row.getBoundingClientRect().top,
+      rowBottom: row.getBoundingClientRect().bottom,
+      sticky: getComputedStyle(row).position,
+      scrollTop: editor.scrollTop,
+      lines: Math.floor(inside / line),
+      peek: inside - Math.floor(inside / line) * line,
+      leading: (line - px(style.fontSize)) / 2,
+    };
+  });
+  expect(fit).not.toBeNull();
+  expect(fit?.editorBottom ?? 1e6).toBeLessThanOrEqual(fit?.rowTop ?? 0);
+  expect(fit?.rowBottom ?? 1e6).toBeLessThanOrEqual(v.height);
+  expect(fit?.sticky).toBe('static');
+  expect(fit?.scrollTop).toBe(0);
+  expect(fit?.lines ?? 0).toBeGreaterThanOrEqual(4);
+  expect(fit?.peek ?? 1e6).toBeLessThanOrEqual((fit?.leading ?? 0) + 0.01);
+  await expect(draftCard(page).getByText('Check before you copy', { exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(draftCard(page).getByRole('button', { name: /^Copy draft/ })).toBeInViewport({
+    ratio: 1,
+  });
+}
+
 async function deviceFinal(
   browser: Browser,
   baseURL: string | undefined,
@@ -653,12 +699,13 @@ test.describe('streaming and final answers (SS07 to SS16, SS43, SS49)', () => {
         'trusted 96% (n=180) · verified',
       );
       // Amendment A1: in the panel the whisker takes its own line at the receipt's width, with the
-      // words under it; in the tab it is 240 px with the words beside it. Both print the trust
-      // needed at its line, and no unit of a trust sentence splits across two lines.
-      for (const line of [
-        record(page).locator('.receipt-trust'),
-        draftCard(page).locator('.receipt-trust'),
-      ]) {
+      // words under it; in the tab it is 240 px with the words beside it, except beside the
+      // record's field rows (A16), where the words go under it. Both print the trust needed at its
+      // line, and no unit of a trust sentence splits across two lines.
+      for (const [which, line] of [
+        ['record', record(page).locator('.receipt-trust')],
+        ['draft', draftCard(page).locator('.receipt-trust')],
+      ] as const) {
         await expect(line.locator('.whisker-gate-label')).toHaveText('90% needed');
         const geometry = await line.evaluate((element) => {
           const box = (selector: string) =>
@@ -682,11 +729,15 @@ test.describe('streaming and final answers (SS07 to SS16, SS43, SS49)', () => {
         if (v.panel) {
           expect(geometry.whisker.width).toBeCloseTo(geometry.width, 0);
           expect(geometry.words.top).toBeGreaterThanOrEqual(geometry.whisker.bottom);
+        } else if (which === 'record') {
+          expect(geometry.whisker.width).toBe(240);
+          expect(geometry.words.top).toBeGreaterThanOrEqual(geometry.whisker.bottom);
         } else {
           expect(geometry.whisker.width).toBe(240);
           expect(geometry.words.left).toBeGreaterThan(geometry.whisker.right);
         }
       }
+      if (!v.panel) await tabFit(page, v);
       await shot(page, 'SS10', v, { focus: record(page) });
       if (v.key !== '320-light') {
         // The packet's named Workspace captures: the receipt and whisker with the draft card.

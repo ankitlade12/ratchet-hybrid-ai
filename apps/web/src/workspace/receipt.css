@@ -138,6 +138,30 @@
   }
 }
 
+/* Beside the field rows (record-card.css; amendment A16): a hairline column rule on its start edge in
+   place of the rule above it, running out to the card's end edge, and its lines set as the panel
+   sets them: the whisker, the trust sentence under it, then "Explain this answer". */
+@container record-column (min-width: 640px) {
+  .record-card > .record-fields + .receipt {
+    grid-column: 2;
+    align-self: start;
+    margin-inline: 0 calc(-1 * var(--space-3));
+    margin-block: calc(-1 * var(--space-2));
+    border-top: 0;
+    border-inline-start: var(--rule-hair);
+  }
+
+  .record-card > .record-fields + .receipt:has(> .receipt-explain) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .record-card > .record-fields + .receipt > .receipt-explain {
+    grid-column: 1;
+    grid-row: auto;
+    margin-block-start: var(--space-1);
+  }
+}
+
 .receipt-explain .chevron {
   flex: none;
   transition: rotate var(--dur-fast) var(--ease);

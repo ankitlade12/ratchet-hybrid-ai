@@ -376,6 +376,13 @@ function Card({
     if (element !== null && state.kind === 'streaming') element.scrollTop = element.scrollHeight;
   }, [draft?.text]);
 
+  // Once it is done, the editor opens at the greeting: the agent reads the reply from its top, and
+  // in the tab's fitted box the first paragraph is what shows (finish verdict 1, R1).
+  useEffect(() => {
+    const element = editor.current;
+    if (element !== null && state.kind === 'done') element.scrollTop = 0;
+  }, [state.kind]);
+
   // "Copied" for 2 s, then the label again.
   useEffect(() => {
     if (copiedUntil === null) return;
@@ -578,6 +585,7 @@ function Card({
         onInput={edit}
         onEscape={() => card.current?.focus()}
         onCopy={copiedFromEditor}
+        fitWithin={card}
       />
     );
   }
@@ -674,8 +682,8 @@ function Card({
       )}
       {body()}
       {/* The Copy row: the check, its notes, and Copy and Regenerate or their inline confirm. In
-          the tab it stays in view at the viewport's bottom edge while the card runs past it
-          (finish review W8, amendment A7). */}
+          the tab the editor above it fits the viewport, so the row is in view under the draft
+          and covers none of it (finish verdict 1, R1; UI-SPEC A16). */}
       {(state.kind === 'done' || unsaved || (live && fallback) || acting) && (
         <div class="draft-copy-row">
           {check()}
