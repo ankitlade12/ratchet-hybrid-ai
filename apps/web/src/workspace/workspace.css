@@ -1,0 +1,279 @@
+/* The Workspace route (UI-SPEC §7, W2 to W5, W16), tokens only. The panel layout is one column in
+   reading order: notices, the ticket (the paste well with its hints and samples, or the ticket
+   view), the record, then the review strip. From 900px the tab layout keeps that DOM order and
+   places the review strip in the left column under the ticket, so the tab order stays the reading
+   order of §15.2 in both layouts. The base .workspace grid stays in styles/app.css, because the
+   app-shell skeleton in the entry chunk uses it too. */
+
+.workspace-ticket,
+.workspace-record {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+.workspace-notices {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (min-width: 900px) {
+  /* No row gap: an empty notice row must take no space, so spacing comes from margins. */
+  .workspace {
+    grid-template-rows: auto auto 1fr;
+    row-gap: 0;
+  }
+
+  .workspace-notices {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-block-end: var(--space-3);
+  }
+
+  .workspace-ticket {
+    grid-column: 1;
+    grid-row: 2;
+    gap: var(--space-3);
+  }
+
+  .workspace-record {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    gap: var(--space-3);
+  }
+
+  .workspace .review-strip {
+    grid-column: 1;
+    grid-row: 3;
+    margin-block-start: var(--space-3);
+  }
+}
+
+/* W4: the paste well. */
+.field-label {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.paste-input {
+  box-sizing: border-box;
+  width: 100%;
+  field-sizing: content;
+  min-height: 128px;
+  max-height: 320px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-sunken);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  caret-color: var(--color-ink);
+  scrollbar-color: var(--color-rule-strong) transparent;
+  resize: vertical;
+}
+
+.paste-input::placeholder {
+  color: var(--color-ink-secondary);
+}
+
+@media (min-width: 900px) {
+  .paste-input {
+    max-height: 480px;
+  }
+}
+
+.paste-count {
+  margin: 0;
+  justify-self: end;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--color-ink-secondary);
+}
+
+.paste-count.is-over {
+  color: var(--color-critical-ink);
+}
+
+.paste-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* W3: the hint lines under the paste well, aligned with the card's text. */
+.start-hints {
+  display: grid;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+}
+
+.start-hints p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.start-hints kbd {
+  font: inherit;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--color-ink);
+}
+
+/* W3: the sample tickets, 32px under the hint lines: full-width outline rows on the ground. */
+.sample-list {
+  display: grid;
+  margin-block-start: var(--space-4);
+}
+
+@media (min-width: 900px) {
+  .sample-list {
+    margin-block-start: var(--space-3);
+  }
+}
+
+.sample-list-title,
+.sample-list-caption {
+  margin: 0;
+  padding-inline: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.sample-list-title {
+  font-weight: var(--weight-strong);
+}
+
+.sample-list-caption {
+  color: var(--color-ink-secondary);
+}
+
+.sample-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sample-row {
+  box-sizing: border-box;
+  display: grid;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.sample-row:hover {
+  background: var(--color-surface);
+}
+
+.sample-row:active {
+  background: var(--color-rule);
+}
+
+.sample-subject,
+.sample-caption {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.sample-subject {
+  font-weight: var(--weight-strong);
+}
+
+.sample-caption {
+  color: var(--color-ink-secondary);
+}
+
+/* W5: the ticket view. The text keeps every line break and wraps anything, at 72ch at most. */
+.ticket-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ticket-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.ticket-time {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.ticket-text {
+  max-width: 72ch;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ticket-removed {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  color: var(--color-ink-secondary);
+}
+
+.ticket-more {
+  justify-self: start;
+}
+
+.ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The panel cuts the text hard at four lines, with no fade (gradients are banned); the tab shows
+   it all, so the toggle exists only in the panel layout. */
+@media (max-width: 899.98px) {
+  .ticket-text.is-clamped {
+    max-height: 4lh;
+    overflow: hidden;
+  }
+}
+
+@media (min-width: 900px) {
+  .ticket-more {
+    display: none;
+  }
+}
+
+/* §7: the tab layout's empty right column teaches what will appear there. */
+.teaching-card {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .teaching-card {
+    display: grid;
+  }
+}
+
+.teaching-card p {
+  margin: 0;
+  max-width: 60ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}

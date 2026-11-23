@@ -50,7 +50,12 @@ const FORBIDDEN: readonly RegExp[] = [
 ];
 
 async function triage(page: Page, text: string): Promise<void> {
-  await page.getByLabel('Ticket text').fill(text);
+  // The paste well gives way to the ticket view; New ticket brings it back (UI-SPEC W4, W5).
+  const well = page.getByLabel('Ticket text');
+  const next = page.getByRole('button', { name: /^New ticket/ });
+  await expect(well.or(next)).toBeVisible();
+  if (!(await well.isVisible())) await next.click();
+  await well.fill(text);
   await page.getByRole('button', { name: /^Triage ticket/ }).click();
 }
 

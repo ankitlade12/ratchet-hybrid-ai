@@ -136,6 +136,25 @@ describe('the sample tickets (W3)', () => {
     }
   });
 
+  test('every capitalized name in a sample is new to both datasets, except the store’s and dates', () => {
+    const corpus = [...stream.tickets, ...frozen.tickets]
+      .map((ticket) => `${ticket.subject}\n${ticket.body}`.toLowerCase())
+      .join('\n');
+    // Runs of two or more capitalized words: people, products, companies, places.
+    const PHRASE = /\b[A-Z][a-z]+(?: (?:& )?[A-Z][A-Za-z]+)+/g;
+    // The made-up store is every ticket's store; greetings and weekdays are not names.
+    const SHARED =
+      /^(?:(?:Hello|Hi|On|The|Your|My) )?(?:Northwind Outfitters(?: Support| Orders)?|Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/;
+    for (const { id, text } of SAMPLES) {
+      for (const phrase of new Set(text.match(PHRASE) ?? [])) {
+        if (SHARED.test(phrase)) continue;
+        expect(corpus.includes(phrase.toLowerCase()), `${id}: "${phrase}" is in a dataset`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
   test('sampleById finds each sample by its id, and nothing else', () => {
     for (const [id] of TABLE) expect(sampleById(id)?.id).toBe(id);
     for (const id of ['nope', '', 'CHARGED-TWICE', '__proto__', 'constructor', 'toString']) {
