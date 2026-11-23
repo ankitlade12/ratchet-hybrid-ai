@@ -1,0 +1,238 @@
+/* The front door (UI-SPEC §24; 03-DESIGN.md §9), tokens only. The page is the agent's desk on the
+   ground: a 56px top bar, then the claim column with the primary action and the sample chips, and
+   from 1024px Ratchet's side panel docked at the desk's right edge at its true 400px width, full
+   desk height, cut at its bottom like a real panel showing its top. Narrower, the panel stacks
+   under the samples as one card of natural height. */
+
+.landing {
+  min-height: 100svh;
+}
+
+/* Anchor links scroll smoothly; tokens.css makes every jump instant under reduced motion. */
+html:has(.landing) {
+  scroll-behavior: smooth;
+}
+
+.landing a.button {
+  text-decoration: none;
+}
+
+/* The landing's primary action is 36px in the top bar and on the desk, at every width. */
+.landing .button {
+  min-height: 36px;
+}
+
+/* The top bar: 56px on the ground with a hairline below; not sticky. */
+.landing-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: 56px;
+  padding: 0 var(--space-4);
+  border-block-end: var(--rule-hair);
+}
+
+.landing-bar-end,
+.landing-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.landing-nav .text-button {
+  white-space: nowrap;
+}
+
+/* The desk: one column, at most 640px wide. Stacked, the column and the panel card share it. */
+.desk {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+.desk-column {
+  display: grid;
+  min-width: 0;
+}
+
+.desk-claim {
+  margin: 0;
+  font-size: var(--text-display);
+  line-height: var(--leading-display);
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+/* The subline's two sentences each start a line: the rule, then the promise. */
+.desk-subline {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-regular);
+}
+
+.desk-subline > span {
+  display: block;
+  text-wrap: balance;
+}
+
+.desk-action {
+  justify-self: start;
+  margin-block-start: var(--space-5);
+}
+
+.desk-samples-title {
+  margin: var(--space-6) 0 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-strong);
+}
+
+/* The sample chips: a preview before committing. Each is a link to /app?sample=<id> with what it
+   shows over its subject. They wrap in rows of equal columns, 8px apart, so the five read as one
+   set; below 640px the one column stacks them full width. */
+.sample-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sample-chips > li {
+  display: grid;
+  min-width: 0;
+}
+
+.sample-chip {
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.sample-chip:hover {
+  background: var(--color-rule);
+}
+
+.sample-chip-caption {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-strong);
+}
+
+.sample-chip-subject {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.desk-small {
+  margin: var(--space-5) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+/* The "?" stays with the sentence's last word, and its 24px box overhangs the line instead of
+   pushing it apart. */
+.desk-keep {
+  white-space: nowrap;
+}
+
+.desk-small .term-help {
+  margin-block: -3px;
+}
+
+/* The docked example panel: a white surface. Stacked, one card of natural height. */
+.docked-panel {
+  box-sizing: border-box;
+  min-width: 0;
+  background: var(--color-surface);
+  border: var(--rule-hair);
+  border-radius: var(--radius);
+}
+
+/* The "Example" band, above the panel's strip. */
+.example-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.docked-panel-body {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+/* From 1024px the panel docks at the desk's right edge, 400px wide and full desk height, and the
+   claim column starts 64px in, centred in the height left of it. The desk fills the viewport under
+   the top bar and grows only when its column needs more. */
+@media (min-width: 1024px) {
+  .desk {
+    position: relative;
+    box-sizing: border-box;
+    align-content: center;
+    max-width: none;
+    min-height: calc(100svh - 56px);
+    margin: 0;
+    padding: var(--space-6) calc(400px + var(--space-7)) var(--space-6) var(--space-7);
+  }
+
+  .desk-column {
+    max-width: 640px;
+  }
+
+  .docked-panel {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 400px;
+    overflow: clip;
+    border: 0;
+    border-inline-start: var(--rule-hair);
+    border-radius: 0;
+  }
+}
+
+/* Below 640px: 16px gutters, only the lockup and the primary action in the top bar, and the
+   primary action and the chips full width. */
+@media (max-width: 639.98px) {
+  .landing-bar {
+    padding: 0 var(--space-3);
+  }
+
+  .landing-nav {
+    display: none;
+  }
+
+  .desk {
+    padding: var(--space-5) var(--space-3);
+  }
+
+  .desk-action {
+    justify-self: stretch;
+    justify-content: center;
+  }
+}

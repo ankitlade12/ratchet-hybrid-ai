@@ -10,6 +10,8 @@ import { renderToString } from 'preact-render-to-string';
 import { describe, expect, test } from 'vitest';
 import type { ShellView } from '../app/shell-state.ts';
 import { Lockup } from '../brand/lockup.tsx';
+import { DockedPanel } from '../landing/docked-panel.tsx';
+import { LANDING_FIXTURES } from '../landing/fixtures.ts';
 import { recordPolicy } from './explain-text.ts';
 import { Explainer } from './explainer.tsx';
 import { NoticeStack } from './notice-stack.tsx';
@@ -21,6 +23,7 @@ import { StatusStrip } from './status-strip.tsx';
 import { stripItems } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
 import { answerStates, cloudAnswered, doubleChecked, NANO, PRACTICING } from './test-views.ts';
+import { TicketView } from './ticket-view.tsx';
 import { trustNumbers } from './trust-numbers.ts';
 import { TrustWhisker } from './trust-whisker.tsx';
 import type { WorkspaceView } from './view-model.ts';
@@ -124,6 +127,26 @@ describe('fixture renders hold no focusable control', () => {
     expect(html).toContain('>Ratchet</span>');
   });
 
+  test('the ticket view draws the panel’s ticket with no toggle and no New ticket', () => {
+    const view = LANDING_FIXTURES.views.panel;
+    const html = renderToString(
+      h(TicketView, { view, now: view.createdAt, purged: false, interactive: false }),
+    );
+    expect(html).toContain('class="card ticket-view is-static"');
+    expect(html).toContain('Marlow Canvas Duffel arrived torn (order NWO-58210)');
+    expect(html).not.toContain('New ticket');
+    expect(html).not.toMatch(FOCUSABLE);
+  });
+
+  test('the front door’s docked example panel', () => {
+    const html = renderToString(h(DockedPanel, {}));
+    expect(html).toContain('aria-label="Example of the Ratchet side panel"');
+    expect(html).toContain('class="docked-panel-frame" aria-hidden="true"');
+    expect(html).toContain('Illustrative example. No model runs on this page.');
+    expect(html).toContain('trusted 96% (n=180)');
+    expect(html).not.toMatch(FOCUSABLE);
+  });
+
   test('the notice stack, every action drawn as a plain mark', () => {
     const notices = shellNotices(
       {
@@ -181,6 +204,15 @@ describe('the interactive shell (UI-SPEC §15.3, §9.7)', () => {
 });
 
 describe('fixture text renders as text only (T-03-12)', () => {
+  test('a hostile ticket text in the static ticket view is escaped, never read as markup', () => {
+    const view = { ...LANDING_FIXTURES.views.panel, text: '<img src=x onerror=alert(1)> torn' };
+    const html = renderToString(
+      h(TicketView, { view, now: view.createdAt, purged: false, interactive: false }),
+    );
+    expect(html).toContain('&lt;img src=x onerror=alert(1)> torn');
+    expect(html).not.toContain('<img');
+  });
+
   test('a hostile example snippet is escaped, never read as markup', () => {
     const view = cloudAnswered();
     const examples = new Map([
@@ -270,6 +302,11 @@ const ENTRIES = [
   // On-device AI's card and its pure state (plan 03-08).
   'on-device-card.tsx',
   'on-device-state.ts',
+  // The front door (plan 03-09): it sits in the entry chunk with the ticket view it draws.
+  'ticket-view.tsx',
+  '../landing/landing.tsx',
+  '../landing/docked-panel.tsx',
+  '../landing/fixtures.ts',
 ].map((file) => normalize(`${HERE}/${file}`));
 
 type ImportRef = { from: string; typeOnly: boolean };
@@ -368,6 +405,8 @@ describe('the fixture-safe rule', () => {
         'apps/web/src/workspace/strip-items.ts',
         'apps/web/src/brand/mark.ts',
         'apps/web/src/workspace/live-regions.tsx',
+        'apps/web/src/workspace/samples.ts',
+        'apps/web/src/landing/fixtures.ts',
       ]),
     );
   });

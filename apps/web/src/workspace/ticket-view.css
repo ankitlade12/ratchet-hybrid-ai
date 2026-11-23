@@ -1,0 +1,69 @@
+/* W5: the ticket view, tokens only. The text keeps every line break and wraps anything, at 72ch at
+   most. Its own stylesheet, because the Workspace and the front door's docked example panel both
+   draw it. */
+.ticket-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ticket-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.ticket-time {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.ticket-text {
+  max-width: 72ch;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ticket-removed {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  color: var(--color-ink-secondary);
+}
+
+.ticket-more {
+  justify-self: start;
+}
+
+.ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The panel cuts the text hard at four lines, with no fade (gradients are banned); the tab shows
+   it all, so the toggle exists only in the panel layout. */
+@media (max-width: 899.98px) {
+  .ticket-text.is-clamped {
+    max-height: 4lh;
+    overflow: hidden;
+  }
+}
+
+@media (min-width: 900px) {
+  .ticket-more {
+    display: none;
+  }
+}
+
+/* Fixture mode draws the panel's ticket at any viewport: its first four lines, cut hard, with no
+   toggle, like a real side panel showing its top. */
+.ticket-view.is-static .ticket-text {
+  max-height: 4lh;
+  overflow: hidden;
+}

@@ -3,17 +3,22 @@
 // ticket. In the panel layout the text is cut hard at four lines, with no fade, behind "Show full
 // ticket ({n} lines)"; the tab shows it all. It is part of the ticket region, so C, U, F, E and N
 // work from here as from the record card (UI-SPEC §15.1). Text renders as a text node only, never
-// as HTML (T-03-04).
+// as HTML (T-03-04). Fixture mode (interactive false, the front door's docked example panel) draws
+// the panel's form at any width, its text cut at four lines, with no toggle, no New ticket and no
+// focusable control (UI-SPEC §2). Fixture-safe: no Firebase or router import.
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { formatCount, formatTime } from './format.ts';
 import type { WorkspaceView } from './view-model.ts';
+import './ticket-view.css';
 
 export type TicketViewProps = {
   view: WorkspaceView;
   now: number;
   // The text was removed from this device after review (D-13).
   purged: boolean;
-  onNewTicket(): void;
+  // Fixture mode: false draws the ticket with no control (UI-SPEC §2). Defaults to true.
+  interactive?: boolean;
+  onNewTicket?(): void;
 };
 
 // The injection notice's names for the router's pattern IDs (W5).
@@ -37,7 +42,13 @@ export function patternNames(patterns: readonly string[]): string {
 
 const CLAMP_LINES = 4;
 
-export function TicketView({ view, now, purged, onNewTicket }: TicketViewProps) {
+export function TicketView({
+  view,
+  now,
+  purged,
+  interactive = true,
+  onNewTicket,
+}: TicketViewProps) {
   const id = useId();
   const text = useRef<HTMLDivElement>(null);
   // The text's height in lines at the current width: the panel clamps it past four.
@@ -46,7 +57,8 @@ export function TicketView({ view, now, purged, onNewTicket }: TicketViewProps) 
 
   useLayoutEffect(() => {
     const element = text.current;
-    if (element === null) return;
+    // A fixture has no toggle to label, so it never measures.
+    if (element === null || !interactive) return;
     const measure = () => {
       const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
       // The clamp hides the overflow; scrollHeight is still the whole text's height.
@@ -60,13 +72,17 @@ export function TicketView({ view, now, purged, onNewTicket }: TicketViewProps) 
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [view.text, purged]);
+  }, [view.text, purged, interactive]);
 
-  const clampable = !purged && lines > CLAMP_LINES;
+  const clampable = interactive && !purged && lines > CLAMP_LINES;
   const flagged = view.flagged.length > 0;
 
   return (
-    <section class="card ticket-view" aria-labelledby={`${id}-title`} data-ticket-region="">
+    <section
+      class={interactive ? 'card ticket-view' : 'card ticket-view is-static'}
+      aria-labelledby={`${id}-title`}
+      data-ticket-region=""
+    >
       <div class="ticket-head">
         <h2 id={`${id}-title`} class="card-title">
           Ticket
@@ -118,16 +134,18 @@ export function TicketView({ view, now, purged, onNewTicket }: TicketViewProps) 
           </p>
         </div>
       )}
-      <div class="ticket-actions">
-        <button
-          type="button"
-          class="button button-secondary"
-          aria-keyshortcuts="N"
-          onClick={onNewTicket}
-        >
-          New ticket <kbd>N</kbd>
-        </button>
-      </div>
+      {interactive && (
+        <div class="ticket-actions">
+          <button
+            type="button"
+            class="button button-secondary"
+            aria-keyshortcuts="N"
+            onClick={onNewTicket}
+          >
+            New ticket <kbd>N</kbd>
+          </button>
+        </div>
+      )}
     </section>
   );
 }
