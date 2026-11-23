@@ -97,6 +97,26 @@
   margin-block-start: var(--space-1);
 }
 
+/* In the tab the toggle sits at the end of the receipt's first line, so the wide card spends no
+   row on it (UI-SPEC §7's 3:2 budget); in the panel it keeps its own line. */
+@media (min-width: 900px) {
+  .workspace-record .receipt:has(> .receipt-explain) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+
+  .workspace-record .receipt:has(> .receipt-explain) > * {
+    grid-column: 1;
+  }
+
+  .workspace-record .receipt > .receipt-explain {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin-block-start: 0;
+  }
+}
+
 .receipt-explain .chevron {
   flex: none;
   transition: rotate var(--dur-fast) var(--ease);

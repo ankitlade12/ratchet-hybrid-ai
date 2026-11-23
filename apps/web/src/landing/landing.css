@@ -187,13 +187,10 @@ html:has(.landing) {
   padding: var(--space-3);
 }
 
-/* The top of Nano's draft (§24.1 item 5): the example ends where the panel's edge cuts the draft
-   card. Stacked, the card's own bottom edge cuts it after the title, the receipt and the draft's
-   opening lines, so the example keeps the record card whole and stays one screen tall. */
+/* Nano's draft (§24.1 item 5): docked, the panel's bottom edge cuts it; stacked, the panel is one
+   card of natural height (§24.3), so the whole draft shows. */
 .docked-panel-draft {
-  max-height: 12.5rem;
-  margin-block-end: calc(-1 * var(--space-3));
-  overflow: clip;
+  min-width: 0;
 }
 
 /* How it works (§24.2): record entries in the desk's column, divided by hairlines. Each entry's
@@ -352,12 +349,6 @@ html:has(.landing) {
     border: 0;
     border-inline-start: var(--rule-hair);
     border-radius: 0;
-  }
-
-  /* Docked, the panel's bottom edge is the cut. */
-  .docked-panel-draft {
-    max-height: none;
-    margin-block-end: 0;
   }
 
   /* The entries' 48px margin column hangs left of the desk column, so the claims start at 64px. */

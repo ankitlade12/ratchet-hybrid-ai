@@ -381,11 +381,13 @@ test.describe('at 360 × 800 (SS45)', () => {
       expect((await chip.boundingBox())?.width).toBe(column?.width);
     }
     expect(await panel.evaluate((element) => getComputedStyle(element).position)).toBe('static');
-    // The stacked card keeps the record card whole and ends at the draft's top, cut by its edge.
+    // Stacked, the panel is one card of natural height: the whole draft shows, nothing clipped.
     const draftTop = panel.locator('.docked-panel-draft');
     await expect(draftTop.locator('.card-title')).toHaveText('Draft reply');
-    expect(await draftTop.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
-      true,
+    await expect(draftTop.locator('.draft-text')).toContainText('[your name]');
+    const [card, draftBox] = await Promise.all([panel.boundingBox(), draftTop.boundingBox()]);
+    expect((draftBox?.y ?? 0) + (draftBox?.height ?? 0)).toBeLessThanOrEqual(
+      (card?.y ?? 0) + (card?.height ?? 0),
     );
 
     // The entry numbers sit above their claims.

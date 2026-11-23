@@ -133,6 +133,23 @@
     min-height: 160px;
     max-height: min(60vh, 480px);
   }
+
+  /* "Explain this draft" at the end of the draft receipt's first line, as the triage receipt's. */
+  .workspace-record .draft-receipt:has(> .receipt-explain) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+  }
+
+  .workspace-record .draft-receipt:has(> .receipt-explain) > * {
+    grid-column: 1;
+  }
+
+  .workspace-record .draft-receipt > .receipt-explain {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin-block-start: 0;
+  }
 }
 
 /* W11's draft check: below the editor, only with a flag. The title in caution ink, then one text
