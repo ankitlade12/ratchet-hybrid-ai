@@ -739,14 +739,13 @@ test.describe('streaming and final answers (SS07 to SS16, SS43, SS49)', () => {
       }
       if (!v.panel) await tabFit(page, v);
       await shot(page, 'SS10', v, { focus: record(page) });
-      if (v.key !== '320-light') {
-        // The packet's named Workspace captures: the receipt and whisker with the draft card.
-        await shot(page, 'SS10', v, {
-          suffix: 'receipt',
-          focus: record(page).locator('.receipt'),
-          block: v.panel ? 'start' : 'center',
-        });
-      }
+      // The packet's named Workspace captures: the receipt and whisker with the draft card, and at
+      // 320 × 800 the whisker on its own line (verdict 1).
+      await shot(page, 'SS10', v, {
+        suffix: 'receipt',
+        focus: record(page).locator('.receipt'),
+        block: v.panel ? 'start' : 'center',
+      });
       await context.close();
     }
   });
