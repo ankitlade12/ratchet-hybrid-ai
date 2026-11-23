@@ -415,6 +415,7 @@ export default function Workspace() {
                     availability={runtime.availability.value}
                     ticketLocalOnly={view.localOnly}
                     onChange={(on) => switchLocalOnly(runtime, on)}
+                    onMakeTicketLocalOnly={() => void runtime.makeLocalOnly()}
                   />
                 ) : undefined
               }

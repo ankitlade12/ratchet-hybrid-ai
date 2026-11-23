@@ -44,6 +44,11 @@
   color: var(--color-ink-secondary);
 }
 
+/* "Make this ticket Local only", under the helper that says the ticket can still use the cloud. */
+.local-only-make {
+  justify-self: start;
+}
+
 /* §9.10: a 32 × 18px track and a 14px thumb, square corners. Off: an outlined surface track with
    the thumb left in rule-strong; on: an ink track with a surface thumb on the right. Disabled: the
    track's outline turns dashed. */

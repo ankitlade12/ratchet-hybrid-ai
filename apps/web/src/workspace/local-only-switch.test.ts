@@ -11,6 +11,13 @@ describe('the switch’s helper (W14)', () => {
     expect(localOnlyHelper(false, 'available')).toBe('Off: tickets can use the cloud.');
   });
 
+  // The default on over a ticket that can still use the cloud (code review B WR-02).
+  test('on while the current ticket can still use the cloud, it says so', () => {
+    expect(localOnlyHelper(true, 'available', false)).toBe(
+      'On: new tickets stay on this device. This ticket can still use the cloud.',
+    );
+  });
+
   test('turned off while the current ticket is Local only, the ticket stays so', () => {
     expect(localOnlyHelper(false, 'available', true)).toBe(
       'This ticket stays Local only. New tickets can use the cloud.',

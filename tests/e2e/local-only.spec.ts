@@ -275,6 +275,69 @@ test('a cloud-answered ticket turned Local only says what was sent before, reads
   ).toBeVisible();
 });
 
+// The switch beside New ticket is the default for new tickets. With it on over a ticket that can
+// still use the cloud (one opened from Recent, or a default another tab changed), it says so, and
+// one click makes this ticket Local only (code review B WR-02; W14's "Turned on mid-ticket").
+test('with the default on over a ticket that can still use the cloud, the switch says so, and one click makes it Local only', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'available',
+    calls: [
+      { task: 'triage', tier: 'device', text: KETTLE, chunks: 2, delayMs: 20 },
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 20 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  await draftDone(page);
+  await page.getByRole('button', { name: /^New ticket/ }).click();
+  const toggle = localOnlySwitch(page);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => storedPref(page)).toBe(true);
+
+  // The cloud ticket, opened from Recent: the default is on, the ticket isn't Local only.
+  await page
+    .getByRole('region', { name: /^Recent/ })
+    .getByRole('listitem')
+    .first()
+    .getByRole('button')
+    .click();
+  await expect(page.getByRole('region', { name: 'Ticket', exact: true })).toBeVisible();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(
+    'On: new tickets stay on this device. This ticket can still use the cloud.',
+  );
+  await expect(localOnlyTag(page)).toHaveCount(0);
+
+  const make = page.getByRole('button', { name: 'Make this ticket Local only' });
+  await make.click();
+  await expect(localOnlyTag(page)).toBeVisible();
+  await expect(make).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAccessibleDescription(ON_HELPER);
+  const record = page.getByRole('region', { name: 'Triage' });
+  await expect(
+    record.getByText(
+      /^Local only from \d{1,2}:\d{2} [AP]M\. Already sent before that: triage and the draft, \d{1,2}:\d{2} [AP]M\.$/,
+    ),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Draft reply' })
+      .getByRole('button', { name: 'Regenerate in cloud' }),
+  ).toHaveAttribute('aria-disabled', 'true');
+  await expect
+    .poll(async () =>
+      (await readStore<StoredTicket>(page, 'tickets')).some(
+        (row) => typeof row.localOnlySince === 'number',
+      ),
+    )
+    .toBe(true);
+});
+
 test('turned Local only offline, a ticket’s queued checks go and never run after reconnect (D-23, D-14)', async ({
   page,
   context,
