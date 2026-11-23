@@ -232,7 +232,8 @@ describe('fixture renders hold no focusable control', () => {
     const html = renderToString(h(RecordEntries, {}));
     for (const anchor of ['where-text-goes', 'nano-earns-it', 'offline']) {
       expect(html).toContain(`id="${anchor}"`);
-      expect(html).toContain(`href="#${anchor}" aria-label="Link to this section"`);
+      // Each named with its claim (code review B IN-08).
+      expect(html).toContain(`href="#${anchor}" aria-label="Link to this section: `);
     }
     expect(html.match(/<a\b/g)?.length).toBe(3);
     const examples = html.match(/<figure\b[\s\S]*?<\/figure>/g) ?? [];

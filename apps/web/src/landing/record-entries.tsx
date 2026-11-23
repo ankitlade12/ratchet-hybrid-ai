@@ -66,7 +66,13 @@ function Entry(props: {
 }) {
   return (
     <li id={props.id} class="entry">
-      <a class="entry-number" href={`#${props.id}`} aria-label="Link to this section">
+      {/* Named with its claim, so each number reads apart from the others in a links list (code
+          review B IN-08). */}
+      <a
+        class="entry-number"
+        href={`#${props.id}`}
+        aria-label={`Link to this section: ${props.claim}`}
+      >
         {props.number}
       </a>
       <div class="entry-body">

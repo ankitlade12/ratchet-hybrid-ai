@@ -279,7 +279,12 @@ test.describe('how it works (SS46)', () => {
     for (const [index, [anchor, claim, paragraph]] of ENTRY_TEXT.entries()) {
       const entry = page.locator(`#${anchor}`);
       await expect(entry).toHaveCount(1);
-      const number = entry.getByRole('link', { name: 'Link to this section' });
+      // Each number is its own link in a links list: named with its entry's claim (code review B
+      // IN-08, WCAG 2.4.4).
+      const number = entry.getByRole('link', {
+        name: `Link to this section: ${claim}`,
+        exact: true,
+      });
       await expect(number).toHaveText(String(index + 1));
       await expect(number).toHaveAttribute('href', `#${anchor}`);
       // The number's box, and its focus ring, keep to its one line beside the claim.
@@ -356,7 +361,10 @@ test.describe('how it works (SS46)', () => {
       }),
     ).toBeInViewport();
 
-    await page.locator('#offline').getByRole('link', { name: 'Link to this section' }).click();
+    await page
+      .locator('#offline')
+      .getByRole('link', { name: /^Link to this section/ })
+      .click();
     await expect(page).toHaveURL(/#offline$/);
     await expect(
       page.getByRole('heading', { name: 'Offline and cloud-only are normal.' }),
@@ -447,7 +455,7 @@ test.describe('at 360 × 800 (SS45)', () => {
     // (amendment A12).
     for (const id of ['where-text-goes', 'nano-earns-it', 'offline']) {
       const entry = page.locator(`#${id}`);
-      const number = await entry.getByRole('link', { name: 'Link to this section' }).boundingBox();
+      const number = await entry.getByRole('link', { name: /^Link to this section/ }).boundingBox();
       const entryClaim = await entry.getByRole('heading', { level: 3 }).boundingBox();
       expect(Math.abs((number?.y ?? 0) - (entryClaim?.y ?? 100))).toBeLessThanOrEqual(1);
       expect((number?.x ?? 0) + (number?.width ?? 0)).toBeLessThanOrEqual(entryClaim?.x ?? 0);
