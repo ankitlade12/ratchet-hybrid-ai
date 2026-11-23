@@ -1,5 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import type { RatchetScript } from '../../apps/web/src/app/scripted-model.ts';
+import { APP_ID } from '../../apps/web/src/platform/firebase-config.ts';
+import { devTokenFor } from '../../scripts/lib/appcheck-tokens.ts';
 
 // What the fake on-device model reports and streams. The default is a browser without Nano.
 // A create() on a downloadable or downloading model plays a scripted download instead of a real one:
@@ -149,4 +151,12 @@ export function bankSize(page: Page): Promise<number> {
         };
       }),
   );
+}
+
+// The deployed cloud-only pass's judge token (D-33): this machine's App Check debug token for the
+// web app, read from firebase-tools' configstore when the test runs, as a judge holds the one they
+// were given. It goes only into Settings' Judge token field: never into a log, a file, a test title,
+// a step name or an assertion message. Empty when this machine has none.
+export function judgeToken(): string {
+  return devTokenFor(APP_ID);
 }
