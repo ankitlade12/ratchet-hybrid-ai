@@ -1,0 +1,111 @@
+import { describe, expect, test } from 'vitest';
+import type { ShellView } from '../app/shell-state.ts';
+import { type StripItem, stripItems } from './strip-items.ts';
+
+// The status strip's items (UI-SPEC W1, W13; D-25, ONB-01): the on-device state first, then only
+// what is present, in W1's order, with W1's words, tones and actions.
+const SHELL: ShellView = {
+  online: true,
+  pending: { queued: 0, retryWaiting: 0 },
+  onDevice: { availability: 'available', paused: false },
+};
+
+function shell(over: Partial<ShellView>): ShellView {
+  return { ...SHELL, ...over };
+}
+
+function texts(view: ShellView): string[] {
+  return stripItems(view, 'tab').map((item) => item.text);
+}
+
+function item(view: ShellView, id: StripItem['id']): StripItem | undefined {
+  return stripItems(view, 'tab').find((candidate) => candidate.id === id);
+}
+
+describe('pending checks (W1, W13, D-25)', () => {
+  test('offline with 2 queued checks: the on-device state, Offline, then the count, in W1 order', () => {
+    expect(texts(shell({ online: false, pending: { queued: 2, retryWaiting: 0 } }))).toEqual([
+      'On-device AI ready',
+      'Offline',
+      '2 checks waiting for connection',
+    ]);
+  });
+
+  test('one queued check reads in the singular', () => {
+    expect(texts(shell({ online: false, pending: { queued: 1, retryWaiting: 0 } }))).toEqual([
+      'On-device AI ready',
+      'Offline',
+      '1 check waiting for connection',
+    ]);
+  });
+
+  test('online, the queued checks due later wait to retry', () => {
+    expect(texts(shell({ pending: { queued: 3, retryWaiting: 3 } }))).toEqual([
+      'On-device AI ready',
+      '3 checks waiting to retry',
+    ]);
+    expect(texts(shell({ pending: { queued: 3, retryWaiting: 1 } }))).toContain(
+      '1 check waiting to retry',
+    );
+  });
+
+  test('online, checks that are due now are running, so nothing waits', () => {
+    expect(texts(shell({ pending: { queued: 2, retryWaiting: 0 } }))).toEqual([
+      'On-device AI ready',
+    ]);
+  });
+
+  test('nothing pending hides the item, online or offline', () => {
+    expect(texts(shell({}))).toEqual(['On-device AI ready']);
+    expect(texts(shell({ online: false }))).toEqual(['On-device AI ready', 'Offline']);
+  });
+
+  test('Offline and the checks waiting for it are caution; waiting to retry is secondary', () => {
+    const offline = shell({ online: false, pending: { queued: 2, retryWaiting: 0 } });
+    expect(item(offline, 'connectivity')).toMatchObject({ tone: 'caution', bar: true });
+    expect(item(offline, 'pending')).toMatchObject({ tone: 'caution', bar: false, action: null });
+    expect(item(shell({ pending: { queued: 1, retryWaiting: 1 } }), 'pending')).toMatchObject({
+      tone: 'secondary',
+      bar: false,
+    });
+  });
+});
+
+describe('the on-device state (W1, ONB-01)', () => {
+  test.each([
+    ['checking', 'Checking on-device AI…', 'secondary'],
+    ['available', 'On-device AI ready', 'ink'],
+    ['downloadable', 'On-device AI not downloaded', 'secondary'],
+    ['downloading', 'Downloading on-device AI', 'ink'],
+    ['unavailable', 'On-device AI not available here', 'secondary'],
+  ] as const)('%s reads "%s"', (availability, text, tone) => {
+    const view = shell({ onDevice: { availability, paused: false } });
+    expect(stripItems(view, 'tab')[0]).toMatchObject({ id: 'on-device', text, tone, bar: false });
+  });
+
+  test('only ready carries the device dot', () => {
+    expect(item(shell({}), 'on-device')?.dot).toBe(true);
+    for (const availability of ['checking', 'downloadable', 'unavailable'] as const) {
+      expect(item(shell({ onDevice: { availability, paused: false } }), 'on-device')?.dot).toBe(
+        false,
+      );
+    }
+  });
+
+  test('a paused lane reads "On-device AI paused" in caution with its bar, over ready', () => {
+    expect(
+      item(shell({ onDevice: { availability: 'available', paused: true } }), 'on-device'),
+    ).toMatchObject({ text: 'On-device AI paused', tone: 'caution', bar: true, dot: false });
+  });
+
+  test('links to the on-device settings, named for the state and the link, keeping the panel hint', () => {
+    expect(stripItems(SHELL, 'tab')[0]?.action).toEqual({
+      kind: 'link',
+      href: '/app/settings#on-device-ai',
+      label: 'On-device AI ready. Open on-device AI settings',
+    });
+    expect(stripItems(SHELL, 'panel')[0]?.action).toMatchObject({
+      href: '/app/settings?surface=panel#on-device-ai',
+    });
+  });
+});
