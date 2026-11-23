@@ -1,6 +1,7 @@
 import {
   type Availability,
   bankEntryFor,
+  type Clock,
   createRealClock,
   type ModelAdapter,
   ModelCallError,
@@ -16,9 +17,16 @@ import { createIdbTicketStore } from '../adapters/ticket-store.ts';
 import type { Surface } from '../platform/embed.ts';
 import { bundledPolicy } from '../platform/policy-source.ts';
 import { bundledVersionKeys } from '../platform/version-keys.ts';
+import { onDeviceState } from '../workspace/on-device-state.ts';
 import type { ChipState, WorkspaceView } from '../workspace/view-model.ts';
 import { loadReviewItems } from './review-capture.ts';
-import { createWorkspaceRuntime, parseHint, type WorkspaceRuntime } from './runtime.ts';
+import {
+  createWorkspaceRuntime,
+  DOWNLOAD_OWNER_KEY,
+  parseHint,
+  type RuntimeAdapter,
+  type WorkspaceRuntime,
+} from './runtime.ts';
 
 const connections: IDBPDatabase<RatchetDB>[] = [];
 const names = new Set<string>();
@@ -129,6 +137,9 @@ type RuntimeOptions = {
   online?: { value: boolean };
   visible?: { value: boolean };
   announce?: (message: string) => void;
+  // A clock in place of the real one, and where visibilitychange fires.
+  clock?: Clock;
+  visibility?: EventTarget;
 };
 
 async function runtimeWith(availability: Availability, options: RuntimeOptions = {}) {
@@ -160,7 +171,7 @@ async function runtimeWith(availability: Availability, options: RuntimeOptions =
     db,
     adapter,
     policy,
-    clock: createRealClock(),
+    clock: options.clock ?? createRealClock(),
     // Above the 0.20 double-check rate, so no shadow check is drawn.
     rng: { next: () => 0.99 },
     hash: sha256Hex,
@@ -172,6 +183,7 @@ async function runtimeWith(availability: Availability, options: RuntimeOptions =
     channel: hints(db.name),
     isVisible: () => options.visible?.value ?? true,
     ...(options.announce === undefined ? {} : { announce: options.announce }),
+    ...(options.visibility === undefined ? {} : { visibility: options.visibility }),
   });
   runtimes.push(runtime);
   return { runtime, calls, db };
@@ -624,5 +636,210 @@ describe('Changed after review across tickets and pages (WORK-09, D-24, D-14)', 
     const { runtime: again } = await runtimeWith('available', { reopen: db.name });
     expect(again.reviewItems.value).toEqual([]);
     expect(await loadReviewItems(again.db)).toEqual([]);
+  });
+});
+
+// The real clock, moved forward on demand: the probe's once-a-second limit reads it, and every sleep
+// stays real.
+function shiftedClock() {
+  const real = createRealClock();
+  let offset = 0;
+  return {
+    now: () => real.now() + offset,
+    sleep: (ms: number, signal?: AbortSignal) => real.sleep(ms, signal),
+    advance(ms: number) {
+      offset += ms;
+    },
+  };
+}
+
+// The streaming adapter with on-device AI the test moves: availability reads `state`, and the live
+// adapter's consented download reports progress through `report` and settles with `gate`.
+function onDeviceAdapter(start: Availability) {
+  const state = { availability: start };
+  const { adapter: streaming } = streamingAdapter('unavailable');
+  let gate = Promise.withResolvers<void>();
+  const progress: { report?: (loaded: number) => void } = {};
+  const initializeDeviceModel = vi.fn((onProgress: (loaded: number) => void) => {
+    progress.report = onProgress;
+    return gate.promise;
+  });
+  const adapter: RuntimeAdapter = {
+    ...streaming,
+    availability: async () => state.availability,
+    initializeDeviceModel,
+  };
+  return {
+    adapter,
+    state,
+    progress,
+    initializeDeviceModel,
+    gate: () => gate,
+    nextGate() {
+      gate = Promise.withResolvers<void>();
+    },
+  };
+}
+
+async function metaValue(db: IDBPDatabase<RatchetDB>, key: string): Promise<unknown> {
+  return (await db.get('meta', key))?.value;
+}
+
+function stateOf(runtime: WorkspaceRuntime) {
+  return onDeviceState({
+    ...runtime.onDevice.value,
+    availability: runtime.availability.value,
+    now: runtime.clock.now(),
+  });
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+describe('honest probing (D-26)', () => {
+  test('availability is read on boot, and never more than once a second', async () => {
+    const clock = shiftedClock();
+    const nano = onDeviceAdapter('downloadable');
+    const probe = vi.spyOn(nano.adapter, 'availability');
+    const { runtime } = await runtimeWith('available', { adapter: nano.adapter, clock });
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('downloadable'));
+    expect(probe).toHaveBeenCalledTimes(1);
+    await runtime.probeAvailability();
+    await runtime.probeAvailability();
+    expect(probe).toHaveBeenCalledTimes(1);
+    clock.advance(1_000);
+    nano.state.availability = 'available';
+    await runtime.probeAvailability();
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(runtime.availability.value).toBe('available');
+  });
+
+  test('each new ticket reads it again', async () => {
+    const clock = shiftedClock();
+    const nano = onDeviceAdapter('available');
+    const { runtime } = await runtimeWith('available', { adapter: nano.adapter, clock });
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('available'));
+    clock.advance(1_000);
+    nano.state.availability = 'unavailable';
+    await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    expect(runtime.availability.value).toBe('unavailable');
+  });
+
+  test('a page that becomes visible reads it again; a hidden one does not', async () => {
+    const clock = shiftedClock();
+    const visibility = new EventTarget();
+    const visible = { value: true };
+    const nano = onDeviceAdapter('downloadable');
+    const { runtime } = await runtimeWith('available', {
+      adapter: nano.adapter,
+      clock,
+      visibility,
+      visible,
+    });
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('downloadable'));
+    clock.advance(1_000);
+    nano.state.availability = 'available';
+    visible.value = false;
+    visibility.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(runtime.availability.value).toBe('downloadable');
+    visible.value = true;
+    visibility.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('available'));
+  });
+});
+
+describe('the consented download (ONB-02, D-27)', () => {
+  test('starts inside the click, records its owner, says each milestone once and ends ready', async () => {
+    const said: string[] = [];
+    const nano = onDeviceAdapter('downloadable');
+    const { runtime, db } = await runtimeWith('available', {
+      adapter: nano.adapter,
+      announce: (message) => said.push(message),
+    });
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('downloadable'));
+    const running = runtime.enableOnDevice();
+    expect(nano.initializeDeviceModel).toHaveBeenCalledOnce();
+    expect(stateOf(runtime).id).toBe('O5');
+    // A second click while it runs starts nothing (edge ONB-02 concurrency).
+    expect(runtime.enableOnDevice()).toBe(running);
+    expect(nano.initializeDeviceModel).toHaveBeenCalledOnce();
+    await vi.waitFor(async () =>
+      expect(await metaValue(db, DOWNLOAD_OWNER_KEY)).toMatchObject({ surface: 'tab' }),
+    );
+    for (const loaded of [0, 0.1, 0.3, 0.3, 0.6, 0.8, 1]) nano.progress.report?.(loaded);
+    expect(stateOf(runtime).id).toBe('O6');
+    nano.state.availability = 'available';
+    nano.gate().resolve();
+    await running;
+    expect(stateOf(runtime).id).toBe('O11');
+    expect(runtime.onDevice.value).toMatchObject({ startedHere: false, error: false });
+    await vi.waitFor(async () => expect(await metaValue(db, DOWNLOAD_OWNER_KEY)).toBeUndefined());
+    expect(said).toEqual([
+      'Downloading on-device AI.',
+      'Downloading on-device AI: 25%',
+      'Downloading on-device AI: 50%',
+      'Downloading on-device AI: 75%',
+      'Downloading on-device AI: 100%',
+      'Almost done. Chrome is unpacking the model.',
+      'On-device AI ready. Nano starts practicing on your next ticket.',
+    ]);
+  });
+
+  test('a stopped download says so, and the next click tries again', async () => {
+    const nano = onDeviceAdapter('downloadable');
+    const { runtime, db } = await runtimeWith('available', { adapter: nano.adapter });
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('downloadable'));
+    const running = runtime.enableOnDevice();
+    nano.gate().reject(new DOMException('The download stopped.', 'NetworkError'));
+    await running;
+    expect(stateOf(runtime).id).toBe('O10');
+    await vi.waitFor(async () => expect(await metaValue(db, DOWNLOAD_OWNER_KEY)).toBeUndefined());
+    nano.nextGate();
+    void runtime.enableOnDevice();
+    expect(nano.initializeDeviceModel).toHaveBeenCalledTimes(2);
+    expect(stateOf(runtime).id).toBe('O5');
+  });
+
+  test('another page sees the download under way from its owner record (O7)', async () => {
+    const nano = onDeviceAdapter('downloadable');
+    const { runtime: tab, db } = await runtimeWith('available', { adapter: nano.adapter });
+    const other = onDeviceAdapter('downloadable');
+    const { runtime: panel } = await runtimeWith('available', {
+      reopen: db.name,
+      adapter: other.adapter,
+      surface: 'panel',
+    });
+    await vi.waitFor(() => expect(panel.availability.value).toBe('downloadable'));
+    expect(stateOf(panel).id).toBe('O4');
+    void tab.enableOnDevice();
+    await vi.waitFor(() => expect(panel.onDevice.value.owner).toMatchObject({ surface: 'tab' }));
+    expect(stateOf(panel).id).toBe('O7');
+    expect(other.initializeDeviceModel).not.toHaveBeenCalled();
+  });
+});
+
+describe('what this device keeps about on-device AI', () => {
+  test('"Keep using the cloud" is kept on this device and hides only the Workspace card', async () => {
+    const { runtime, db } = await runtimeWith('downloadable');
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('downloadable'));
+    await runtime.keepUsingCloud();
+    expect(await metaValue(db, 'pref:hideConsent')).toBe(true);
+    expect(stateOf(runtime)).toEqual({ id: 'O4', inWorkspace: false });
+    const { runtime: later } = await runtimeWith('downloadable', { reopen: db.name });
+    expect(later.onDevice.value.hiddenInWorkspace).toBe(true);
+  });
+
+  test('a model that was available and reads downloadable again is removed (O9)', async () => {
+    const { runtime, db } = await runtimeWith('available', {
+      adapter: onDeviceAdapter('available').adapter,
+    });
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('available'));
+    await vi.waitFor(async () => expect(await metaValue(db, 'ondevice:wasAvailable')).toBe(true));
+    const { runtime: later } = await runtimeWith('available', {
+      reopen: db.name,
+      adapter: onDeviceAdapter('downloadable').adapter,
+    });
+    await vi.waitFor(() => expect(later.availability.value).toBe('downloadable'));
+    expect(stateOf(later).id).toBe('O9');
   });
 });

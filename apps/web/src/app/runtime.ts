@@ -99,6 +99,8 @@ export type RuntimeParts = {
   // Whether this page is visible, so its JobRunner may claim work; the page reads
   // document.visibilityState.
   isVisible?: () => boolean;
+  // Where visibilitychange fires; the page's document unless a test passes its own.
+  visibility?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
   // The Web Locks that cap cloud jobs across pages; the page uses navigator.locks.
   locks?: LockManagerLike;
   // The polite live region (§15.4); the page uses the shared one.
@@ -118,6 +120,9 @@ export type WorkspaceRuntime = {
   // click handler calls it synchronously: its first act is the SDK's download, inside the gesture.
   // A page runs one download at a time; a second call returns the first.
   enableOnDevice(): Promise<void>;
+  // "Keep using the cloud": the Workspace stops offering the download on this device
+  // (pref:hideConsent); Settings still offers it.
+  keepUsingCloud(): Promise<void>;
   // Starts a new current ticket and triages it; resolves with its ID once triage settles.
   startTicket(input: { text: string; source: TicketSource; localOnly: boolean }): Promise<string>;
   // Triages the current ticket again (a new revision), with its ID, text and sticky Local only.
@@ -622,6 +627,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     adapter: parts.adapter,
     onDevice,
     enableOnDevice,
+    // Contract stub (03-08 Task 3 RED).
+    async keepUsingCloud() {},
     async startTicket(input) {
       const ticket: CurrentTicket = {
         id: crypto.randomUUID(),

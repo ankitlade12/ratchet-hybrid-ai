@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import {
   DONE_SHOWS_MS,
+  downloadAnnouncement,
   downloadPercent,
   type OnDeviceInput,
+  OWNER_FRESH_MS,
   onDeviceState,
+  parseOwner,
+  quarterReached,
 } from './on-device-state.ts';
 
 // On-device AI's honest state (UI-SPEC §12; ONB-01, D-26, D-27): which of O1 to O11 this browser is
@@ -98,5 +102,79 @@ describe('download progress as a whole percent (§12, §17.4)', () => {
 
   test('no value yet reads 0%', () => {
     expect(downloadPercent(null)).toBe(0);
+  });
+});
+
+describe('"Keep using the cloud" (§12 O4)', () => {
+  test('hides the consent card in the Workspace on this device; Settings still shows O4', () => {
+    expect(state({ hiddenInWorkspace: true })).toEqual({ id: 'O4', inWorkspace: false });
+  });
+
+  test('hides only the offer: a removed model, a stopped or running download still show', () => {
+    expect(state({ hiddenInWorkspace: true, wasAvailable: true })).toEqual({
+      id: 'O9',
+      inWorkspace: true,
+    });
+    expect(state({ hiddenInWorkspace: true, error: true })).toMatchObject({ inWorkspace: true });
+    expect(state({ hiddenInWorkspace: true, availability: 'downloading' })).toMatchObject({
+      id: 'O7',
+      inWorkspace: true,
+    });
+  });
+});
+
+describe('a download another Ratchet tab or panel started (D-27, O7)', () => {
+  const owner = { surface: 'panel', at: NOW - 30_000 };
+
+  test('its fresh record shows the download under way, not the offer, before Chrome says downloading', () => {
+    expect(state({ owner })).toEqual({ id: 'O7', inWorkspace: true });
+    expect(state({ owner, wasAvailable: true })).toMatchObject({ id: 'O7' });
+  });
+
+  test('a record older than its freshness is stale: the offer is back', () => {
+    expect(state({ owner: { surface: 'panel', at: NOW - OWNER_FRESH_MS } })).toMatchObject({
+      id: 'O4',
+    });
+  });
+
+  test('this page’s own download shows its progress whatever the record says', () => {
+    expect(state({ owner, startedHere: true, progress: 0.3 })).toMatchObject({ id: 'O5' });
+  });
+
+  test('a stored record is read only in its exact shape', () => {
+    expect(parseOwner({ surface: 'panel', at: 1_000 })).toEqual({ surface: 'panel', at: 1_000 });
+    expect(parseOwner({ surface: 'tab', at: 5, extra: 'kept out' })).toEqual({
+      surface: 'tab',
+      at: 5,
+    });
+    for (const value of [
+      undefined,
+      null,
+      'panel',
+      { surface: 'panel' },
+      { surface: 7, at: 1 },
+      { surface: 'panel', at: Number.NaN },
+      { surface: 'x'.repeat(65), at: 1 },
+    ]) {
+      expect(parseOwner(value)).toBeNull();
+    }
+  });
+});
+
+describe('the download’s milestones (§12, §15.4)', () => {
+  test('the quarter reached, so each is said once and nothing in between', () => {
+    expect([0, 0.24, 0.25, 0.49, 0.5, 0.74, 0.75, 0.99, 1].map(quarterReached)).toEqual([
+      0, 0, 25, 25, 50, 50, 75, 75, 100,
+    ]);
+  });
+
+  test('what the polite region says at each moment', () => {
+    expect(downloadAnnouncement('start')).toBe('Downloading on-device AI.');
+    expect(downloadAnnouncement(25)).toBe('Downloading on-device AI: 25%');
+    expect(downloadAnnouncement(100)).toBe('Downloading on-device AI: 100%');
+    expect(downloadAnnouncement('unpacking')).toBe('Almost done. Chrome is unpacking the model.');
+    expect(downloadAnnouncement('ready')).toBe(
+      'On-device AI ready. Nano starts practicing on your next ticket.',
+    );
   });
 });

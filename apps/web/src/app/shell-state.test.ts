@@ -10,10 +10,13 @@ import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbJobQueue, type JobRecord } from '../adapters/job-queue.ts';
+import type { OnDeviceFacts } from '../workspace/on-device-state.ts';
+import { stripItems } from '../workspace/strip-items.ts';
 import {
   BACK_ONLINE_MS,
   bootFacts,
   createShellState,
+  readShell,
   type ShellState,
   type StorageState,
 } from './shell-state.ts';
@@ -95,6 +98,15 @@ async function rig(options: RigOptions = {}) {
       };
     },
     availability: signal<Availability | 'checking'>(options.availability ?? 'available'),
+    onDevice: signal<OnDeviceFacts>({
+      progress: null,
+      owner: null,
+      startedHere: false,
+      wasAvailable: false,
+      hiddenInWorkspace: false,
+      error: false,
+      doneAt: null,
+    }),
     clock,
     jobs,
     router: { health: () => health },
@@ -366,6 +378,64 @@ describe('the on-device state (W1, ONB-01)', () => {
     emit({ type: 'device.unavailable', reason: 'nano_unavailable', detail: 'error', error: null });
     emit({ type: 'device.unavailable', reason: 'nano_missing', detail: 'missing', error: null });
     expect(shell.onDevice.value.paused).toBe(false);
+  });
+
+  test('follows this page’s download: its percent, then unpacking, then ready', async () => {
+    const { runtime, shell } = await rig({ availability: 'downloadable' });
+    shell.attach(runtime);
+    expect(shell.onDevice.value.download).toBeUndefined();
+    runtime.onDevice.value = { ...runtime.onDevice.value, startedHere: true, progress: 0.42 };
+    expect(shell.onDevice.value).toEqual({
+      availability: 'downloadable',
+      paused: false,
+      download: { phase: 'downloading', percent: 42 },
+    });
+    runtime.onDevice.value = { ...runtime.onDevice.value, progress: 1 };
+    expect(shell.onDevice.value.download).toEqual({ phase: 'unpacking' });
+    runtime.availability.value = 'available';
+    runtime.onDevice.value = { ...runtime.onDevice.value, startedHere: false, progress: null };
+    expect(shell.onDevice.value).toEqual({ availability: 'available', paused: false });
+  });
+
+  test('a download another context runs shows with no percent until this page attaches', async () => {
+    const { runtime, shell } = await rig({ availability: 'downloading' });
+    shell.attach(runtime);
+    expect(shell.onDevice.value.download).toEqual({ phase: 'downloading', percent: null });
+    runtime.onDevice.value = { ...runtime.onDevice.value, startedHere: true, progress: 0.6 };
+    expect(shell.onDevice.value.download).toEqual({ phase: 'downloading', percent: 60 });
+  });
+});
+
+describe('the strip’s pending checks come from the queue (D-25, WORK-08)', () => {
+  test('offline, 2 queued rows and 1 leased read "2 checks waiting for connection"', async () => {
+    const { db, runtime, shell } = await rig({ online: false });
+    await seed(db, [
+      job('a', 'queued', NOW),
+      job('b', 'queued', NOW + 60_000),
+      job('c', 'leased', NOW + 30_000),
+    ]);
+    shell.attach(runtime);
+    await vi.waitFor(() =>
+      expect(stripItems(readShell(shell), 'tab').map((item) => item.text)).toContain(
+        '2 checks waiting for connection',
+      ),
+    );
+  });
+
+  test('online, 3 queued rows due later than now read "3 checks waiting to retry"', async () => {
+    const { db, runtime, shell } = await rig();
+    await seed(db, [
+      job('a', 'queued', NOW + 10_000),
+      job('b', 'queued', NOW + 20_000),
+      job('c', 'queued', NOW + 30_000),
+      job('d', 'leased', NOW + 30_000),
+    ]);
+    shell.attach(runtime);
+    await vi.waitFor(() =>
+      expect(stripItems(readShell(shell), 'tab').map((item) => item.text)).toContain(
+        '3 checks waiting to retry',
+      ),
+    );
   });
 });
 

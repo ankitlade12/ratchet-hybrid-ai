@@ -1,7 +1,7 @@
 import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
-import { PREF_LOCAL_ONLY, readPref, writePref } from './prefs.ts';
+import { PREF_HIDE_CONSENT, PREF_LOCAL_ONLY, readPref, writePref } from './prefs.ts';
 
 // This device's preferences in IndexedDB meta (D-23, T-03-46): on only for the stored boolean
 // true, so nothing else a store could hold ever turns Local only on.
@@ -66,5 +66,17 @@ describe('pref:localOnly (WORK-07, D-23)', () => {
     const other = await openRatchetDb(db.name);
     connections.push(other);
     expect(await readPref(other, PREF_LOCAL_ONLY)).toBe(true);
+  });
+});
+
+describe('pref:hideConsent (UI-SPEC §12 O4)', () => {
+  test('"Keep using the cloud" is kept like any preference: on only for the stored true', async () => {
+    const db = await database();
+    expect(await readPref(db, PREF_HIDE_CONSENT)).toBe(false);
+    await writePref(db, PREF_HIDE_CONSENT, true);
+    expect(await readPref(db, PREF_HIDE_CONSENT)).toBe(true);
+    expect(await readPref(db, PREF_LOCAL_ONLY)).toBe(false);
+    await db.put('meta', { key: PREF_HIDE_CONSENT, value: 'true' });
+    expect(await readPref(db, PREF_HIDE_CONSENT)).toBe(false);
   });
 });

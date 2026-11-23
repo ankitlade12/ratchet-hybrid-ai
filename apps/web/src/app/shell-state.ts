@@ -18,11 +18,21 @@ import type { Availability, CapturedError, Clock, Router, TicketEvent } from '@r
 import type { IdbJobQueue } from '../adapters/job-queue.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { announce } from '../workspace/live-regions.tsx';
+import type { OnDeviceFacts } from '../workspace/on-device-state.ts';
 import { backOnlineMessage, offlineMessage } from '../workspace/strip-items.ts';
 import { parseHint } from './runtime.ts';
 
 export type PendingCounts = { queued: number; retryWaiting: number };
-export type OnDeviceShell = { availability: Availability | 'checking'; paused: boolean };
+// A download the strip reports: this page's, with its percent, or another context's, without one
+// until this page attaches; then Chrome unpacking the model.
+export type DownloadShell =
+  | { phase: 'downloading'; percent: number | null }
+  | { phase: 'unpacking' };
+export type OnDeviceShell = {
+  availability: Availability | 'checking';
+  paused: boolean;
+  download?: DownloadShell;
+};
 export type StorageState = 'ok' | 'blocked' | 'blocking' | 'unavailable';
 export type CloudHealth = { appCheckBlocked: boolean; busy: boolean; paused: boolean };
 
@@ -53,6 +63,8 @@ export type HintSource = Pick<EventTarget, 'addEventListener' | 'removeEventList
 export type ShellRuntime = {
   onEvent(listener: (event: TicketEvent) => void): () => void;
   availability: ReadonlySignal<Availability | 'checking'>;
+  // This page's download and what other contexts recorded (UI-SPEC §12).
+  onDevice: ReadonlySignal<OnDeviceFacts>;
   clock: Clock;
   jobs: Pick<IdbJobQueue, 'counts' | 'earliestNotBefore'>;
   router: Pick<Router, 'health'>;

@@ -46,6 +46,30 @@ export type OnDeviceState = { id: OnDeviceId; inWorkspace: boolean };
 // O11 shows for 6 s after a download ends (§12).
 export const DONE_SHOWS_MS = 6_000;
 
+// How long another context's download:owner record says a download is under way while Chrome still
+// reads downloadable: the moment between its click and Chrome's own 'downloading'. An older record
+// is stale (its page closed or its download stopped), and the consent card is back.
+export const OWNER_FRESH_MS = 2 * 60_000;
+
+// Contract stub (03-08 Task 3 RED).
+export function parseOwner(_value: unknown): DownloadOwner | null {
+  return null;
+}
+
+// Contract stub (03-08 Task 3 RED).
+export function quarterReached(_progress: number): 0 | 25 | 50 | 75 | 100 {
+  return 0;
+}
+
+// What the polite region says as a download moves (§12, §15.4): its start, each quarter, unpacking
+// and ready, and nothing in between.
+export type DownloadMoment = 'start' | 25 | 50 | 75 | 100 | 'unpacking' | 'ready';
+
+// Contract stub (03-08 Task 3 RED).
+export function downloadAnnouncement(_moment: DownloadMoment): string {
+  return '';
+}
+
 // §12's last column: the states the Workspace shows a card for. O8 is one line in the empty state
 // (W3), and O1 to O3 belong to the strip.
 const IN_WORKSPACE: Readonly<Record<OnDeviceId, boolean>> = {

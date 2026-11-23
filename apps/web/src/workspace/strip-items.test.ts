@@ -115,6 +115,51 @@ describe('the on-device state (W1, ONB-01)', () => {
   });
 });
 
+describe('the download in the strip (W1, UI-SPEC §18 loading)', () => {
+  test('a download this page started, at 42%, reads "Downloading on-device AI: 42%"', () => {
+    const view = shell({
+      onDevice: {
+        availability: 'downloadable',
+        paused: false,
+        download: { phase: 'downloading', percent: 42 },
+      },
+    });
+    expect(item(view, 'on-device')).toMatchObject({
+      text: 'Downloading on-device AI: 42%',
+      tone: 'ink',
+      dot: false,
+      action: { label: 'Downloading on-device AI: 42%. Open on-device AI settings' },
+    });
+  });
+
+  test('a download started elsewhere and not attached reads with no percent', () => {
+    const view = shell({
+      onDevice: {
+        availability: 'downloadable',
+        paused: false,
+        download: { phase: 'downloading', percent: null },
+      },
+    });
+    expect(item(view, 'on-device')).toMatchObject({
+      text: 'Downloading on-device AI',
+      tone: 'ink',
+    });
+  });
+
+  test('once the bytes are in, it reads "Unpacking on-device AI…"', () => {
+    const view = shell({
+      onDevice: { availability: 'downloading', paused: false, download: { phase: 'unpacking' } },
+    });
+    expect(item(view, 'on-device')).toMatchObject({ text: 'Unpacking on-device AI…', tone: 'ink' });
+  });
+
+  test('downloadable with no download reads "On-device AI not downloaded"', () => {
+    expect(
+      item(shell({ onDevice: { availability: 'downloadable', paused: false } }), 'on-device'),
+    ).toMatchObject({ text: 'On-device AI not downloaded', tone: 'secondary' });
+  });
+});
+
 describe('the cloud and updates (W1, §14)', () => {
   const blocked = { cloud: { appCheckBlocked: true, busy: false, paused: false } };
 

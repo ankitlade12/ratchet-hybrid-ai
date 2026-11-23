@@ -4,8 +4,13 @@ import type { RatchetDB } from '../adapters/idb-schema.ts';
 
 // The Workspace's Local only switch: the default copied into each new ticket when it is created.
 export const PREF_LOCAL_ONLY = 'pref:localOnly';
+// "Keep using the cloud": the Workspace stops offering the download on this device (UI-SPEC §12).
+export const PREF_HIDE_CONSENT = 'pref:hideConsent';
+// Not a choice but a fact kept the same way: a probe on this device once read the model available,
+// so a later downloadable reads as removed (O9).
+export const WAS_AVAILABLE = 'ondevice:wasAvailable';
 
-export type PrefKey = typeof PREF_LOCAL_ONLY;
+export type PrefKey = typeof PREF_LOCAL_ONLY | typeof PREF_HIDE_CONSENT | typeof WAS_AVAILABLE;
 
 type MetaDb = Pick<IDBPDatabase<RatchetDB>, 'get' | 'put'>;
 
