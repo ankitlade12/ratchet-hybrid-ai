@@ -101,6 +101,9 @@ export type DurableOptions = {
   // model call, as the live adapter refuses it.
   deviceMs?: number;
   deviceBusy?: boolean;
+  // Code review CR-01: runs inside a cloud call, after its write-ahead entry and before it answers,
+  // so another instance can act while the call is in flight.
+  duringCloud?: (request: ModelRequest) => Promise<void>;
 };
 
 export function durableRig(options: DurableOptions = {}) {
@@ -150,6 +153,7 @@ export function durableRig(options: DurableOptions = {}) {
         // Every cloud call carries its own ticket's permit, after the write-ahead ledger entry.
         expect(io.permit?.ticketId).toBe(request.ticketId);
         expect((await tickets.sends(request.ticketId)).at(-1)?.promptHash).toBe(request.promptHash);
+        await settings.duringCloud?.(request);
         await clock.sleep(settings.cloudMs ?? 1, io.signal);
         if (settings.cloudError !== undefined) throw new ModelCallError(settings.cloudError);
       }

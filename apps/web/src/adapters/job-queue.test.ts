@@ -163,6 +163,21 @@ describe('claims and leases (D-14)', () => {
     expect(await queue.counts(now.value)).toEqual({ waiting: 0, retryWaiting: 0, running: 1 });
   });
 
+  // Code review CR-01: the row's Local only time holds even when the snapshot came from a page that
+  // saved it before Local only was turned on.
+  test('a claim deletes the job of a ticket turned Local only mid-ticket, whatever its snapshot said', async () => {
+    const db = await database();
+    await ticket(db, 'T');
+    const tickets = createIdbTicketStore(db, { now: () => 0 });
+    await tickets.setLocalOnlySince('T', 500);
+    await tickets.saveState(snapshot('T'));
+    const now = { value: 1_000 };
+    const queue = queueOn(db, now);
+    await queue.enqueue(job('T'));
+    expect(await queue.claimNext('page', 'cloud', now.value)).toBeNull();
+    expect(await queue.counts(now.value)).toEqual({ waiting: 0, retryWaiting: 0, running: 0 });
+  });
+
   test('only the lane asked for is claimed, and nothing before it is due', async () => {
     const db = await database();
     await ticket(db, 'T');

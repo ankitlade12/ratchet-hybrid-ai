@@ -1,4 +1,10 @@
-import type { SendLogEntry, TicketEvent, TicketSnapshot, TicketStore } from '@ratchet/router';
+import {
+  mergeSnapshot,
+  type SendLogEntry,
+  type TicketEvent,
+  type TicketSnapshot,
+  type TicketStore,
+} from '@ratchet/router';
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
 import type { Surface } from '../platform/embed.ts';
 import type { RatchetDB } from './idb-schema.ts';
@@ -66,7 +72,8 @@ export type IdbTicketStore = TicketStore & {
   saveDraftEdit(ticketId: string, text: string | null, at: number): Promise<void>;
   // Plan 03-13 (D-19, D-24): appends one Copy to the row's history.
   recordCopy(ticketId: string, copy: TicketCopy): Promise<void>;
-  // Plan 03-13 (D-23): when Local only was turned on mid-ticket; the first time stays.
+  // Plan 03-13 (D-23): when Local only was turned on mid-ticket; the first time stays, and the
+  // snapshot is Local only from then on.
   setLocalOnlySince(ticketId: string, at: number): Promise<void>;
 };
 
@@ -184,9 +191,11 @@ export function createIdbTicketStore(
     async sends(ticketId) {
       return (await read(ticketId))?.sends ?? [];
     },
+    // A context whose router held the ticket from before never moves it back a revision or turns
+    // Local only off, its row's Local only time included (code review CR-01).
     async saveState(snapshot) {
       await change(snapshot.ticketId, (row) => {
-        row.routing = snapshot;
+        row.routing = mergeSnapshot(row.routing, snapshot, (row.localOnlySince ?? null) !== null);
         if (snapshot.finalized) row.state = 'finalized';
       });
     },
@@ -276,6 +285,9 @@ export function createIdbTicketStore(
     async setLocalOnlySince(ticketId, at) {
       await change(ticketId, (row) => {
         row.localOnlySince ??= at;
+        // The snapshot reads Local only from now on, whichever context saved it last (CR-01), so
+        // every reader of it (the router, the claim) sees one flag.
+        if (row.routing !== null) row.routing = mergeSnapshot(row.routing, row.routing, true);
       });
     },
     async recordCopy(ticketId, copy) {

@@ -220,6 +220,65 @@ describe('the IndexedDB ticket store (D-13)', () => {
   });
 });
 
+// Code review CR-01 (D-23, D-13): several contexts save one ticket's snapshot (the tab, the side
+// panel, a page that ran a job for it), and a context's router may still hold the ticket from before
+// another's save. A save from it never turns Local only off, and never moves the ticket back a
+// revision; Local only turned on mid-ticket (localOnlySince) holds for the snapshot too.
+describe('a snapshot saved by a context that held the ticket from before (CR-01)', () => {
+  const localOnly = (base: TicketSnapshot): TicketSnapshot => ({
+    ...base,
+    input: { ...base.input, localOnly: true },
+  });
+
+  test('never turns Local only off, and the rest of it lands', async () => {
+    const first = await database();
+    const tab = createIdbTicketStore(first, clock);
+    const panel = createIdbTicketStore(await database(first.name), clock);
+    await tab.createTicket(ticket());
+    await tab.saveState(snapshot());
+    await tab.saveState(localOnly(snapshot()));
+    // The panel's job ends and saves the state it held from before Local only.
+    await panel.saveState({ ...snapshot(), urgencyState: 'raised_after_check' });
+    expect(await tab.loadState('T1')).toEqual({
+      ...localOnly(snapshot()),
+      urgencyState: 'raised_after_check',
+    });
+  });
+
+  test('never moves the ticket back a revision, though its Local only still holds', async () => {
+    const store = createIdbTicketStore(await database(), clock);
+    await store.createTicket(ticket());
+    const newer = { ...snapshot(), revision: 2 };
+    await store.saveState(newer);
+    await store.saveState({ ...snapshot(), urgencyState: 'raised_after_check' });
+    expect(await store.loadState('T1')).toEqual(newer);
+    await store.saveState(localOnly(snapshot()));
+    expect(await store.loadState('T1')).toEqual(localOnly(newer));
+  });
+
+  test('Local only turned on mid-ticket holds for the snapshot saved before it and every one after', async () => {
+    const store = createIdbTicketStore(await database(), clock);
+    await store.createTicket(ticket());
+    await store.saveState(snapshot());
+    await store.setLocalOnlySince('T1', 4_000);
+    expect((await store.loadState('T1'))?.input.localOnly).toBe(true);
+    await store.saveState(snapshot());
+    expect((await store.loadState('T1'))?.input.localOnly).toBe(true);
+    // A ticket turned Local only before its first snapshot saves that snapshot Local only.
+    await store.createTicket(ticket('T2'));
+    await store.setLocalOnlySince('T2', 4_000);
+    await store.saveState(snapshot('T2'));
+    expect((await store.loadState('T2'))?.input.localOnly).toBe(true);
+  });
+
+  test('the memory store keeps a ticket’s snapshot the same way', async () => {
+    const store = createMemoryTicketStore();
+    await store.saveState({ ...localOnly(snapshot()), revision: 2 });
+    await store.saveState({ ...snapshot(), urgencyState: 'raised_after_check' });
+    expect(await store.loadState('T1')).toEqual({ ...localOnly(snapshot()), revision: 2 });
+  });
+});
+
 // Plan 03-13 (D-02, WORK-11; UI-SPEC W11): the agent's draft edits live on the ticket's row, so a
 // reopened panel shows the edited draft, and a streaming draft's pieces are stored together.
 describe('the draft on the row (D-02, D-13)', () => {

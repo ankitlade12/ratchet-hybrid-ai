@@ -1,4 +1,5 @@
 import { bankEntryFor, shouldAutoExclude } from '../core/bank.ts';
+import { mergeSnapshot } from '../core/snapshot.ts';
 import { applyOutcome, emptyTrustState, type TrustState, trustSnapshot } from '../core/trust.ts';
 // In-memory example and ticket stores for the lab (ARCHITECTURE §9: in memory for the Node replay).
 // They implement the ports plan 02-12's IndexedDB adapters implement and, like those, hand out
@@ -151,8 +152,10 @@ export function createMemoryExampleStore(): MemoryExampleStore {
 }
 
 // The write-ahead send log (Pattern 3) in memory, in append order, and each ticket's routing
-// snapshot (D-13). Snapshots are kept and handed out as structured clones, as IndexedDB keeps them,
-// so neither the router nor a caller can change a saved one through a shared reference.
+// snapshot (D-13), kept as the IndexedDB store keeps it: never moved back a revision, and Local only
+// never turned off (mergeSnapshot). Snapshots are kept and handed out as structured clones, as
+// IndexedDB keeps them, so neither the router nor a caller can change a saved one through a shared
+// reference.
 export function createMemoryTicketStore(): TicketStore {
   const log: SendLogEntry[] = [];
   const snapshots = new Map<string, TicketSnapshot>();
@@ -164,7 +167,10 @@ export function createMemoryTicketStore(): TicketStore {
       return log.filter((entry) => entry.ticketId === ticketId).map((entry) => ({ ...entry }));
     },
     async saveState(snapshot) {
-      snapshots.set(snapshot.ticketId, structuredClone(snapshot));
+      snapshots.set(
+        snapshot.ticketId,
+        structuredClone(mergeSnapshot(snapshots.get(snapshot.ticketId), snapshot)),
+      );
     },
     async loadState(ticketId) {
       const snapshot = snapshots.get(ticketId);

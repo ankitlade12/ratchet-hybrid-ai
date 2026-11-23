@@ -17,6 +17,9 @@ import { CUE_TEXT, durableRig, MEDIUM } from './durable-rig.ts';
 // mid-ticket from either instance: a ticket created Local only never produces a check.queued event,
 // a jobs row, a cloud adapter call, a CloudPermit or a ledger entry, and a ticket turned Local only
 // produces none of them after it was turned on (a row queued before is cancelled when it is run).
+// Code review CR-01 adds the interleavings across instances: Local only turned on, or the ticket
+// triaged again, in one instance while the other instance's job for it is in its cloud call. The
+// saved snapshot then never moves back a revision or turns Local only off, whoever saves last.
 const TICKETS = ['T0', 'T1', 'T2', 'T3'] as const;
 const on = fc.constantFrom('a' as const, 'b' as const);
 const stepArb = fc.oneof(
@@ -35,6 +38,8 @@ const stepArb = fc.oneof(
     on,
     again: fc.constantFrom('none' as const, 'same' as const, 'other' as const),
     concurrent: fc.boolean(),
+    // Code review CR-01: what the other instance does while this delivery's cloud call is in flight.
+    during: fc.constantFrom('none' as const, 'localOnly' as const, 'retriage' as const),
   }),
   fc.record({
     kind: fc.constant('finalize' as const),
@@ -90,23 +95,79 @@ async function runSequence(run: Run) {
   const isPrivate = (ticketId: string) =>
     run.localOnly[(TICKETS as readonly string[]).indexOf(ticketId)] === true;
   const rowsSeen: JobSpec[] = [];
+  // Each ticket's last triaged text, for a triage again while a job is in flight.
+  const texts = new Map<string, string>();
+  // Per ticket, the newest revision any instance saved, and whether any save was Local only.
+  const saved = new Map<string, { revision: number; localOnly: boolean }>();
+  const saveState = r.tickets.saveState.bind(r.tickets);
+  r.tickets.saveState = async (snapshot) => {
+    const seen = saved.get(snapshot.ticketId);
+    saved.set(snapshot.ticketId, {
+      revision: Math.max(seen?.revision ?? 0, snapshot.revision),
+      localOnly: (seen?.localOnly ?? false) || snapshot.input.localOnly,
+    });
+    await saveState(snapshot);
+  };
   // Where each ticket stood when Local only was turned on for it: everything after is checked.
   const cuts = new Map<
     string,
     { events: number; requests: number; permits: number; enqueued: number; sends: number }
   >();
-  // Runs of a job whose ticket was already turned Local only, with what they emitted.
-  const lateRuns: { disposition: JobDisposition; emitted: number }[] = [];
+  // Runs of a job whose ticket was already turned Local only, with what they emitted, and whether
+  // the job's run was in flight when Local only landed (then it has run already, and a second
+  // delivery to the same instance returns what that run came to).
+  const lateRuns: { disposition: JobDisposition; emitted: number; straddled: boolean }[] = [];
+  const straddled = new Set<string>();
+  const tokenOf = (job: JobSpec) => `${job.id}@${job.revision ?? '-'}`;
   const deliver = async (target: Router, job: JobSpec): Promise<JobDisposition> => {
     const late = cuts.has(job.ticketId);
     const from = r.events.length;
     const disposition = await r.run(target, job);
     if (late) {
       const emitted = r.events.slice(from).filter((event) => event.ticketId === job.ticketId);
-      lateRuns.push({ disposition, emitted: emitted.length });
+      lateRuns.push({
+        disposition,
+        emitted: emitted.length,
+        straddled: straddled.has(tokenOf(job)),
+      });
     }
     r.jobs.settle(job, disposition);
     return disposition;
+  };
+  // Local only turned on in one instance: from the moment it is saved, everything is checked.
+  const cutLocalOnly = async (target: Router, ticketId: string): Promise<boolean> => {
+    await target.makeLocalOnly(ticketId, r.sink);
+    // A ticket with nothing saved yet (never triaged) has nothing to turn Local only.
+    const on = (await r.tickets.loadState(ticketId))?.input.localOnly === true;
+    if (!on || cuts.has(ticketId)) return false;
+    cuts.set(ticketId, {
+      events: r.events.length,
+      requests: r.requests.length,
+      permits: r.permits.length,
+      enqueued: r.jobs.enqueued().length,
+      sends: (await r.tickets.sends(ticketId)).length,
+    });
+    return true;
+  };
+  // The other instance acts once, inside the first cloud call this delivery makes for the ticket.
+  const actDuring = (other: Router, job: JobSpec, action: 'localOnly' | 'retriage') => {
+    r.settings.duringCloud = async (request) => {
+      if (request.ticketId !== job.ticketId) return;
+      r.settings.duringCloud = undefined;
+      if (action === 'localOnly') {
+        if (await cutLocalOnly(other, job.ticketId)) straddled.add(tokenOf(job));
+        return;
+      }
+      await other.triage(
+        {
+          ticketId: job.ticketId,
+          text: texts.get(job.ticketId) ?? `Refund please for my coat (${job.ticketId})`,
+          localOnly: isPrivate(job.ticketId),
+          online: r.settings.online,
+        },
+        r.sink,
+      );
+    };
   };
   for (const step of run.steps) {
     switch (step.kind) {
@@ -118,9 +179,13 @@ async function runSequence(run: Run) {
           step.device === 'error'
             ? { tier: 'device', name: 'OperationError', message: 'failed' }
             : undefined;
+        const text = step.cue
+          ? `${CUE_TEXT} (${ticketId})`
+          : `Refund please for my coat (${ticketId})`;
+        texts.set(ticketId, text);
         await r.triage(routers[step.on], {
           ticketId,
-          text: step.cue ? `${CUE_TEXT} (${ticketId})` : `Refund please for my coat (${ticketId})`,
+          text,
           localOnly: isPrivate(ticketId),
           online: r.settings.online,
         });
@@ -134,7 +199,9 @@ async function runSequence(run: Run) {
         const job = rows[step.pick % Math.max(1, rows.length)];
         if (job === undefined) break;
         const first = routers[step.on];
-        const second = step.again === 'other' ? routers[step.on === 'a' ? 'b' : 'a'] : first;
+        const other = routers[step.on === 'a' ? 'b' : 'a'];
+        const second = step.again === 'other' ? other : first;
+        if (step.during !== 'none') actDuring(other, job, step.during);
         if (step.again === 'none') await deliver(first, job);
         else if (step.concurrent)
           await r.clock.runUntil(
@@ -148,6 +215,7 @@ async function runSequence(run: Run) {
           await deliver(first, job);
           await deliver(second, { ...job });
         }
+        r.settings.duringCloud = undefined;
         break;
       }
       case 'finalize': {
@@ -171,18 +239,7 @@ async function runSequence(run: Run) {
         break;
       case 'localOnly': {
         const ticketId = TICKETS[step.ticket] ?? 'T0';
-        await r.clock.runUntil(routers[step.on].makeLocalOnly(ticketId, r.sink));
-        // A ticket with nothing saved yet (never triaged) has nothing to turn Local only.
-        const saved = (await r.tickets.loadState(ticketId))?.input.localOnly === true;
-        if (saved && !cuts.has(ticketId)) {
-          cuts.set(ticketId, {
-            events: r.events.length,
-            requests: r.requests.length,
-            permits: r.permits.length,
-            enqueued: r.jobs.enqueued().length,
-            sends: (await r.tickets.sends(ticketId)).length,
-          });
-        }
+        await r.clock.runUntil(cutLocalOnly(routers[step.on], ticketId));
         break;
       }
       case 'draft': {
@@ -199,7 +256,7 @@ async function runSequence(run: Run) {
     await deliver(routers.a, job);
     await deliver(routers.b, job);
   }
-  return { r, isPrivate, rowsSeen, cuts, lateRuns };
+  return { r, routers, isPrivate, rowsSeen, cuts, lateRuns, saved };
 }
 
 test.prop([runArb], settings)(
@@ -220,27 +277,94 @@ test.prop([runArb], settings)(
   60_000,
 );
 
+type Sequence = Awaited<ReturnType<typeof runSequence>>;
+
+// A ticket turned Local only produces nothing more after it was turned on, from either instance.
+async function expectNothingAfterLocalOnly({ r, routers, cuts, lateRuns }: Sequence) {
+  // Then each instance asks for a Regenerate and a Retry of each such ticket, with the state it
+  // holds and again after a hint dropped it (code review CR-01): none of them reaches the cloud.
+  for (const ticketId of cuts.keys()) {
+    for (const target of [routers.a, routers.b]) {
+      for (const reason of ['regenerate', 'retry'] as const) {
+        await r.clock.runUntil(target.draft(ticketId, { reason }, r.sink));
+        target.evict(ticketId);
+        await r.clock.runUntil(target.draft(ticketId, { reason }, r.sink));
+      }
+    }
+  }
+  for (const [ticketId, cut] of cuts) {
+    const mine = <T extends { ticketId: string }>(items: readonly T[]) =>
+      items.filter((item) => item.ticketId === ticketId);
+    expect(
+      mine(r.events.slice(cut.events)).filter((event) => event.type === 'check.queued'),
+    ).toEqual([]);
+    expect(mine(r.jobs.enqueued().slice(cut.enqueued))).toEqual([]);
+    expect(
+      mine(r.requests.slice(cut.requests)).filter((request) => request.tier === 'cloud'),
+    ).toEqual([]);
+    expect(mine(r.permits.slice(cut.permits))).toEqual([]);
+    expect(await r.tickets.sends(ticketId)).toHaveLength(cut.sends);
+  }
+  // A job queued before is never run: each delivery of it is cancelled, and says nothing. One whose
+  // run was in flight when Local only landed has run already; delivered again it says nothing either.
+  for (const late of lateRuns) {
+    expect(late.emitted).toBe(0);
+    if (!late.straddled) expect(late.disposition).toEqual({ kind: 'cancelled' });
+  }
+}
+
+// Code review CR-01: whichever instance saves last, a ticket's saved snapshot is its newest
+// revision, and Local only once saved stays on.
+async function expectNewestSnapshots({ r, saved }: Sequence) {
+  for (const [ticketId, newest] of saved) {
+    const stored = await r.tickets.loadState(ticketId);
+    expect(stored?.revision).toBe(newest.revision);
+    if (newest.localOnly) expect(stored?.input.localOnly).toBe(true);
+  }
+}
+
 test.prop([runArb], settings)(
   'a ticket turned Local only mid-ticket queues, sends and is permitted nothing more, from either instance',
+  async (run) => expectNothingAfterLocalOnly(await runSequence(run)),
+  60_000,
+);
+
+test.prop([runArb], settings)(
+  'a ticket’s saved snapshot never moves back a revision or turns Local only off, whichever instance saves last',
+  async (run) => expectNewestSnapshots(await runSequence(run)),
+  60_000,
+);
+
+// The generated sequences above rarely have a job in its cloud call when the other instance acts,
+// so these runs start with one (code review CR-01): a ticket triaged with its urgency check queued,
+// then that check delivered to one instance while the other turns Local only on or triages the
+// ticket again, then any steps.
+const inFlightArb = fc
+  .record({
+    run: runArb,
+    ticket: fc.nat(TICKETS.length - 1),
+    triageOn: on,
+    deliverOn: on,
+    during: fc.constantFrom('localOnly' as const, 'retriage' as const),
+  })
+  .map(
+    ({ run, ticket, triageOn, deliverOn, during }): Run => ({
+      ...run,
+      online: true,
+      steps: [
+        { kind: 'triage', ticket, on: triageOn, cue: true, available: true, device: 'valid' },
+        { kind: 'deliver', pick: 0, on: deliverOn, again: 'none', concurrent: false, during },
+        ...run.steps,
+      ],
+    }),
+  );
+
+test.prop([inFlightArb], settings)(
+  'a job in its cloud call while the other instance turns Local only on or triages again: nothing more is sent, and the newest snapshot stays',
   async (run) => {
-    const { r, cuts, lateRuns } = await runSequence(run);
-    for (const [ticketId, cut] of cuts) {
-      const mine = <T extends { ticketId: string }>(items: readonly T[]) =>
-        items.filter((item) => item.ticketId === ticketId);
-      expect(
-        mine(r.events.slice(cut.events)).filter((event) => event.type === 'check.queued'),
-      ).toEqual([]);
-      expect(mine(r.jobs.enqueued().slice(cut.enqueued))).toEqual([]);
-      expect(
-        mine(r.requests.slice(cut.requests)).filter((request) => request.tier === 'cloud'),
-      ).toEqual([]);
-      expect(mine(r.permits.slice(cut.permits))).toEqual([]);
-      expect(await r.tickets.sends(ticketId)).toHaveLength(cut.sends);
-    }
-    // A job queued before is never run: each delivery of it is cancelled, and says nothing.
-    for (const late of lateRuns) {
-      expect(late).toEqual({ disposition: { kind: 'cancelled' }, emitted: 0 });
-    }
+    const result = await runSequence(run);
+    await expectNothingAfterLocalOnly(result);
+    await expectNewestSnapshots(result);
   },
   60_000,
 );

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { TicketEvent } from '../src/events.ts';
+import type { JobSpec } from '../src/ports.ts';
+import type { Router } from '../src/runtime/router.ts';
 import { CUE_TEXT, durableRig } from './durable-rig.ts';
 
 // Plan 03-13 (WORK-07, D-23, T-03-40): Local only turned on mid-ticket. From then on the ticket is
@@ -132,5 +134,74 @@ describe('Router.makeLocalOnly (D-23)', () => {
     await r.clock.runUntil(a.makeLocalOnly('T', r.sink));
     expect(after(r.events, from)).toEqual([]);
     expect((await r.tickets.loadState('T'))?.input.localOnly).toBe(true);
+  });
+});
+
+// Code review CR-01: the side panel and a tab both run jobs, and either can claim the other's. An
+// instance running a job still holds the ticket as it was when the job started, and the job ends by
+// saving that state. A save from it must neither turn Local only off nor move the ticket back a
+// revision, or every later privacy check (and the next claim) reads the stale snapshot.
+describe('a save from an instance that held the ticket from before (CR-01)', () => {
+  // The panel claims the job and its cloud call goes out; the call is in flight when this returns.
+  async function inFlight(r: ReturnType<typeof durableRig>, panel: Router, job: JobSpec) {
+    const running = panel.runJob(job, r.sink);
+    await r.clock.runUntil(r.clock.sleep(1));
+    return { running };
+  }
+
+  test('Local only turned on while another instance’s job is in its cloud call stays on after that job saves, and nothing later reaches the cloud', async () => {
+    const r = durableRig({ shadow: true, draw: () => 0, cloudMs: 1_700 });
+    const tab = r.router();
+    await r.triage(tab, { text: CUE_TEXT });
+    const cue = r.jobs.rows().find((job) => job.kind === 'cue');
+    const shadow = r.jobs.rows().find((job) => job.kind === 'shadow');
+    if (cue === undefined || shadow === undefined) throw new Error('expected both checks queued');
+    const panel = r.router();
+    const { running } = await inFlight(r, panel, cue);
+    expect(r.cloudSends().map((request) => request.task)).toEqual(['urgency_check']);
+    // The agent turns Local only on in the tab during that call.
+    await r.clock.runUntil(tab.makeLocalOnly('T', r.sink));
+    const cut = {
+      requests: r.requests.length,
+      permits: r.permits.length,
+      sends: (await r.tickets.sends('T')).length,
+    };
+    expect(await r.clock.runUntil(running)).toEqual({ kind: 'done' });
+    expect((await r.tickets.loadState('T'))?.input.localOnly).toBe(true);
+    // The other queued check is cancelled wherever it runs, and says nothing.
+    const from = r.events.length;
+    expect(await r.run(r.router(), shadow)).toEqual({ kind: 'cancelled' });
+    expect(after(r.events, from)).toEqual([]);
+    // The panel's hint drops the tab's state, so its Retry draft comes back from the snapshot; the
+    // panel itself still holds the ticket as it was before.
+    tab.evict('T');
+    r.settings.availability = 'unavailable';
+    await r.clock.runUntil(tab.draft('T', { reason: 'retry' }, r.sink));
+    await r.clock.runUntil(panel.draft('T', { reason: 'regenerate' }, r.sink));
+    expect(r.requests.slice(cut.requests).filter((request) => request.tier === 'cloud')).toEqual(
+      [],
+    );
+    expect(r.permits).toHaveLength(cut.permits);
+    expect(await r.tickets.sends('T')).toHaveLength(cut.sends);
+  });
+
+  test('a save of an older revision never replaces the newer one, so the newer revision’s check still runs', async () => {
+    const r = durableRig({ cloudMs: 1_700 });
+    const tab = r.router();
+    await r.triage(tab, { text: CUE_TEXT });
+    const [first] = r.jobs.rows();
+    if (first === undefined) throw new Error('expected the urgency check queued');
+    const { running } = await inFlight(r, r.router(), first);
+    // The agent triages the ticket again in the tab during that call: revision 2, with its check.
+    await r.triage(tab, { text: CUE_TEXT });
+    const [second] = r.jobs.rows();
+    expect(second).toMatchObject({ kind: 'cue', revision: 2 });
+    if (second === undefined) throw new Error('expected revision 2’s check');
+    expect(await r.clock.runUntil(running)).toEqual({ kind: 'done' });
+    expect((await r.tickets.loadState('T'))?.revision).toBe(2);
+    // Revision 2's check runs wherever it is claimed, from the snapshot revision 2 saved.
+    const sent = r.cloudSends().length;
+    expect(await r.run(r.router(), second)).toEqual({ kind: 'done' });
+    expect(r.cloudSends()).toHaveLength(sent + 1);
   });
 });

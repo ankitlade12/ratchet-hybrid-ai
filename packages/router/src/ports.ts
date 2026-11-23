@@ -215,6 +215,8 @@ export type DraftOutcomeInput = {
 export interface TicketStore {
   appendSend(entry: SendLogEntry): Promise<void>;
   sends(ticketId: string): Promise<SendLogEntry[]>;
+  // Keeps what core/snapshot.ts's mergeSnapshot keeps (code review CR-01): a save from an instance
+  // that held the ticket from before never moves it back a revision or turns Local only off.
   saveState(snapshot: TicketSnapshot): Promise<void>;
   loadState(ticketId: string): Promise<TicketSnapshot | undefined>;
 }
