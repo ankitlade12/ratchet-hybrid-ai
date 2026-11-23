@@ -249,6 +249,50 @@ test('offline, a device-answered ticket drafts on the device', async ({ page, co
   ).toBeVisible();
 });
 
+// D-44 (code review B WR-05): a page that booted offline, whose App Check never answers once it is
+// back online, says "Cloud blocked" in the strip; Regenerate is off with the same reason, so no
+// draft is written ahead for a request App Check would refuse.
+test('after an offline boot whose App Check never answers, Regenerate is off while the strip says Cloud blocked', async ({
+  page,
+  context,
+}) => {
+  const stove = JSON.stringify({
+    category: 'billing_charge',
+    urgency: 'medium',
+    sentiment: 'negative',
+    order_id: '',
+    product: 'Alder Camp Stove',
+    customer_name: 'Grace Whitfield',
+    amount: '$89.00',
+  });
+  await script(page, {
+    availability: 'available',
+    calls: [
+      { task: 'triage', tier: 'device', text: stove, chunks: 3, delayMs: 50 },
+      // The double-check queued for reconnect (D-43) waits out the test.
+      { task: 'triage', tier: 'cloud', text: stove, firstDelayMs: 60_000 },
+      { task: 'draft', tier: 'device', text: DEVICE_DRAFT, chunks: 2, delayMs: 50 },
+    ],
+  });
+  await page.addInitScript(() => Object.assign(globalThis, { __RATCHET_APPCHECK__: 'hang' }));
+  await installOffline(page, context);
+  await page.getByRole('button', { name: /^Two charges on my card for one order/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  await expect(
+    card.getByText('Scripted: drafted by Nano on this device', { exact: true }),
+  ).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Cloud blocked' })).toBeVisible(
+    { timeout: 10_000 },
+  );
+  const regenerate = card.getByRole('button', { name: 'Regenerate in cloud' });
+  await expect(regenerate).toHaveAttribute('aria-disabled', 'true');
+  await expect(regenerate).toHaveAccessibleDescription(
+    'Cloud blocked by App Check. Reload Ratchet to retry.',
+  );
+});
+
 test('Regenerate always uses the cloud: the receipt says so and the sends count both drafts', async ({
   page,
 }) => {

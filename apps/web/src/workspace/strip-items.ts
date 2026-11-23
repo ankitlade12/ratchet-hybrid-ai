@@ -174,11 +174,18 @@ export function stripItems(state: ShellView, surface: StripSurface): StripItem[]
   return items;
 }
 
+// "Cloud blocked" (W1, §14): App Check refused the cloud, or never loaded after an offline boot
+// (D-44). The one place this is decided: the strip says it, and Regenerate is off for it.
+export function cloudBlocked({ cloud, appCheckStuck }: Pick<ShellView, 'cloud' | 'appCheckStuck'>) {
+  return cloud.appCheckBlocked || appCheckStuck;
+}
+
 // The cloud's state (W1, §14): blocked by App Check, including an App Check that never loaded after
 // an offline boot (D-44), whose button moves focus to its notice; busy (429); paused (402).
-function cloudItems({ cloud, appCheckStuck }: ShellView): StripItem[] {
+function cloudItems(state: ShellView): StripItem[] {
+  const { cloud } = state;
   const items: StripItem[] = [];
-  if (cloud.appCheckBlocked || appCheckStuck) {
+  if (cloudBlocked(state)) {
     items.push({
       id: 'cloud-blocked',
       text: 'Cloud blocked',

@@ -16,6 +16,7 @@ import type { ReasonCode, TrustSnapshot } from '@ratchet/router';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { POLICY } from '../../../../packages/router/src/policy.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import type { ShellView } from '../app/shell-state.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { hasMod, isMac, shortcutHint } from '../platform/keyboard.ts';
 import { copyQuestion, type DraftFlag, draftFlags, flagLabel, flagsKey } from './draft-check.ts';
@@ -25,6 +26,7 @@ import { recordPolicy } from './explain-text.ts';
 import { formatNeeded, formatTime } from './format.ts';
 import { InlineConfirm } from './inline-confirm.tsx';
 import { announce } from './live-regions.tsx';
+import { cloudBlocked } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
 import { TrustWhisker } from './trust-whisker.tsx';
 import { TrustWords } from './trust-words.tsx';
@@ -49,6 +51,12 @@ const CLOUD_OPEN: DraftCloudState = {
   busy: false,
   paused: false,
 };
+
+// The shell's state as Regenerate reads it: blocked whenever the strip says "Cloud blocked", an App
+// Check that never loaded after an offline boot included (D-44; code review B WR-05).
+export function draftCloud(shell: ShellView): DraftCloudState {
+  return { online: shell.online, ...shell.cloud, appCheckBlocked: cloudBlocked(shell) };
+}
 
 export type DraftCardProps = {
   view: WorkspaceView;

@@ -1,17 +1,20 @@
 // The draft card's words and states (UI-SPEC W11), from the view the reducer folds.
 import type { TicketEventBody } from '@ratchet/router';
 import { describe, expect, test } from 'vitest';
+import type { ShellView } from '../app/shell-state.ts';
 import {
   clipboardFallback,
   copyBlocked,
   coversDraft,
   type DraftCloudState,
   draftCardState,
+  draftCloud,
   draftLine1,
   draftMeta,
   regenerateBlocked,
   unavailableText,
 } from './draft-card.tsx';
+import { stripItems } from './strip-items.ts';
 import { deviceVerified, offlineAnswer, TRUSTED } from './test-views.ts';
 
 const OPEN: DraftCloudState = { online: true, appCheckBlocked: false, busy: false, paused: false };
@@ -128,6 +131,34 @@ describe('the states and what blocks Copy and Regenerate (W11)', () => {
       'Wait for the draft to finish.',
     );
     expect(regenerateBlocked(view, doneState, OPEN)).toBeNull();
+  });
+
+  // D-44 (code review B WR-05): an App Check that never loaded after an offline boot is "Cloud
+  // blocked" in the strip, and Regenerate reads the same state.
+  test('Regenerate is off whenever the strip says Cloud blocked, after an offline boot too', () => {
+    const shell: ShellView = {
+      online: true,
+      pending: { queued: 0, retryWaiting: 0 },
+      backOnline: null,
+      onDevice: { availability: 'available', paused: false },
+      cloud: { appCheckBlocked: false, busy: false, paused: false },
+      storage: 'ok',
+      updateReady: false,
+      appCheckStuck: false,
+    };
+    const done = { kind: 'done' } as const;
+    const blocked = 'Cloud blocked by App Check. Reload Ratchet to retry.';
+    for (const state of [
+      { ...shell, appCheckStuck: true },
+      { ...shell, cloud: { ...shell.cloud, appCheckBlocked: true } },
+    ]) {
+      expect(stripItems(state, 'tab').map((item) => item.text)).toContain('Cloud blocked');
+      expect(regenerateBlocked(deviceVerified(), done, draftCloud(state))).toBe(blocked);
+    }
+    expect(regenerateBlocked(deviceVerified(), done, draftCloud(shell))).toBeNull();
+    expect(regenerateBlocked(deviceVerified(), done, draftCloud({ ...shell, online: false }))).toBe(
+      'Regenerate needs a connection.',
+    );
   });
 });
 

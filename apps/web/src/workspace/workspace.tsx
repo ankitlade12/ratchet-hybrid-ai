@@ -19,7 +19,7 @@ import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { swUpdate } from '../platform/sw-update.ts';
-import { DraftCard } from './draft-card.tsx';
+import { DraftCard, draftCloud } from './draft-card.tsx';
 import { formatCount } from './format.ts';
 import { LocalOnlySwitch } from './local-only-switch.tsx';
 import { NoticeStack } from './notice-stack.tsx';
@@ -532,7 +532,7 @@ export default function Workspace() {
                 runtime={runtime}
                 interactive
                 purged={view.text === ''}
-                cloud={{ online: shellView.online, ...shellView.cloud }}
+                cloud={draftCloud(shellView)}
               />
             </>
           ) : (
