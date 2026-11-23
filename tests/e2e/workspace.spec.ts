@@ -75,6 +75,39 @@ test('a browser without Nano gets the cloud answer and says why', async ({ page 
   await expect.poll(() => bankSize(page)).toBe(1);
 });
 
+// Finish review W5 (amendment A4): the empty panel shows the paste well and the samples first,
+// with the test band on, and the hint lines after them.
+test.describe('the empty panel’s first viewport holds the samples', () => {
+  for (const { width, least } of [
+    { width: 360, least: 5 },
+    { width: 320, least: 3 },
+  ]) {
+    test(`at ${width} × 800, at least ${least} of the five samples are whole on screen`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await script(page, { availability: 'available', calls: [] });
+      await page.goto('/app?surface=panel');
+      // The booted panel: the band, and the paste well's Local only switch.
+      await expect(page.getByText(BAND, { exact: true })).toBeVisible();
+      await expect(page.getByRole('switch', { name: 'Local only' })).toBeVisible();
+      const rows = page.getByRole('region', { name: 'Or try a sample ticket' }).getByRole('button');
+      await expect(rows).toHaveCount(5);
+      const whole = await rows.evaluateAll((buttons) =>
+        buttons.filter((button) => {
+          const box = button.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= innerHeight;
+        }),
+      );
+      expect(whole.length).toBeGreaterThanOrEqual(least);
+      // The hint lines follow the samples.
+      const last = await rows.last().boundingBox();
+      const hint = await page.getByRole('button', { name: 'Keyboard shortcuts' }).boundingBox();
+      expect(hint?.y ?? 0).toBeGreaterThan((last?.y ?? 0) + (last?.height ?? 0));
+    });
+  }
+});
+
 test.describe('a Workspace chunk that fails to load', () => {
   // The service worker would answer a reload from its precache, which page.route cannot see.
   test.use({ serviceWorkers: 'block' });

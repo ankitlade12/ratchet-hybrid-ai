@@ -474,6 +474,9 @@ export default function Workspace() {
                   </p>
                 )}
               </section>
+              {/* The samples first, so all five sit in the panel's first viewport; the hint lines
+                  follow them (finish review W5, amendment A4). */}
+              <SampleList onPick={(sample) => void pickSample(sample.id)} />
               <div class="start-hints">
                 {panelHint ? (
                   <>
@@ -507,7 +510,6 @@ export default function Workspace() {
                   </button>
                 </p>
               </div>
-              <SampleList onPick={(sample) => void pickSample(sample.id)} />
             </>
           )}
         </div>
