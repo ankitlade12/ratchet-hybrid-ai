@@ -349,6 +349,23 @@ test('a new Chrome version restarts trust with a notice that stays until dismiss
   await expect(page.locator('[data-notice^="notice:"]')).toHaveCount(0);
 });
 
+// The strip's on-device link names #on-device-ai. On Settings itself the router pushes the URL with
+// no jump of the browser's own, so the page scrolls to the section (code review B IN-10).
+test('on Settings, the strip’s on-device link brings On-device AI into view', async ({ page }) => {
+  await agreeing(page);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto('/app/settings');
+  const section = page.locator('#on-device-ai');
+  await expect(onDeviceReady(page)).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(section).not.toBeInViewport();
+  // From the keyboard, so nothing scrolls the strip back into view on the way.
+  await onDeviceReady(page).evaluate((link: HTMLElement) => link.focus({ preventScroll: true }));
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/app\/settings#on-device-ai$/);
+  await expect(section).toBeInViewport();
+});
+
 test('How Ratchet decides reads the policy as sentences, each tagged with where it came from, and names no model ID', async ({
   page,
 }) => {

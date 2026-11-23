@@ -7,6 +7,7 @@
 // boots the same runtime and shell as the Workspace, so a ticket open there is untouched, and the
 // strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18).
 import { useEffect, useId, useState } from 'preact/hooks';
+import { useLocation } from 'preact-iso';
 import { readCategoryTime } from '../adapters/category-latency.ts';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import { pageShell, updateOpened } from '../app/page-shell.ts';
@@ -108,12 +109,14 @@ export function Settings() {
     };
   }, []);
 
-  // The strip's on-device link names #on-device-ai; the browser's own jump ran before this page
-  // drew it.
+  // The strip's on-device link names #on-device-ai. Opening Settings, the browser's own jump ran
+  // before this page drew it; on Settings itself, the router pushes the URL with no jump at all.
+  // Either way the page scrolls to it whenever the URL names it (code review B IN-10).
+  const { url } = useLocation();
   useEffect(() => {
     if (location.hash === '#on-device-ai')
       document.getElementById('on-device-ai')?.scrollIntoView();
-  }, []);
+  }, [url]);
 
   useEffect(() => {
     if (focusRequest === null) return;
