@@ -74,12 +74,12 @@ test('a triaged ticket comes back exactly as shown after a reload, and Confirm s
   // The answer and the routing snapshot are on the device before the page goes away.
   await expect.poll(() => storedTypes(page)).toContain('answer');
   await expect.poll(async () => (await storedTickets(page))[0]?.routing ?? null).not.toBeNull();
-  const before = await card.innerText();
+  const before = await card.textContent();
 
   await page.reload();
   await expect(confirm).toBeVisible();
   await expect(card.getByText('Text sent to the cloud for triage', { exact: true })).toBeVisible();
-  expect(await card.innerText()).toBe(before);
+  expect(await card.textContent()).toBe(before);
 
   // This page never triaged the ticket: the router finalizes it from the saved snapshot.
   await confirm.click();
