@@ -951,3 +951,107 @@ describe('the warm-up (D-16, ROUTE-09)', () => {
     await vi.waitFor(() => expect(runtime.onDevice.value.warming).toBe(false));
   });
 });
+
+// Text retention (plan 03-10; D-13): a ticket's text leaves the device once it is finalized, no
+// job needs it and no surface shows it: checked after a finalize, after the surface's current
+// ticket changes, after a job commit or a drain of the queue, and at boot.
+describe('text retention (D-13)', () => {
+  // A check row for the ticket, as another page's queue keeps it: leased elsewhere, or queued.
+  function checkRow(ticketId: string, state: 'leased' | 'queued') {
+    return {
+      id: `${ticketId}:cue`,
+      ticketId,
+      kind: 'cue',
+      lane: 'cloud',
+      revision: 1,
+      state,
+      notBefore: state === 'leased' ? Number.MAX_SAFE_INTEGER : 0,
+      createdAt: 0,
+      attempts: 0,
+      owner: state === 'leased' ? 'another-page' : null,
+      fence: 1,
+      lastError: null,
+    };
+  }
+
+  test('a confirmed ticket keeps its text while it is current, and loses it once the agent moves on', async () => {
+    const { runtime, db } = await runtimeWith('unavailable');
+    const store = createIdbTicketStore(db, runtime.clock);
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await confirm(runtime);
+    await runtime.eventsSettled(id);
+    await settle();
+    expect(await store.ticket(id)).toMatchObject({ text: TICKET, purged: false });
+    runtime.newTicket();
+    await vi.waitFor(async () =>
+      expect(await store.ticket(id)).toMatchObject({ text: '', purged: true }),
+    );
+    const row = await store.ticket(id);
+    expect(row?.routing?.cleaned).toBe('');
+    expect(row?.routing?.input.text).toBe('');
+    expect(row?.events.map((event) => event.type)).toContain('finalized');
+    await vi.waitFor(() => expect(runtime.recent.value[0]).toMatchObject({ id, removed: true }));
+  });
+
+  test('a ticket not yet reviewed keeps its text after the agent moves on', async () => {
+    const { runtime, db } = await runtimeWith('unavailable');
+    const store = createIdbTicketStore(db, runtime.clock);
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    runtime.newTicket();
+    await runtime.eventsSettled();
+    await settle();
+    expect(await store.ticket(id)).toMatchObject({ text: TICKET, purged: false });
+  });
+
+  test('a ticket a job still needs keeps its text; once the job is gone, the next boot removes it', async () => {
+    const { runtime, db } = await runtimeWith('unavailable');
+    const store = createIdbTicketStore(db, runtime.clock);
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await confirm(runtime);
+    await db.put('jobs', checkRow(id, 'leased'));
+    runtime.newTicket();
+    await runtime.eventsSettled();
+    await settle();
+    expect(await store.ticket(id)).toMatchObject({ text: TICKET, purged: false });
+    await db.delete('jobs', `${id}:cue`);
+    await runtimeWith('unavailable', { reopen: db.name });
+    await vi.waitFor(async () =>
+      expect(await store.ticket(id)).toMatchObject({ text: '', purged: true }),
+    );
+  });
+
+  test('a job the queue drops for a finished ticket lets its text go after the drain', async () => {
+    const { runtime, db } = await runtimeWith('unavailable');
+    const store = createIdbTicketStore(db, runtime.clock);
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await confirm(runtime);
+    // Queued while this page is busy elsewhere: the next claim finds the ticket finalized.
+    await db.put('jobs', checkRow(id, 'leased'));
+    runtime.newTicket();
+    await runtime.eventsSettled();
+    await settle();
+    expect(await store.ticket(id)).toMatchObject({ text: TICKET, purged: false });
+    await db.put('jobs', checkRow(id, 'queued'));
+    runtime.runner.wake();
+    await vi.waitFor(async () =>
+      expect(await store.ticket(id)).toMatchObject({ text: '', purged: true }),
+    );
+    expect(await db.get('jobs', `${id}:cue`)).toBeUndefined();
+  });
+});

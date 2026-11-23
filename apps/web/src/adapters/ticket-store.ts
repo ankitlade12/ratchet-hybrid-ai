@@ -39,6 +39,10 @@ export type IdbTicketStore = TicketStore & {
   current(surface: Surface): Promise<string | null>;
   // The newest rows first, by createdAt, at most `limit`, without the given IDs.
   recent(limit: number, exceptIds: readonly string[]): Promise<TicketRow[]>;
+  // Plan 03-10 (D-13): text retention.
+  purge(ticketId: string): Promise<boolean>;
+  retained(): Promise<string[]>;
+  enforceCap(max: number): Promise<string[]>;
 };
 
 // What a write to a ticket the store doesn't hold throws. The send ledger is written ahead of each
@@ -165,6 +169,9 @@ export function createIdbTicketStore(
       }
       return rows;
     },
+    purge: async () => false,
+    retained: async () => [],
+    enforceCap: async () => [],
   };
 }
 

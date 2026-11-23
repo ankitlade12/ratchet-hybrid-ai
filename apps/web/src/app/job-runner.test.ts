@@ -468,3 +468,79 @@ describe('the device lane (D-14)', () => {
     expect([...a.ran, ...b.ran]).toEqual(['T']);
   });
 });
+
+// Plan 03-10 (D-13): a job's row keeps its ticket's text, so after each commit the runner asks the
+// store to purge that ticket, whose own checks refuse while a jobs row, an open state or a
+// current surface remains. The runtime hears each drain's end, to try the tickets it holds again.
+describe('text retention after a commit (D-13)', () => {
+  test('after each commit the runner purges the job’s ticket: refused while another jobs row is left, done once none is', async () => {
+    const db = await database();
+    const clock = manualClock();
+    const store = createIdbTicketStore(db, clock);
+    for (const id of ['T', 'V']) await ticket(db, id);
+    const queue = createIdbJobQueue(db, { clock, rng: { next: () => 0.5 } });
+    await queue.enqueue(job('T'));
+    // T keeps a second job, due in an hour; V has only the one.
+    await queue.enqueue({ ...job('T', clock.now() + 3_600_000), id: 'T:shadow', kind: 'shadow' });
+    await queue.enqueue(job('V'));
+    const purged: [string, boolean][] = [];
+    const runner = startJobRunner({
+      queue,
+      // The agent confirms each ticket while its check runs (another page's Confirm).
+      router: {
+        async runJob(claimed) {
+          await store.saveState({ ...snapshot(claimed.ticketId), finalized: true });
+          return { kind: 'done' };
+        },
+        laneIdle: () => Promise.resolve(),
+      },
+      tickets: {
+        async purge(id) {
+          const done = await store.purge(id);
+          purged.push([id, done]);
+          return done;
+        },
+      },
+      sink: () => {},
+      isOnline: () => true,
+      isVisible: () => true,
+      locks: navigator.locks,
+      clock,
+      events: { window: new EventTarget(), document: new EventTarget() },
+    });
+    runners.push(runner);
+    await vi.waitFor(() => expect(purged).toHaveLength(2));
+    expect(purged.sort()).toEqual([
+      ['T', false],
+      ['V', true],
+    ]);
+    expect(await store.ticket('T')).toMatchObject({ text: 'Refund', purged: false });
+    expect(await store.ticket('V')).toMatchObject({ text: '', purged: true });
+  });
+
+  test('each drain’s end is reported, so tickets held back by a job the claim dropped can go', async () => {
+    const db = await database();
+    await ticket(db, 'T');
+    const clock = manualClock();
+    let drains = 0;
+    const queue = createIdbJobQueue(db, { clock, rng: { next: () => 0.5 } });
+    const runner = startJobRunner({
+      queue,
+      router: { runJob: async () => ({ kind: 'done' }), laneIdle: () => Promise.resolve() },
+      sink: () => {},
+      isOnline: () => true,
+      isVisible: () => true,
+      locks: navigator.locks,
+      clock,
+      drained: () => {
+        drains += 1;
+      },
+      events: { window: new EventTarget(), document: new EventTarget() },
+    });
+    runners.push(runner);
+    await vi.waitFor(() => expect(drains).toBe(1));
+    await queue.enqueue(job('T'));
+    runner.wake();
+    await vi.waitFor(() => expect(drains).toBe(2));
+  });
+});

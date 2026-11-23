@@ -11,6 +11,7 @@
 // (Anti-Pattern 7).
 import type { Clock, EventSink, JobDisposition, Router } from '@ratchet/router';
 import type { IdbJobQueue, JobRecord } from '../adapters/job-queue.ts';
+import type { IdbTicketStore } from '../adapters/ticket-store.ts';
 
 // The Web Locks surface the runner uses (navigator.locks; Node 24 has it for tests).
 export type LockManagerLike = {
@@ -40,6 +41,11 @@ export type JobRunnerOptions = {
   settled?(ticketId: string): Promise<void>;
   // After each commit: the runtime tells the other pages (jobs-changed).
   committed?(): void;
+  // Plan 03-10 (D-13): after each commit, the job's ticket may lose its text; the store refuses
+  // while a jobs row, an open state or a current surface remains.
+  tickets?: Pick<IdbTicketStore, 'purge'>;
+  // At the end of each drain, once its claims have dropped the jobs of finished tickets.
+  drained?(): void;
   // Where the wake events come from: the page's window and document unless a test passes its own.
   events?: { window?: Listenable; document?: Listenable };
   report?(where: string, error: unknown): void;

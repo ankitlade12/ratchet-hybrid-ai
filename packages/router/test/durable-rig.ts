@@ -172,11 +172,13 @@ export function durableRig(options: DurableOptions = {}) {
     shadow: settings.shadow ?? false,
     gates: { trust: settings.trustGate ?? false, vote: false, validity: true },
   };
-  const router = (): Router =>
+  // A new instance on the shared stores; plan 03-10 can give one its own example bank (a bank this
+  // device cleared since).
+  const router = (bank = examples): Router =>
     createRouter({
       adapter,
-      examples,
-      retriever: examples.retriever(),
+      examples: bank,
+      retriever: bank.retriever(),
       tickets,
       jobs,
       trust,

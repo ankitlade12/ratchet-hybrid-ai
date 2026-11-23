@@ -214,3 +214,169 @@ describe('the IndexedDB ticket store (D-13)', () => {
     expect(await db.get('meta', 'current:tab')).toBeUndefined();
   });
 });
+
+// D-13's text retention (plan 03-10; research P2): a ticket's text leaves the device once it is
+// finalized, no job needs it and no surface shows it, and never sooner. One transaction over
+// tickets, jobs and meta checks all three before blanking. The store keeps at most 500 rows.
+describe('text retention (D-13)', () => {
+  const REVIEW_KEY = 'review:T1:7';
+
+  // A finalized ticket with a log, a ledger entry, a routing snapshot that kept its device prompt,
+  // and a Changed after review item in meta.
+  async function finalizedTicket(db: IDBPDatabase<RatchetDB>, id = 'T1') {
+    const store = createIdbTicketStore(db, clock);
+    await store.createTicket(ticket(id));
+    await store.appendEvent(id, event(id, 0));
+    await store.appendSend({ ticketId: id, kind: 'triage', at: 10, promptHash: 'a' });
+    await store.saveState({
+      ...snapshot(id, true),
+      shown: {
+        category: 'wrong_item',
+        urgency: 'low',
+        sentiment: 'neutral',
+        order_id: 'NW-1',
+        product: 'coat',
+        customer_name: '',
+        amount: '',
+      },
+      devicePrompt: `few-shot prompt with ${ticket(id).text}`,
+      devicePromptHash: 'hash-of-prompt',
+      devicePromptExamples: 2,
+    });
+    await db.put('meta', { key: REVIEW_KEY, value: { ticketId: id, identifier: 'NW-1' } });
+    return store;
+  }
+
+  async function addJob(db: IDBPDatabase<RatchetDB>, ticketId: string) {
+    await db.put('jobs', {
+      id: `${ticketId}:cue`,
+      ticketId,
+      kind: 'cue',
+      lane: 'cloud',
+      revision: 1,
+      state: 'queued',
+      notBefore: 0,
+      createdAt: 0,
+      attempts: 0,
+      owner: null,
+      fence: 0,
+      lastError: null,
+    });
+  }
+
+  test('a finalized ticket no surface shows and no job needs loses its text, and only its text', async () => {
+    const db = await database();
+    const store = await finalizedTicket(db);
+    const before = await store.ticket('T1');
+    expect(await store.purge('T1')).toBe(true);
+    const after = await store.ticket('T1');
+    expect(after?.text).toBe('');
+    expect(after?.purged).toBe(true);
+    expect(after?.routing?.input.text).toBe('');
+    expect(after?.routing?.cleaned).toBe('');
+    expect(after?.routing?.devicePrompt).toBe('');
+    // The log, the ledger, the labels and the review item stay (D-13, D-24).
+    expect(after?.events).toEqual(before?.events);
+    expect(after?.sends).toEqual(before?.sends);
+    expect(after?.routing?.shown).toEqual(before?.routing?.shown);
+    expect(after?.routing?.finalized).toBe(true);
+    expect(after?.state).toBe('finalized');
+    expect((await db.get('meta', REVIEW_KEY))?.value).toEqual({
+      ticketId: 'T1',
+      identifier: 'NW-1',
+    });
+    // Nothing is left to remove a second time.
+    expect(await store.purge('T1')).toBe(false);
+  });
+
+  test('an open ticket keeps its text', async () => {
+    const db = await database();
+    const store = createIdbTicketStore(db, clock);
+    await store.createTicket(ticket());
+    await store.saveState(snapshot('T1', false));
+    expect(await store.purge('T1')).toBe(false);
+    expect((await store.ticket('T1'))?.text).toBe(ticket().text);
+    expect((await store.ticket('T1'))?.purged).toBe(false);
+  });
+
+  test('a ticket with a jobs row keeps its text', async () => {
+    const db = await database();
+    const store = await finalizedTicket(db);
+    await addJob(db, 'T1');
+    expect(await store.purge('T1')).toBe(false);
+    expect(await store.ticket('T1')).toMatchObject({ text: ticket().text, purged: false });
+    expect((await store.ticket('T1'))?.routing?.cleaned).toBe('Coat too small');
+  });
+
+  test.each(['tab', 'panel'] as const)(
+    'a ticket current on the %s keeps its text',
+    async (surface) => {
+      const db = await database();
+      const store = await finalizedTicket(db);
+      await store.setCurrent(surface, 'T1');
+      expect(await store.purge('T1')).toBe(false);
+      expect(await store.ticket('T1')).toMatchObject({ text: ticket().text, purged: false });
+      await store.setCurrent(surface, null);
+      expect(await store.purge('T1')).toBe(true);
+    },
+  );
+
+  test('a missing ticket purges nothing', async () => {
+    const store = createIdbTicketStore(await database(), clock);
+    expect(await store.purge('nope')).toBe(false);
+  });
+
+  test('retained() lists the finalized tickets whose text is still on the device', async () => {
+    const db = await database();
+    const store = await finalizedTicket(db, 'T1');
+    await finalizedTicket(db, 'T2');
+    await store.createTicket(ticket('T3'));
+    await store.purge('T2');
+    expect((await store.retained()).sort()).toEqual(['T1']);
+  });
+
+  // Rows written straight into the store, oldest first: `finalized` decides each row's state.
+  async function rows(db: IDBPDatabase<RatchetDB>, count: number) {
+    const tx = db.transaction('tickets', 'readwrite');
+    for (let i = 0; i < count; i += 1) {
+      const id = `R${String(i).padStart(3, '0')}`;
+      await tx.store.put({
+        id,
+        createdAt: 1_000 + i,
+        updatedAt: 1_000 + i,
+        state: 'finalized',
+        text: `ticket ${i}`,
+        source: { kind: 'paste' },
+        routing: { ...snapshot(id, true) },
+        nextSeq: 0,
+        events: [],
+        sends: [],
+        purged: false,
+      });
+    }
+    await tx.done;
+  }
+
+  test('enforceCap(500) with 503 finalized rows deletes the three oldest', async () => {
+    const db = await database();
+    await rows(db, 503);
+    const store = createIdbTicketStore(db, clock);
+    expect(await store.enforceCap(500)).toEqual(['R000', 'R001', 'R002']);
+    expect(await db.count('tickets')).toBe(500);
+    expect(await store.ticket('R003')).toBeDefined();
+    expect(await store.enforceCap(500)).toEqual([]);
+  });
+
+  test('the cap never deletes a current row, one with a jobs row, or an open one, even the oldest', async () => {
+    const db = await database();
+    await rows(db, 503);
+    const store = createIdbTicketStore(db, clock);
+    await store.setCurrent('panel', 'R000');
+    await addJob(db, 'R001');
+    const open = await store.ticket('R002');
+    if (open === undefined) throw new Error('missing row');
+    await db.put('tickets', { ...open, state: 'open' });
+    expect(await store.enforceCap(500)).toEqual(['R003', 'R004', 'R005']);
+    for (const id of ['R000', 'R001', 'R002']) expect(await store.ticket(id)).toBeDefined();
+  });
+});
