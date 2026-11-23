@@ -37,11 +37,13 @@ export type LiveModelDeps = {
   ai: AI;
   modelFactory?: (ai: AI, params: HybridParams) => SdkModel;
   languageModel?: () => LanguageModelLike | undefined;
+  // Web Locks: a foreground call waits for ratchet:nano; a warm-up or a background sample asks
+  // ifAvailable, and its callback gets null when another context holds the lock.
   locks?: {
     request<T>(
       name: string,
-      options: { mode: 'exclusive' },
-      callback: () => Promise<T>,
+      options: { mode: 'exclusive'; ifAvailable?: boolean },
+      callback: (lock: unknown) => Promise<T>,
     ): Promise<T>;
   };
   now?: () => number;
@@ -58,6 +60,7 @@ type CallIO = Parameters<ModelAdapter['generate']>[1];
 // The live adapter, with the one way Ratchet downloads Gemini Nano (ONB-02, D-27).
 export type LiveModelAdapter = ModelAdapter & {
   initializeDeviceModel(onProgress: (loaded: number) => void): Promise<void>;
+  warm(): Promise<{ latencyMs: number } | null>;
 };
 
 export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
@@ -153,6 +156,7 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
     kind: 'live',
     availability,
     initializeDeviceModel,
+    warm: async () => null,
     async generate(request, io) {
       try {
         return await (request.tier === 'device' ? device(request, io) : cloud(request, io));

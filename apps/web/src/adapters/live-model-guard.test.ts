@@ -67,13 +67,15 @@ async function* chunks(values: EnhancedGenerateContentResponse[]) {
 function setup() {
   let time = 100;
   let held = false;
-  const lockCalls: { name: string; options: { mode: 'exclusive' } }[] = [];
+  const lockCalls: { name: string; options: { mode: 'exclusive'; ifAvailable?: boolean } }[] = [];
   const locks: NonNullable<LiveModelDeps['locks']> = {
     async request(name, options, callback) {
       lockCalls.push({ name, options });
+      // As Web Locks do: with ifAvailable a held lock is not waited for, and the callback gets null.
+      if (options.ifAvailable === true && held) return callback(null);
       held = true;
       try {
-        return await callback();
+        return await callback({ name, mode: 'exclusive' });
       } finally {
         held = false;
       }
@@ -104,6 +106,10 @@ function setup() {
     availability,
     lockCalls,
     held: () => held,
+    // Another context holds ratchet:nano until the test lets go.
+    holdElsewhere(value = true) {
+      held = value;
+    },
     at: (value: number) => {
       time = value;
     },
@@ -251,7 +257,7 @@ test('fresh availability is checked after waiting for the Web Lock', async () =>
   s.deps.locks = {
     async request(_name, _options, callback) {
       await gate.promise;
-      return callback();
+      return callback({});
     },
   };
   let available = true;
@@ -633,5 +639,101 @@ describe('the consented download (ONB-02, D-27)', () => {
     await expect(adapter.generate(device, {})).resolves.toMatchObject({ source: 'on_device' });
     expect(s.modelFactory).toHaveBeenCalledOnce();
     expect(s.generateContentStream).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the warm-up (D-16, ROUTE-09; research P5)', () => {
+  test('takes ratchet:nano only if it is free, re-probes inside it, and drains one stream through the triage model', async () => {
+    const s = setup();
+    s.generateContentStream.mockImplementation(async () => ({
+      stream: (async function* () {
+        s.at(130);
+        yield chunk('{"category":');
+        s.at(160);
+        yield chunk('"other"}');
+      })(),
+      response: Promise.resolve(chunk()),
+    }));
+    const adapter = createLiveModelAdapter(s.deps);
+    await expect(adapter.warm()).resolves.toEqual({ latencyMs: 60 });
+    expect(s.lockCalls).toEqual([
+      { name: NANO_LOCK, options: { mode: 'exclusive', ifAvailable: true } },
+    ]);
+    expect(s.held()).toBe(false);
+    expect(s.availability).toHaveBeenCalledOnce();
+    expect(s.generateContentStream).toHaveBeenCalledOnce();
+    // A short fixed prompt: no ticket text, and never a request's prompt.
+    // The fixture's stream function declares no parameters, so read the call's arguments untyped.
+    const prompt = (s.generateContentStream.mock.calls[0] as unknown[] | undefined)?.[0];
+    expect(typeof prompt).toBe('string');
+    expect(String(prompt).length).toBeLessThan(200);
+    // The triage model, built once: the next triage prompts the model the warm-up loaded.
+    expect(s.modelFactory).toHaveBeenCalledOnce();
+    expect(s.modelFactory.mock.calls[0]?.[1]).toEqual(DEVICE_PARAMS);
+    await adapter.generate(device, {});
+    expect(s.modelFactory).toHaveBeenCalledOnce();
+    expect(s.generateContentStream).toHaveBeenCalledTimes(2);
+  });
+
+  test('another context holding ratchet:nano skips it: null, no probe, no model', async () => {
+    const s = setup();
+    s.holdElsewhere();
+    await expect(createLiveModelAdapter(s.deps).warm()).resolves.toBeNull();
+    expect(s.lockCalls).toEqual([
+      { name: NANO_LOCK, options: { mode: 'exclusive', ifAvailable: true } },
+    ]);
+    expect(s.availability).not.toHaveBeenCalled();
+    expect(s.modelFactory).not.toHaveBeenCalled();
+  });
+
+  test.each(['downloadable', 'downloading', 'unavailable'] as const)(
+    'a fresh probe that reads %s inside the lock returns null and builds no model',
+    async (state) => {
+      const s = setup();
+      s.deps.languageModel = () => ({ availability: async () => state });
+      await expect(createLiveModelAdapter(s.deps).warm()).resolves.toBeNull();
+      expect(s.modelFactory).not.toHaveBeenCalled();
+      expect(s.generateContentStream).not.toHaveBeenCalled();
+    },
+  );
+
+  test('without a LanguageModel it returns null and touches neither the lock nor the SDK', async () => {
+    const s = setup();
+    s.deps.languageModel = () => undefined;
+    await expect(createLiveModelAdapter(s.deps).warm()).resolves.toBeNull();
+    expect(s.lockCalls).toEqual([]);
+    expect(s.modelFactory).not.toHaveBeenCalled();
+  });
+
+  test('never the raw Prompt API: the provider is only probed, and the SDK model does the call', async () => {
+    const s = setup();
+    const create = vi.fn();
+    const prompt = vi.fn();
+    // The global as Chrome ships it, with the calls product code must never make.
+    const provider = { availability: s.availability, create, prompt };
+    s.deps.languageModel = () => provider;
+    await expect(createLiveModelAdapter(s.deps).warm()).resolves.toMatchObject({
+      latencyMs: expect.any(Number),
+    });
+    expect(create).not.toHaveBeenCalled();
+    expect(prompt).not.toHaveBeenCalled();
+    expect(s.generateContentStream).toHaveBeenCalledOnce();
+  });
+
+  test('a warm-up that fails is captured for the device tier, redacted, and lets go of the lock', async () => {
+    const s = setup();
+    s.generateContentStream.mockRejectedValue(
+      Object.assign(new Error('failed at https://example.test?key=AIzaSyntheticSecret'), {
+        name: 'UnknownError',
+      }),
+    );
+    await expect(createLiveModelAdapter(s.deps).warm()).rejects.toMatchObject({
+      captured: {
+        tier: 'device',
+        name: 'UnknownError',
+        message: 'failed at https://example.test?key=[REDACTED]',
+      },
+    });
+    expect(s.held()).toBe(false);
   });
 });

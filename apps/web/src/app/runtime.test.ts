@@ -846,3 +846,108 @@ describe('what this device keeps about on-device AI', () => {
     expect(stateOf(later).id).toBe('O9');
   });
 });
+
+// Warm-up (plan 03-10; D-16, ROUTE-09): an available model is warmed when the runtime opens and
+// again on a return after 5 minutes without a device call. The facts say warming until it settles
+// (O3, the strip's "Warming up on-device AI…"), and warmup:last keeps the cold time and the next
+// triage's first text for Settings, the live check and the README.
+function warmingAdapter(start: Availability = 'available') {
+  const nano = onDeviceAdapter(start);
+  let gate = Promise.withResolvers<{ latencyMs: number } | null>();
+  const warm = vi.fn(() => gate.promise);
+  const adapter: RuntimeAdapter = { ...nano.adapter, warm };
+  return {
+    adapter,
+    state: nano.state,
+    warm,
+    settle(value: { latencyMs: number } | null) {
+      gate.resolve(value);
+      gate = Promise.withResolvers();
+    },
+  };
+}
+
+describe('the warm-up (D-16, ROUTE-09)', () => {
+  test('an available model is warmed on open; warming until it settles, then warmup:last keeps its time and the next triage’s first text', async () => {
+    const nano = warmingAdapter();
+    const { runtime, db } = await runtimeWith('available', { adapter: nano.adapter });
+    await vi.waitFor(() => expect(runtime.onDevice.value.warming).toBe(true));
+    expect(nano.warm).toHaveBeenCalledOnce();
+    expect(stateOf(runtime)).toEqual({ id: 'O3', inWorkspace: false });
+    nano.settle({ latencyMs: 15_200 });
+    await vi.waitFor(() => expect(runtime.onDevice.value.warming).toBe(false));
+    expect(stateOf(runtime).id).toBe('O2');
+    await vi.waitFor(async () =>
+      expect(await metaValue(db, 'warmup:last')).toMatchObject({
+        coldMs: 15_200,
+        warmFirstTextMs: null,
+        at: expect.any(Number),
+      }),
+    );
+    // The streaming adapter's device call reports its first text 1 ms in.
+    await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await vi.waitFor(async () =>
+      expect(await metaValue(db, 'warmup:last')).toMatchObject({
+        coldMs: 15_200,
+        warmFirstTextMs: 1,
+      }),
+    );
+  });
+
+  test('no warm-up without an available model, or with an adapter that can’t warm', async () => {
+    const downloadable = warmingAdapter('downloadable');
+    const { runtime } = await runtimeWith('available', { adapter: downloadable.adapter });
+    await vi.waitFor(() => expect(runtime.availability.value).toBe('downloadable'));
+    await settle();
+    expect(downloadable.warm).not.toHaveBeenCalled();
+    expect(runtime.onDevice.value.warming ?? false).toBe(false);
+
+    const plain = onDeviceAdapter('available');
+    const { runtime: other, db } = await runtimeWith('available', { adapter: plain.adapter });
+    await vi.waitFor(() => expect(other.availability.value).toBe('available'));
+    await settle();
+    expect(other.onDevice.value.warming ?? false).toBe(false);
+    expect(await metaValue(db, 'warmup:last')).toBeUndefined();
+  });
+
+  test('a warm-up that does not run (the lane or the lock is busy) records nothing', async () => {
+    const nano = warmingAdapter();
+    const { runtime, db } = await runtimeWith('available', { adapter: nano.adapter });
+    await vi.waitFor(() => expect(nano.warm).toHaveBeenCalledOnce());
+    nano.settle(null);
+    await vi.waitFor(() => expect(runtime.onDevice.value.warming).toBe(false));
+    await settle();
+    expect(await metaValue(db, 'warmup:last')).toBeUndefined();
+  });
+
+  test('a page visible again after 5 minutes without a device call warms again; sooner it does not', async () => {
+    const clock = shiftedClock();
+    const visibility = new EventTarget();
+    const visible = { value: true };
+    const nano = warmingAdapter();
+    const { runtime } = await runtimeWith('available', {
+      adapter: nano.adapter,
+      clock,
+      visibility,
+      visible,
+    });
+    await vi.waitFor(() => expect(nano.warm).toHaveBeenCalledOnce());
+    nano.settle({ latencyMs: 900 });
+    await vi.waitFor(() => expect(runtime.onDevice.value.warming).toBe(false));
+    const back = async () => {
+      visible.value = false;
+      visibility.dispatchEvent(new Event('visibilitychange'));
+      visible.value = true;
+      visibility.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+    };
+    clock.advance(4 * 60_000);
+    await back();
+    expect(nano.warm).toHaveBeenCalledOnce();
+    clock.advance(60_000);
+    await back();
+    await vi.waitFor(() => expect(nano.warm).toHaveBeenCalledTimes(2));
+    nano.settle({ latencyMs: 700 });
+    await vi.waitFor(() => expect(runtime.onDevice.value.warming).toBe(false));
+  });
+});

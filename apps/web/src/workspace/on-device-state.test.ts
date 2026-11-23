@@ -216,3 +216,28 @@ describe('the card’s words (§12)', () => {
     expect(card('O1', 'settings')).toContain('skeleton-line');
   });
 });
+
+describe('warming up (O3; D-16, plan 03-10)', () => {
+  test('an available model that is warming up is O3, which the strip shows, not the Workspace', () => {
+    expect(state({ availability: 'available', warming: true })).toEqual({
+      id: 'O3',
+      inWorkspace: false,
+    });
+  });
+
+  test('once the warm-up settles it is O2 again', () => {
+    expect(state({ availability: 'available', warming: false })).toEqual({
+      id: 'O2',
+      inWorkspace: false,
+    });
+    expect(state({ availability: 'available' })).toMatchObject({ id: 'O2' });
+  });
+
+  test('warming never hides another state: a fresh download’s ready, or a model that is not available', () => {
+    expect(state({ availability: 'available', warming: true, doneAt: NOW - 1 })).toMatchObject({
+      id: 'O11',
+    });
+    expect(state({ availability: 'downloadable', warming: true })).toMatchObject({ id: 'O4' });
+    expect(state({ availability: 'unavailable', warming: true })).toMatchObject({ id: 'O8' });
+  });
+});

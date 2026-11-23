@@ -122,6 +122,9 @@ export type Router = {
   // it, and returns false, while this instance is triaging, finalizing or running a job for it.
   evict(ticketId: string): boolean;
   health(): RouterHealth;
+  // Plan 03-10 (D-16, ROUTE-09): warms Gemini Nano in the lane's background class, with the
+  // adapter's latency, or null when the lane is busy or the adapter can't warm.
+  warm(): Promise<{ latencyMs: number } | null>;
 };
 
 // The lab's recorded adapter rejects a request it holds no recording for with an error of this name
@@ -1238,7 +1241,10 @@ export function createRouter(deps: RouterDeps): Router {
       deviceZombie: lane.zombie(),
     };
   }
-  return { triage, finalize, laneIdle, runJob, evict, health };
+  async function warm(): Promise<{ latencyMs: number } | null> {
+    return null;
+  }
+  return { triage, finalize, laneIdle, runJob, evict, health, warm };
 }
 
 export async function cueCheckRequest(

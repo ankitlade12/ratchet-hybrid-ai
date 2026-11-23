@@ -34,6 +34,8 @@ export type OnDeviceFacts = {
   error: boolean;
   // When this page's download ended with the model available.
   doneAt: number | null;
+  // Plan 03-10 (D-16): this page is warming the model up, so its first answer isn't the cold one.
+  warming?: boolean;
 };
 
 export type OnDeviceInput = OnDeviceFacts & {

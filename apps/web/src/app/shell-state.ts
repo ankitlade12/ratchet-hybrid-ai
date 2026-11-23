@@ -36,6 +36,8 @@ export type OnDeviceShell = {
   availability: Availability | 'checking';
   paused: boolean;
   download?: DownloadShell;
+  // The model is warming up (O3, D-16): the strip says so until the warm-up settles.
+  warming?: boolean;
 };
 export type StorageState = 'ok' | 'blocked' | 'blocking' | 'unavailable';
 export type CloudHealth = { appCheckBlocked: boolean; busy: boolean; paused: boolean };

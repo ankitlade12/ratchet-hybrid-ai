@@ -23,7 +23,7 @@ export function createDeviceLane() {
   return {
     // Resolves with the holder's release once granted, or null for a foreground request that was
     // waiting when the call ahead of it turned zombie (markZombie).
-    acquire(cls: 'foreground' | 'background'): Promise<(() => void) | null> {
+    acquire(cls: 'foreground' | 'draft' | 'background'): Promise<(() => void) | null> {
       return new Promise((resolve) => {
         (cls === 'foreground' ? foreground : background).push(resolve);
         // Batch requests made in the same turn before choosing the next holder.

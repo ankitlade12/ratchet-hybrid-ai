@@ -56,6 +56,10 @@ export interface ModelAdapter {
       permit?: CloudPermit;
     },
   ): Promise<ModelResult>;
+  // Plan 03-10 (D-16): one tiny on-device call through the long-lived triage model, so Chrome loads
+  // Gemini Nano before the agent's first ticket. Null when it did not run (another context holds
+  // the model, or it isn't available). Adapters without it are never warmed.
+  warm?(): Promise<{ latencyMs: number } | null>;
 }
 
 // What an adapter throws for a failed model call: the failure reduced to plain data (D-20), which

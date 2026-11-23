@@ -274,3 +274,32 @@ describe('the W13 announcements', () => {
     expect(backOnlineMessage(0)).toBe('Back online.');
   });
 });
+
+describe('warming up (W1, D-16)', () => {
+  test('while Nano warms up the strip reads "Warming up on-device AI…" in place of ready', () => {
+    const view = shell({ onDevice: { availability: 'available', paused: false, warming: true } });
+    expect(stripItems(view, 'tab')[0]).toMatchObject({
+      id: 'on-device',
+      text: 'Warming up on-device AI…',
+      tone: 'secondary',
+      bar: false,
+      dot: false,
+      action: {
+        kind: 'link',
+        href: '/app/settings#on-device-ai',
+        label: 'Warming up on-device AI…. Open on-device AI settings',
+      },
+    });
+    expect(texts(view)).not.toContain('On-device AI ready');
+  });
+
+  test('once it settles, ready again with its dot', () => {
+    const view = shell({ onDevice: { availability: 'available', paused: false, warming: false } });
+    expect(item(view, 'on-device')).toMatchObject({ text: 'On-device AI ready', dot: true });
+  });
+
+  test('a paused lane still reads paused while a warm-up is under way', () => {
+    const view = shell({ onDevice: { availability: 'available', paused: true, warming: true } });
+    expect(item(view, 'on-device')).toMatchObject({ text: 'On-device AI paused', tone: 'caution' });
+  });
+});
