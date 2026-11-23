@@ -196,6 +196,28 @@ describe('the practice meter (W10)', () => {
     ]);
   });
 
+  // The percent the strip and the on-device card print (downloadPercent): never 100% before the
+  // download is done, and 0.29 is 29%; once every byte is in, Chrome unpacks the model (§17.4, O6;
+  // code review B WR-12).
+  test('the percent never reads 100% while downloading, and the last step says it is unpacking', () => {
+    expect(meter(snapshot(0, 0), { availability: 'downloading', download: 0.29 }).lines).toEqual([
+      'Nano is downloading (29%), so it can’t practice yet.',
+    ]);
+    expect(meter(snapshot(0, 0), { availability: 'downloading', download: 0.999 }).lines).toEqual([
+      'Nano is downloading (99%), so it can’t practice yet.',
+    ]);
+    expect(meter(snapshot(0, 0), { availability: 'downloading', download: 1 }).lines).toEqual([
+      'Nano is being unpacked, so it can’t practice yet.',
+    ]);
+  });
+
+  // The panel's links keep its ?surface=panel hint (§7; code review B WR-13).
+  test('in the side panel, the way to set it up keeps the panel’s hint', () => {
+    expect(
+      meter(snapshot(0, 0), { availability: 'downloadable', surface: 'panel' }).action,
+    ).toEqual({ label: 'Set up on-device AI', href: '/app/settings?surface=panel#on-device-ai' });
+  });
+
   test('a browser without Nano says so, with no whisker and no progress', () => {
     const lines = meter(snapshot(0, 0), { availability: 'unavailable' });
     expect(lines.lines).toEqual([

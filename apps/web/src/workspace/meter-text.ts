@@ -9,6 +9,8 @@ import { RECOVERY_STREAK } from '../../../../packages/router/src/core/trust.ts';
 import { nanoDetail, shortReason } from './explain-text.ts';
 import { formatCount, formatNeeded, observedZero, plural } from './format.ts';
 import { CATEGORY_LABELS } from './labels.ts';
+import { downloadPercent } from './on-device-state.ts';
+import { type StripSurface, settingsHref } from './strip-items.ts';
 import { STRAIGHT_CAP, type TrustNumbers, trustNumbers } from './trust-numbers.ts';
 import type { WorkspaceView } from './view-model.ts';
 
@@ -25,6 +27,8 @@ export type MeterInput = {
   download?: number | null;
   // What reset trust, in W18's short form ("Chrome updated to 158"), while n is 0 after a reset.
   resetCause?: string | null;
+  // The ?surface= hint the page keeps on its links (§7); the tab's, none, by default.
+  surface?: StripSurface;
 };
 
 export type MeterLines = {
@@ -39,7 +43,7 @@ export type MeterLines = {
 };
 
 export const METER_TITLE = 'Nano practiced on this device';
-const SET_UP = { label: 'Set up on-device AI', href: '/app/settings#on-device-ai' } as const;
+const SET_UP_LABEL = 'Set up on-device AI';
 
 // The Copy dwell in seconds (core/finalize.ts MIN_DWELL_MS, which is not fixture-safe; a test pins
 // them equal).
@@ -130,10 +134,18 @@ export function meterLines(input: MeterInput): MeterLines {
         'Nano isn’t available in this browser, so it can’t practice here. The cloud answers every ticket.',
       );
     case 'downloadable':
-      return noPractice('Nano isn’t downloaded on this device, so it can’t practice yet.', SET_UP);
+      return noPractice('Nano isn’t downloaded on this device, so it can’t practice yet.', {
+        label: SET_UP_LABEL,
+        href: settingsHref(input.surface ?? 'tab', '#on-device-ai'),
+      });
     case 'downloading': {
+      // The strip's and the card's percent: never 100% before the download is done; once every
+      // byte is in, Chrome unpacks the model (§17.4, O6; code review B WR-12).
       const progress = input.download ?? null;
-      const share = progress === null ? '' : ` (${Math.floor(progress * 100)}%)`;
+      if (progress !== null && progress >= 1) {
+        return noPractice('Nano is being unpacked, so it can’t practice yet.');
+      }
+      const share = progress === null ? '' : ` (${downloadPercent(progress)}%)`;
       return noPractice(`Nano is downloading${share}, so it can’t practice yet.`);
     }
     case 'available':

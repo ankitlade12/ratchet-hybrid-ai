@@ -239,6 +239,32 @@ test('a browser without Nano says so in the meter, with no whisker and no progre
   await expect(meter.locator('svg.whisker')).toHaveCount(0);
 });
 
+// The side panel's links keep its ?surface=panel hint, the meter's included, so Settings and the
+// way back keep the panel's hint lines and layout (§7; code review B WR-13).
+test('in the panel, the meter’s “Set up on-device AI” keeps the panel’s hint, and Settings keeps it', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'downloadable',
+    calls: [{ task: 'triage', tier: 'cloud', text: ANSWER, chunks: 2, delayMs: 50 }],
+  });
+  await page.goto('/app?surface=panel');
+  await triage(page, TICKET);
+  const meter = card(page).getByRole('region', { name: 'Nano practiced on this device' });
+  await expect(
+    meter.getByText('Nano isn’t downloaded on this device, so it can’t practice yet.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  const setUp = meter.getByRole('link', { name: 'Set up on-device AI' });
+  await expect(setUp).toHaveAttribute('href', '/app/settings?surface=panel#on-device-ai');
+  await setUp.click();
+  await expect(page).toHaveURL(/\/app\/settings\?surface=panel#on-device-ai$/);
+  await expect(
+    page.getByRole('banner').getByRole('link', { name: 'Workspace', exact: true }),
+  ).toHaveAttribute('href', '/app?surface=panel');
+});
+
 test.describe('at 320 px', () => {
   test.use({ viewport: { width: 320, height: 800 } });
 

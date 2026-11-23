@@ -11,6 +11,7 @@ import { reportFailure } from '../platform/errors.ts';
 import { recordPolicy } from './explain-text.ts';
 import { formatNeeded } from './format.ts';
 import { meterLines } from './meter-text.ts';
+import { surfaceHint } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
 import { TrustWhisker } from './trust-whisker.tsx';
 import type { WorkspaceView } from './view-model.ts';
@@ -65,6 +66,9 @@ export function PracticeMeter({
     availability: following ? 'downloading' : (runtime?.availability.value ?? null),
     download: following ? (facts?.progress ?? null) : null,
     resetCause,
+    // Its "Set up on-device AI" link keeps the panel's hint (§7; code review B WR-13); a fixture
+    // draws no link.
+    surface: interactive ? surfaceHint(location.search) : 'tab',
   });
   const loading = meter.lines.length === 0;
   return (

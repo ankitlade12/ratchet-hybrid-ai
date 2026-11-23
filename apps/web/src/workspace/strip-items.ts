@@ -53,6 +53,12 @@ export function backOnlineMessage(waiting: number): string {
     : `Back online · running ${plural(waiting, 'waiting check', 'waiting checks')}`;
 }
 
+// The ?surface= hint a page was opened with, from its query: the panel's, or none (§7). Layout and
+// links only; what the page is comes from its frame tree (platform/embed.ts).
+export function surfaceHint(search: string): StripSurface {
+  return new URLSearchParams(search).get('surface') === 'panel' ? 'panel' : 'tab';
+}
+
 // /app/settings, with the panel hint kept, and an optional #section.
 export function settingsHref(surface: StripSurface, hash = ''): string {
   return `/app/settings${surface === 'panel' ? '?surface=panel' : ''}${hash}`;
