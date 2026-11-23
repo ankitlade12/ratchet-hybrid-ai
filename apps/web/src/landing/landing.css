@@ -2,8 +2,9 @@
    ground: a 56px top bar, then the claim column with the primary action and the sample chips, and
    from 1024px Ratchet's side panel docked at the desk's right edge at its true 400px width, full
    desk height, cut at its bottom like a real panel showing its top. Narrower, the panel stacks
-   under the samples as one card of natural height. Below the fold, "How it works" sets three
-   record entries in the same column, then the footer. */
+   under the samples as a band of natural height. The panel draws its ground and white cards as
+   /app?surface=panel does (amendment A8). Below the fold, "How it works" sets three record entries
+   in the same column, then the footer. */
 
 .landing {
   min-height: 100svh;
@@ -159,13 +160,14 @@ html:has(.landing) {
   margin-block: -3px;
 }
 
-/* The docked example panel: a white surface. Stacked, one card of natural height. */
+/* The example panel on the real panel's ground, its white cards at the real 16px gutters, as
+   /app?surface=panel draws them (amendment A8). Stacked, a band of natural height between
+   hairlines, full-bleed below 640px; docked, a hairline left edge (below). */
 .docked-panel {
   box-sizing: border-box;
   min-width: 0;
-  background: var(--color-surface);
-  border: var(--rule-hair);
-  border-radius: var(--radius);
+  background: var(--color-ground);
+  border-block: var(--rule-hair);
 }
 
 /* The "Example" band, above the panel's strip. */
@@ -353,7 +355,6 @@ html:has(.landing) {
     overflow: clip;
     border: 0;
     border-inline-start: var(--rule-hair);
-    border-radius: 0;
   }
 
   /* The entries' 48px margin column hangs left of the desk column, so the claims start at 64px. */
@@ -390,6 +391,11 @@ html:has(.landing) {
 
   .desk {
     padding: var(--space-5) var(--space-3);
+  }
+
+  /* The stacked panel runs edge to edge, a band between hairlines. */
+  .docked-panel {
+    margin-inline: calc(-1 * var(--space-3));
   }
 
   .how-it-works {

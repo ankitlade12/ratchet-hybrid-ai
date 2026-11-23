@@ -147,6 +147,12 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
       panel.locator('a, button, input, textarea, select, [tabindex], [popover]'),
     ).toHaveCount(0);
 
+    // The panel's ground, its cards white on it, as /app?surface=panel draws them (amendment A8).
+    const fill = (locator: ReturnType<Page['locator']>) =>
+      locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(await fill(panel)).toBe('rgb(237, 241, 235)');
+    expect(await fill(panel.locator('.record-card'))).toBe('rgb(255, 255, 255)');
+
     // The band, the strip, the ticket cut at four lines, and the record card with receipt R1.
     await expect(panel.locator('.example-band')).toHaveText(
       'ExampleIllustrative example. No model runs on this page.',
@@ -382,7 +388,15 @@ test.describe('at 360 × 800 (SS45)', () => {
       expect((await chip.boundingBox())?.width).toBe(column?.width);
     }
     expect(await panel.evaluate((element) => getComputedStyle(element).position)).toBe('static');
-    // Stacked, the panel is one card of natural height: the whole draft shows, nothing clipped.
+    // Stacked, the panel is a band of natural height on its own ground, between hairlines and
+    // edge to edge below 640 px (amendment A8): the whole draft shows, nothing clipped.
+    expect(await panel.boundingBox()).toMatchObject({ x: 0, width: 360 });
+    expect(
+      await panel.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [style.borderTopWidth, style.borderBottomWidth, style.borderLeftWidth];
+      }),
+    ).toEqual(['1px', '1px', '0px']);
     const draftTop = panel.locator('.docked-panel-draft');
     await expect(draftTop.locator('.card-title')).toHaveText('Draft reply');
     await expect(draftTop.locator('.draft-text')).toContainText('[your name]');
@@ -414,9 +428,11 @@ test('dark mode renders the whole front door in the dark theme', async ({ page }
       .locator(selector)
       .first()
       .evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
-  // The dark ground behind the desk, the dark surface of the panel, light ink on the claim.
+  // The dark ground behind the desk and the panel, the dark surface of the panel's cards, light
+  // ink on the claim.
   expect(await colour('body', 'background-color')).toBe('rgb(14, 20, 17)');
-  expect(await colour('.docked-panel', 'background-color')).toBe('rgb(21, 29, 25)');
+  expect(await colour('.docked-panel', 'background-color')).toBe('rgb(14, 20, 17)');
+  expect(await colour('.docked-panel .record-card', 'background-color')).toBe('rgb(21, 29, 25)');
   expect(await colour('.desk-claim', 'color')).toBe('rgb(228, 235, 230)');
   // The primary action takes the dark action pair (finish review W3): graphite ink, or the brand
   // green when brand/action.ts asks for buckram, with dark text either way; the mark keeps the
