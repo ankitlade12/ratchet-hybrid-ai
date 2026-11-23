@@ -247,6 +247,24 @@ test('cross-connection trust applies keep both outcomes and revisions after reop
   expect(await c.snapshot('urgency', 'v1')).toMatchObject({ n: 0 });
 });
 
+// Code review WR-06: a window given as a getter is read at each use, so trust follows the policy as
+// it is now; Remote Config may land after the store was built.
+test('a trust window read from the live policy applies as soon as it changes', async () => {
+  const live = { window: 200 };
+  const trust = createIdbTrustStore(await database(), { window: () => live.window });
+  for (const [index, agree] of [true, false, true].entries()) {
+    await trust.apply('triage', 'v1', {
+      ticketId: `T${index}`,
+      category: 'refund_request',
+      agree,
+      at: index,
+    });
+  }
+  expect(await trust.snapshot('triage', 'v1')).toMatchObject({ n: 3, agree: 2 });
+  live.window = 2;
+  expect(await trust.snapshot('triage', 'v1')).toMatchObject({ n: 2, agree: 1 });
+});
+
 test('upgrade blocking handlers are passed through', async () => {
   const name = `test-${crypto.randomUUID()}`;
   names.add(name);

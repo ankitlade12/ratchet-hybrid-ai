@@ -14,10 +14,14 @@ export type IdbTrustStore = TrustStore & {
   reset(group: FieldGroup, versionKey: string): Promise<void>;
 };
 
+// The trust window is a number, or a getter read at each use so trust follows the policy as it is
+// now: Remote Config's values may land after the store was built (code review WR-06).
 export function createIdbTrustStore(
   db: IDBPDatabase<RatchetDB>,
-  options: { window: number },
+  options: { window: number | (() => number) },
 ): IdbTrustStore {
+  const { window } = options;
+  const windowNow = typeof window === 'function' ? window : () => window;
   return {
     // The router awaits this read in triage before any route label (WR-03's limit), so it observes
     // its transaction as the writes do: a failed read rejects once, with no stray abort rejection.
@@ -25,7 +29,7 @@ export function createIdbTrustStore(
       const tx = db.transaction('trust', 'readonly');
       void tx.done.catch(() => {});
       const record = await tx.store.get([group, versionKey]);
-      return trustSnapshot(record?.state ?? emptyTrustState(), options.window);
+      return trustSnapshot(record?.state ?? emptyTrustState(), windowNow());
     },
     async apply(group, versionKey, outcome) {
       const tx = db.transaction('trust', 'readwrite');
@@ -35,7 +39,7 @@ export function createIdbTrustStore(
         const state = applyOutcome(record?.state ?? emptyTrustState(), { ...outcome });
         await tx.store.put({ fieldGroup: group, versionKey, state });
         await tx.done;
-        return trustSnapshot(state, options.window);
+        return trustSnapshot(state, windowNow());
       } catch (error) {
         try {
           tx.abort();

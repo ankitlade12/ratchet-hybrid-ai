@@ -25,6 +25,7 @@ import {
   bundledPolicy,
   type ClampedPolicySource,
   createRemoteConfigPolicy,
+  withTeacher,
 } from '../platform/policy-source.ts';
 import { browserParts, bundledVersionKeys } from '../platform/version-keys.ts';
 import { createWorkspaceRuntime, type RuntimeParts, type WorkspaceRuntime } from './runtime.ts';
@@ -162,7 +163,8 @@ async function assemble(
   return createWorkspaceRuntime({
     db,
     adapter,
-    policy,
+    // The teacher the version keys were built from, for the page's life (code review WR-06).
+    policy: withTeacher(policy, teacherModelId),
     clock: createRealClock(),
     rng: cryptoRng(),
     hash: sha256Hex,

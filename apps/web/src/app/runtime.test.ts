@@ -142,6 +142,8 @@ type RuntimeOptions = {
   visibility?: EventTarget;
   // Where Copy draft writes; by default one that takes the text.
   clipboard?: Pick<Clipboard, 'writeText'>;
+  // The policy in place of the bundled one.
+  policy?: ReturnType<typeof bundledPolicy>;
 };
 
 async function runtimeWith(availability: Availability, options: RuntimeOptions = {}) {
@@ -165,7 +167,7 @@ async function runtimeWith(availability: Availability, options: RuntimeOptions =
   const streaming = streamingAdapter(availability, options);
   const adapter = options.adapter ?? streaming.adapter;
   const { calls } = streaming;
-  const policy = bundledPolicy();
+  const policy = options.policy ?? bundledPolicy();
   const browser = { chromeMajor: '157', browserBrand: 'Google Chrome' };
   const teacherModelId = policy.snapshot().cloudModelId;
   const { promptVersion, versionKeys } = bundledVersionKeys({ teacherModelId, ...browser });
@@ -1218,6 +1220,28 @@ describe('text retention (D-13)', () => {
     );
     expect(await db.get('jobs', `${id}:cue`)).toBeUndefined();
   });
+});
+
+// Code review WR-06: Remote Config's values usually land after the runtime is built. The trust
+// window follows the policy as it is now, as the router's other values do.
+test('the trust store reads the policy’s window as it is now, not as it was at boot', async () => {
+  const bundled = bundledPolicy();
+  const live = { ...bundled.snapshot() };
+  const { runtime } = await runtimeWith('unavailable', {
+    policy: { snapshot: () => live, sources: () => bundled.sources() },
+  });
+  const key = runtime.versionKeys.triage;
+  for (const [index, agree] of [true, false, true].entries()) {
+    await runtime.stores.trust.apply('triage', key, {
+      ticketId: `T${index}`,
+      category: 'refund_request',
+      agree,
+      at: index,
+    });
+  }
+  expect(await runtime.stores.trust.snapshot('triage', key)).toMatchObject({ n: 3 });
+  live.window = 2;
+  expect(await runtime.stores.trust.snapshot('triage', key)).toMatchObject({ n: 2, agree: 1 });
 });
 
 describe('the draft on the row (plan 03-13; D-02, UI-SPEC W11)', () => {

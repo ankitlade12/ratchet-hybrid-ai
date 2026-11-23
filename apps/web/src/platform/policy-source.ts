@@ -56,6 +56,20 @@ export function bundledPolicy(): ClampedPolicySource {
   return { snapshot: () => policy, sources: () => ({ ...sources }) };
 }
 
+// The policy a page routes with (code review WR-06): every value as the source has it now, except
+// the teacher model, which stays the one the page booted with. The version keys its trust is kept
+// under were built from that teacher, so a teacher Remote Config changes later takes over at the
+// next boot, where the changed key restarts trust with its notice (TRUST-03, D-17).
+export function withTeacher(
+  policy: ClampedPolicySource,
+  cloudModelId: string,
+): ClampedPolicySource {
+  return {
+    snapshot: () => ({ ...policy.snapshot(), cloudModelId }),
+    sources: () => policy.sources(),
+  };
+}
+
 // The narrow Remote Config calls the policy source needs (firebase/remote-config's getValue,
 // ensureInitialized and fetchAndActivate on one instance), so it is tested without Firebase.
 export type RemoteConfigSeams = {

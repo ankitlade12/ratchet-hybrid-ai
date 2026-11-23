@@ -5,6 +5,7 @@ import {
   createRemoteConfigPolicy,
   type RemoteConfigSeams,
   resolvePolicy,
+  withTeacher,
 } from './policy-source.ts';
 
 const ALL_DEFAULT = Object.fromEntries(POLICY_KEYS.map((key) => [key, 'default']));
@@ -118,6 +119,32 @@ describe('createRemoteConfigPolicy', () => {
     await policy.refreshed;
     expect(policy.snapshot().tau).toBe(0.92);
     expect(policy.sources().trust_tau).toBe('remote');
+  });
+
+  // Code review WR-06: a page routes with the teacher it booted with, because the version keys its
+  // trust is kept under were built from that one (a changed teacher restarts trust at the next
+  // boot, with its notice); every other value follows Remote Config as it lands.
+  test('withTeacher keeps the boot-time teacher while every other value follows the policy', async () => {
+    const table: Partial<Record<PolicyKey, [string, string]>> = {};
+    let activate: (changed: boolean) => void = () => {};
+    const live = await createRemoteConfigPolicy(
+      seams(table, {
+        fetchAndActivate: () =>
+          new Promise((resolve) => {
+            activate = resolve;
+          }),
+      }),
+    );
+    const booted = live.snapshot().cloudModelId;
+    const pinned = withTeacher(live, booted);
+    table.trust_tau = ['0.92', 'remote'];
+    table.cloud_model_id = ['gemini-3.5-flash-lite', 'remote'];
+    activate(true);
+    await live.refreshed;
+    expect(live.snapshot().cloudModelId).toBe('gemini-3.5-flash-lite');
+    expect(pinned.snapshot()).toEqual({ ...live.snapshot(), cloudModelId: booted });
+    expect(pinned.snapshot().tau).toBe(0.92);
+    expect(pinned.sources()).toEqual(live.sources());
   });
 
   test('a failed fetch keeps the current values and logs only the error code', async () => {

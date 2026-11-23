@@ -288,7 +288,8 @@ export function restoredView(row: TicketRow, live = false): WorkspaceView {
 // event sink every Workspace surface reads through `view` and onEvent.
 export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<WorkspaceRuntime> {
   const examples = createIdbExampleStore(parts.db);
-  const trust = createIdbTrustStore(parts.db, { window: parts.policy.snapshot().window });
+  // The window as the policy has it when trust is read or taught, not as it was at boot (WR-06).
+  const trust = createIdbTrustStore(parts.db, { window: () => parts.policy.snapshot().window });
   const tickets = createIdbTicketStore(parts.db, parts.clock);
   // The leased IndexedDB queue every page of the origin shares (D-14): checks survive the page.
   const jobs = createIdbJobQueue(parts.db, { clock: parts.clock, rng: parts.rng });
