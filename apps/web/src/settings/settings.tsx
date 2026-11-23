@@ -203,6 +203,7 @@ export function Settings() {
             where="settings"
             warmUp={warmUp}
             categoryTime={categoryTime}
+            scripted={runtime?.adapterKind === 'scripted'}
             // Synchronously inside the click: the download starts within the gesture (D-27).
             onEnable={() => void runtime?.enableOnDevice()}
           />

@@ -24,13 +24,28 @@ export type WarmUp = { coldMs: number; warmMs: number };
 // times to a complete category, and how many there are.
 export type CategoryTime = { medianMs: number; n: number };
 
+// A measured line in a build whose answers come from the scripted adapter: its numbers are the
+// script's timing, never Nano's, so it says so as the answer lines do (UI-SPEC W19, amendment A6).
+function asScripted(line: string): string {
+  return `Scripted: ${line.charAt(0).toLowerCase()}${line.slice(1)}`;
+}
+
 // "Time to category: 6.9 s median over the last 12 on-device answers.", or for one answer, "… on
-// the last on-device answer."; the same one-decimal seconds as the warm-up line.
-export function categoryTimeLine({ medianMs, n }: CategoryTime): string {
+// the last on-device answer."; the same one-decimal seconds as the warm-up line. A scripted build
+// prefixes it with "Scripted: ".
+export function categoryTimeLine({ medianMs, n }: CategoryTime, scripted = false): string {
   const time = formatLatency(medianMs);
-  return n === 1
-    ? `Time to category: ${time} on the last on-device answer.`
-    : `Time to category: ${time} median over the last ${formatCount(n)} on-device answers.`;
+  const line =
+    n === 1
+      ? `Time to category: ${time} on the last on-device answer.`
+      : `Time to category: ${time} median over the last ${formatCount(n)} on-device answers.`;
+  return scripted ? asScripted(line) : line;
+}
+
+// "Last warm-up: 15.2 s cold, 0.9 s warm.", prefixed in a scripted build like the time to category.
+export function warmUpLine({ coldMs, warmMs }: WarmUp, scripted = false): string {
+  const line = `Last warm-up: ${formatLatency(coldMs)} cold, ${formatLatency(warmMs)} warm.`;
+  return scripted ? asScripted(line) : line;
 }
 
 export type OnDeviceCardProps = {
@@ -40,6 +55,8 @@ export type OnDeviceCardProps = {
   where: 'workspace' | 'settings';
   warmUp?: WarmUp | null;
   categoryTime?: CategoryTime | null;
+  // The build's answers come from the scripted adapter: the measured lines say "Scripted: ".
+  scripted?: boolean;
   // "Enable on-device AI" and "Show progress".
   onEnable(): void;
   // "Keep using the cloud", in the Workspace only.
@@ -171,6 +188,7 @@ export function OnDeviceCard({
   where,
   warmUp = null,
   categoryTime = null,
+  scripted = false,
   onEnable,
   onKeepCloud,
 }: OnDeviceCardProps) {
@@ -256,12 +274,10 @@ export function OnDeviceCard({
         ))
       )}
       {id === 'O2' && warmUp !== null && (
-        <p class="on-device-body num">
-          Last warm-up: {formatLatency(warmUp.coldMs)} cold, {formatLatency(warmUp.warmMs)} warm.
-        </p>
+        <p class="on-device-body num">{warmUpLine(warmUp, scripted)}</p>
       )}
       {id === 'O2' && categoryTime !== null && categoryTime.n > 0 && (
-        <p class="on-device-body num">{categoryTimeLine(categoryTime)}</p>
+        <p class="on-device-body num">{categoryTimeLine(categoryTime, scripted)}</p>
       )}
       {copy === 'failed' && id === 'O8' && (
         <div class="notice notice-caution on-device-note" role="status">

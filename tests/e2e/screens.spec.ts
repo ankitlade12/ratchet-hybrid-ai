@@ -1620,8 +1620,11 @@ test.describe('Settings (SS35 to SS37)', () => {
   test('SS35 Settings with Nano ready', async ({ browser, baseURL }) => {
     for (const v of FOUR) {
       const { context, page } = await settings(browser, baseURL, v, { answerFirst: true });
+      // The scripted adapter's timing, labeled as such (finish review W7, amendment A6).
       await expect(
-        page.getByText('Time to category: 3.3 s on the last on-device answer.', { exact: true }),
+        page.getByText('Scripted: time to category: 3.3 s on the last on-device answer.', {
+          exact: true,
+        }),
       ).toBeVisible();
       await shot(page, 'SS35', v, { suffix: 'top' });
       await shot(page, 'SS35', v, {

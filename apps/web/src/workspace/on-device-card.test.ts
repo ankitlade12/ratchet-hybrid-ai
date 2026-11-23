@@ -3,7 +3,12 @@
 import { h } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { describe, expect, test } from 'vitest';
-import { categoryTimeLine, OnDeviceCard, type OnDeviceCardProps } from './on-device-card.tsx';
+import {
+  categoryTimeLine,
+  OnDeviceCard,
+  type OnDeviceCardProps,
+  warmUpLine,
+} from './on-device-card.tsx';
 
 function card(over: Partial<OnDeviceCardProps>): string {
   return renderToString(
@@ -33,6 +38,29 @@ describe('the time to category (meta latency:category)', () => {
     const time = html.indexOf('Time to category: 7.0 s median over the last 12 on-device answers.');
     expect(warm).toBeGreaterThan(-1);
     expect(time).toBeGreaterThan(warm);
+  });
+
+  test('a scripted build says its numbers are the script’s, as its answer lines do (W19, A6)', () => {
+    expect(categoryTimeLine({ medianMs: 3_300, n: 1 }, true)).toBe(
+      'Scripted: time to category: 3.3 s on the last on-device answer.',
+    );
+    expect(categoryTimeLine({ medianMs: 6_990, n: 12 }, true)).toBe(
+      'Scripted: time to category: 7.0 s median over the last 12 on-device answers.',
+    );
+    expect(warmUpLine({ coldMs: 15_200, warmMs: 900 }, true)).toBe(
+      'Scripted: last warm-up: 15.2 s cold, 0.9 s warm.',
+    );
+    const html = card({
+      scripted: true,
+      warmUp: { coldMs: 15_200, warmMs: 900 },
+      categoryTime: { medianMs: 3_300, n: 1 },
+    });
+    expect(html).toContain('Scripted: last warm-up: 15.2 s cold, 0.9 s warm.');
+    expect(html).toContain('Scripted: time to category: 3.3 s on the last on-device answer.');
+    // A live build prints the numbers plainly.
+    expect(card({ categoryTime: { medianMs: 3_300, n: 1 } })).toContain(
+      '>Time to category: 3.3 s on the last on-device answer.<',
+    );
   });
 
   test('hidden before any on-device answer, and outside the ready state', () => {
