@@ -624,6 +624,8 @@ function urgencyCheckStatus(view: WorkspaceView, context: ReasonContext): string
   if ((cue?.state === 'failed' || cue?.state === 'skipped') && cue.reason !== null) {
     return `couldn’t run: ${REASON_COPY[cue.reason].short(context)}`;
   }
+  // Queued behind a cloud backoff on a ticket not yet reviewed (IN-03).
+  if (cue?.state === 'queued' && view.finalized === null) return 'waits for the cloud';
   return 'wasn’t run';
 }
 

@@ -46,12 +46,15 @@ function clipCue(cue: string): string {
   return cue.length > CUE_MAX ? `${cue.slice(0, CUE_MAX - 1)}…` : cue;
 }
 
-// W9's {why} for "High, unverified": why the urgency check has not answered.
+// W9's {why} for "High, unverified": why the urgency check has not answered. A check queued on a
+// ticket not yet reviewed, online, waits behind a cloud backoff and runs once the cloud answers
+// again (IN-03); "not checked" is kept for a ticket reviewed before its check.
 function unverifiedWhy(view: WorkspaceView): string {
   if (view.localOnly) return 'no cloud check (local only)';
   const cue = view.checks.cue;
   if (!view.online || cue?.reason === 'offline') return 'check waits for connection';
   if (cue?.state === 'failed' || cue?.state === 'skipped') return 'check couldn’t run';
+  if (cue?.state === 'queued' && view.finalized === null) return 'check waits for the cloud';
   return 'not checked';
 }
 

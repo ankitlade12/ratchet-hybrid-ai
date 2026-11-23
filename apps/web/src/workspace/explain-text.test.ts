@@ -456,7 +456,10 @@ describe('overrides first, then each test that didn’t pass', () => {
 });
 
 describe('urgency (W9)', () => {
-  function withUrgency(extra: Step[], state = 'high_check_pending' as const): WorkspaceView {
+  function withUrgency(
+    extra: Step[],
+    state: 'high_check_pending' | 'high_unverified' = 'high_check_pending',
+  ): WorkspaceView {
     return viewOf(
       [
         trustAt(TRUSTED),
@@ -487,6 +490,15 @@ describe('urgency (W9)', () => {
     ];
     expect(linesOf(explain(withUrgency(failed)), 'urgency')).toEqual([
       'The ticket says “charged twice”. The urgency check couldn’t run: the cloud is unavailable, so it stays high until you confirm the urgency.',
+    ]);
+    // Queued behind a cloud backoff, not yet reviewed (IN-03): the check waits for the cloud.
+    expect(
+      linesOf(
+        explain(withUrgency([{ type: 'check.queued', kind: 'cue' }], 'high_unverified')),
+        'urgency',
+      ),
+    ).toEqual([
+      'The ticket says “charged twice”. The urgency check waits for the cloud, so it stays high until you confirm the urgency.',
     ]);
     const raised: Step[] = [{ type: 'urgency.state', state: 'raised_after_check' }];
     expect(linesOf(explain(withUrgency(raised)), 'urgency')).toEqual([

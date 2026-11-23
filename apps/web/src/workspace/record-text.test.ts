@@ -173,6 +173,11 @@ describe('the urgency chip (W9)', () => {
         { type: 'check.skipped', kind: 'cue', reason: 'cloud_unavailable' },
       ]),
     ).toBe('says “charged twice” · check couldn’t run');
+    // Online, queued behind a cloud backoff before anyone reviewed it (IN-03): it waits, it isn't
+    // "not checked" (WINDOWS entry 18).
+    expect(
+      why([received(), answer('high_unverified'), { type: 'check.queued', kind: 'cue' }]),
+    ).toBe('says “charged twice” · check waits for the cloud');
     expect(
       why([
         received(),
