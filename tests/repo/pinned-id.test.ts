@@ -104,4 +104,14 @@ describe('extension manifest and panel', () => {
     expect(allow).toEqual(expect.arrayContaining(['language-model', 'clipboard-write']));
     expect(URL.parse(iframeAttribute('src'))?.origin).toBe(HOSTED_ORIGIN);
   });
+
+  // D-32: the side panel opens the Workspace with the panel hint, never the front door or the
+  // diagnostics page; the key, permissions and host permissions above stay as they were.
+  it('the panel iframe opens the Workspace at /app?surface=panel, and nothing else', () => {
+    const src = URL.parse(iframeAttribute('src'));
+    expect(src?.href).toBe(`${HOSTED_ORIGIN}/app?surface=panel`);
+    expect(src?.pathname).toBe('/app');
+    expect([...(src?.searchParams ?? [])]).toEqual([['surface', 'panel']]);
+    expect(src?.hash).toBe('');
+  });
 });
