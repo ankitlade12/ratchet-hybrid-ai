@@ -13,6 +13,7 @@ import type {
   ExampleStore,
   Retriever,
   SendLogEntry,
+  TicketSnapshot,
   TicketStore,
   TrustStore,
 } from '../ports.ts';
@@ -120,9 +121,12 @@ export function createMemoryExampleStore(): MemoryExampleStore {
   };
 }
 
-// The write-ahead send log (Pattern 3) in memory, in append order.
+// The write-ahead send log (Pattern 3) in memory, in append order, and each ticket's routing
+// snapshot (D-13). Snapshots are kept and handed out as structured clones, as IndexedDB keeps them,
+// so neither the router nor a caller can change a saved one through a shared reference.
 export function createMemoryTicketStore(): TicketStore {
   const log: SendLogEntry[] = [];
+  const snapshots = new Map<string, TicketSnapshot>();
   return {
     async appendSend(entry) {
       log.push({ ...entry });
@@ -130,10 +134,12 @@ export function createMemoryTicketStore(): TicketStore {
     async sends(ticketId) {
       return log.filter((entry) => entry.ticketId === ticketId).map((entry) => ({ ...entry }));
     },
-    // RED stub (plan 03-05 Task 1): holds no snapshot yet.
-    async saveState() {},
-    async loadState() {
-      return undefined;
+    async saveState(snapshot) {
+      snapshots.set(snapshot.ticketId, structuredClone(snapshot));
+    },
+    async loadState(ticketId) {
+      const snapshot = snapshots.get(ticketId);
+      return snapshot === undefined ? undefined : structuredClone(snapshot);
     },
   };
 }

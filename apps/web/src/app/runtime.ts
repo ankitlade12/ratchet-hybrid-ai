@@ -3,7 +3,6 @@ import {
   type Availability,
   type ClampSource,
   type Clock,
-  createMemoryTicketStore,
   createRouter,
   createSyncJobQueue,
   type ExampleStore,
@@ -17,20 +16,38 @@ import {
   type Rng,
   type Router,
   type TicketEvent,
-  type TicketStore,
   type TrustStore,
 } from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';
 import { type BankIndex, createBankIndex } from '../adapters/bank-index.ts';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
+import {
+  createIdbTicketStore,
+  type IdbTicketStore,
+  type TicketRow,
+  type TicketSource,
+} from '../adapters/ticket-store.ts';
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
-import type { Surface } from '../platform/embed.ts';
+import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 
-// How a ticket arrived: pasted, picked from the samples, or handed over by the side panel.
-export type TicketSource = { kind: 'paste' | 'sample' | 'handoff'; id?: string };
+export type { TicketSource } from '../adapters/ticket-store.ts';
+
+// The hints one browsing context sends the others over BroadcastChannel 'ratchet' (research P2):
+// a type and an ID, never ticket text. A receiver re-reads IndexedDB and never trusts the content.
+export type HintMessage =
+  | { type: 'ticket-changed'; id: string }
+  | { type: 'bank-changed'; ticketId: string }
+  | { type: 'bank-cleared' }
+  | { type: 'jobs-changed' };
+
+// The BroadcastChannel surface the runtime uses; tests pass a channel of their own.
+export type HintChannel = Pick<
+  BroadcastChannel,
+  'postMessage' | 'addEventListener' | 'removeEventListener'
+>;
 
 // Everything the runtime needs from its composition root (live-root.ts), so a test or the scripted
 // test build can pass its own.
@@ -51,8 +68,10 @@ export type RuntimeParts = {
   online(): boolean;
   adapterKind: 'live' | 'scripted';
   // Where this page runs; each surface keeps its own current ticket. Tests pass it; the page reads
-  // the frame tree (surfaceOf).
+  // the frame tree (surfaceOf), never the ?surface= hint.
   surface?: Surface;
+  // The cross-context channel; the page opens BroadcastChannel 'ratchet'.
+  channel?: HintChannel;
 };
 
 export type WorkspaceRuntime = {
@@ -67,7 +86,7 @@ export type WorkspaceRuntime = {
   finalize(decision: FinalizeDecision): Promise<void>;
   newTicket(): void;
   onEvent(listener: (event: TicketEvent) => void): () => void;
-  stores: { examples: ExampleStore; trust: TrustStore; tickets: TicketStore };
+  stores: { examples: ExampleStore; trust: TrustStore; tickets: IdbTicketStore };
   bankIndex: BankIndex;
   router: Router;
   policy: RuntimeParts['policy'];
@@ -77,6 +96,7 @@ export type WorkspaceRuntime = {
   db: IDBPDatabase<RatchetDB>;
   adapterKind: 'live' | 'scripted';
   surface: Surface;
+  channel: { post(message: HintMessage): void };
   // Resolves once every event and ticket write made so far has landed in IndexedDB.
   eventsSettled(): Promise<void>;
 };
@@ -85,15 +105,36 @@ const report = reportFailure;
 
 type CurrentTicket = { id: string; text: string; localOnly: boolean };
 
+// A reopened ticket's view: the same reducer over the same inputs the live view saw (D-13): the
+// ticket, the trust its route was decided on, its persisted log, its send ledger, then `restored`.
+// Nothing in this context is still working on it, so a log that stops mid-triage reads as
+// interrupted.
+export function restoredView(row: TicketRow): WorkspaceView {
+  let view = initView({
+    id: row.id,
+    text: row.text,
+    source: row.source,
+    localOnly: row.routing?.input.localOnly ?? false,
+    createdAt: row.createdAt,
+  });
+  const trustAtRouting = row.routing?.trustAtRouting ?? null;
+  if (trustAtRouting !== null)
+    view = reduce(view, { kind: 'trust-at-routing', snapshot: trustAtRouting });
+  for (const event of row.events) view = reduce(view, event);
+  view = reduce(view, { kind: 'ledger', entries: row.sends });
+  return reduce(view, { kind: 'restored', live: false });
+}
+
 // One runtime per page: the stores, the bank index, one router with the Ratchet policy, and the
 // event sink every Workspace surface reads through `view` and onEvent.
 export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<WorkspaceRuntime> {
   const examples = createIdbExampleStore(parts.db);
   const trust = createIdbTrustStore(parts.db, { window: parts.policy.snapshot().window });
-  // The router's ticket and job ports stay in memory until plan 03-05 adds the IndexedDB ticket
-  // store and plan 03-06 the leased queue, behind the same ports.
-  const tickets = createMemoryTicketStore();
+  const tickets = createIdbTicketStore(parts.db, parts.clock);
+  // The job port stays the in-memory sync queue until plan 03-06's leased queue.
   const jobs = createSyncJobQueue();
+  const surface = parts.surface ?? surfaceOf(window);
+  const channel = parts.channel ?? new BroadcastChannel('ratchet');
   const bankIndex = createBankIndex(examples);
   // The retriever must hold the bank before the first triage reads it.
   await bankIndex.load();
@@ -117,6 +158,24 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   const listeners = new Set<(event: TicketEvent) => void>();
   let current: CurrentTicket | null = null;
 
+  // This context's ticket writes, one at a time in the order they were made (research P2): the log
+  // keeps the order the router emitted, and a hint goes out only once its write has landed.
+  let tail: Promise<unknown> = Promise.resolve();
+  function write<T>(step: () => Promise<T>): Promise<T> {
+    const run = tail.then(step);
+    tail = run.catch(() => {});
+    return run;
+  }
+
+  // BroadcastChannel never delivers to its sender, so this context updates itself directly.
+  function post(message: HintMessage): void {
+    try {
+      channel.postMessage(message);
+    } catch (error) {
+      report('cross-context hint', error);
+    }
+  }
+
   // An input for one ticket changes the view only while that ticket is the current one.
   function dispatch(ticketId: string, input: ViewInput): void {
     const shown = view.value;
@@ -134,8 +193,18 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     }
   }
 
+  // Every event joins its ticket's persisted log (D-13); the view takes it at once, and a reopened
+  // page rebuilds the same view from the log.
+  function persist(event: TicketEvent): void {
+    write(() => tickets.appendEvent(event.ticketId, event)).then(
+      () => post({ type: 'ticket-changed', id: event.ticketId }),
+      (error: unknown) => report('ticket event save', error),
+    );
+  }
+
   function sink(event: TicketEvent): void {
     dispatch(event.ticketId, event);
+    persist(event);
     for (const listener of listeners) {
       try {
         listener(event);
@@ -175,6 +244,23 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     }
   }
 
+  // Makes a stored ticket the current one and shows it as it was shown.
+  function show(row: TicketRow): void {
+    const restored = restoredView(row);
+    current = { id: row.id, text: row.text, localOnly: restored.localOnly };
+    view.value = restored;
+  }
+
+  // On open, this surface's current ticket comes back from IndexedDB (WORK-11, D-02).
+  try {
+    const id = await tickets.current(surface);
+    const row = id === null ? undefined : await tickets.ticket(id);
+    if (row !== undefined) show(row);
+    else if (id !== null) await tickets.setCurrent(surface, null);
+  } catch (error) {
+    report('current ticket read', error);
+  }
+
   return {
     view,
     availability,
@@ -192,8 +278,26 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
         text: input.text,
         localOnly: input.localOnly,
       };
+      const createdAt = parts.clock.now();
       current = ticket;
-      view.value = initView({ ...ticket, source: input.source, createdAt: parts.clock.now() });
+      view.value = initView({ ...ticket, source: input.source, createdAt });
+      try {
+        // The row exists before the router writes its first send or snapshot to it.
+        await write(() =>
+          tickets.createTicket({
+            id: ticket.id,
+            text: input.text,
+            source: input.source,
+            createdAt,
+          }),
+        );
+        await write(() => tickets.setCurrent(surface, ticket.id));
+      } catch (error) {
+        report('ticket save', error);
+        dispatch(ticket.id, { kind: 'failed', where: 'ticket save', name: errorCode(error) });
+        return ticket.id;
+      }
+      post({ type: 'ticket-changed', id: ticket.id });
       await triageCurrent(ticket);
       return ticket.id;
     },
@@ -209,6 +313,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       const ticket = current;
       if (ticket === null) return;
       try {
+        // A ticket another page triaged comes back from its snapshot inside the router (D-13).
         await router.finalize(ticket.id, decision, sink);
       } catch (error) {
         report('finalize', error);
@@ -218,6 +323,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     newTicket() {
       current = null;
       view.value = null;
+      write(() => tickets.setCurrent(surface, null)).catch((error: unknown) =>
+        report('current ticket save', error),
+      );
     },
     onEvent(listener) {
       listeners.add(listener);
@@ -234,8 +342,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     clock: parts.clock,
     db: parts.db,
     adapterKind: parts.adapterKind,
-    surface: parts.surface ?? 'tab',
-    // RED stub (plan 03-05 Task 1).
-    async eventsSettled() {},
+    surface,
+    channel: { post },
+    eventsSettled: () => tail.then(() => undefined),
   };
 }

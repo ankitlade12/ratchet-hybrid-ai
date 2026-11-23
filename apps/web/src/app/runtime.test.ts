@@ -21,7 +21,9 @@ import { createWorkspaceRuntime, type WorkspaceRuntime } from './runtime.ts';
 
 const connections: IDBPDatabase<RatchetDB>[] = [];
 const names = new Set<string>();
+const channels: BroadcastChannel[] = [];
 afterEach(async () => {
+  for (const channel of channels.splice(0)) channel.close();
   for (const db of connections.splice(0)) db.close();
   for (const name of names) await deleteDB(name);
   names.clear();
@@ -102,6 +104,14 @@ function streamingAdapter(availability: Availability, options: { hangCloud?: boo
   return { adapter, calls };
 }
 
+// The cross-context channel for one database: runtimes on the same database hear each other, as
+// pages on one storage partition do, and nothing from another test.
+function hints(name: string): BroadcastChannel {
+  const channel = new BroadcastChannel(`ratchet-${name}`);
+  channels.push(channel);
+  return channel;
+}
+
 type RuntimeOptions = {
   // Reopens an existing database on a new connection instead of seeding a new one.
   reopen?: string;
@@ -145,6 +155,7 @@ async function runtimeWith(availability: Availability, options: RuntimeOptions =
     online: () => true,
     adapterKind: 'live',
     surface: options.surface ?? 'tab',
+    channel: hints(db.name),
   });
   return { runtime, calls, db };
 }
@@ -230,13 +241,32 @@ test('a browser without Nano gets the cloud answer, the cloud reason and Confirm
 test('a triage whose IndexedDB reads fail ends its streaming state and logs only the error name', async () => {
   const { runtime, db } = await runtimeWith('available');
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  db.close();
+  // The ticket's row is saved, then the database goes away before triage reads anything.
+  const setCurrent = runtime.stores.tickets.setCurrent;
+  runtime.stores.tickets.setCurrent = async (...args) => {
+    await setCurrent(...args);
+    db.close();
+  };
   await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
   const view = shown(runtime);
   expect(view.status).toBe('no-answer');
   expect(view.bugs).toEqual([{ where: 'triage', name: 'InvalidStateError' }]);
   const lines = logged.mock.calls.map((call) => call.join(' '));
   expect(lines).toContain('Ratchet: triage failed (InvalidStateError)');
+  expect(lines.join('\n')).not.toContain('kettle');
+});
+
+test('a ticket the browser can’t save shows the internal error and is never sent anywhere', async () => {
+  const { runtime, db, calls } = await runtimeWith('available');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  db.close();
+  await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+  const view = shown(runtime);
+  expect(view.status).toBe('no-answer');
+  expect(view.bugs).toEqual([{ where: 'ticket save', name: 'InvalidStateError' }]);
+  expect(calls).toEqual([]);
+  const lines = logged.mock.calls.map((call) => call.join(' '));
+  expect(lines).toContain('Ratchet: ticket save failed (InvalidStateError)');
   expect(lines.join('\n')).not.toContain('kettle');
 });
 

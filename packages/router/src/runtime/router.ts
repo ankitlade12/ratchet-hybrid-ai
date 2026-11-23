@@ -49,10 +49,12 @@ import {
   type Route,
   type RouterConfig,
   type SendKind,
+  type TicketSnapshot,
   type TicketStore,
   type Tier,
   type TriageInput,
   type TriageResult,
+  type TrustSnapshot,
   type TrustStore,
 } from '../ports.ts';
 import { cleanTicket } from '../prompts/clean.ts';
@@ -73,7 +75,12 @@ import {
   schemaText,
   TRIAGE_SCHEMA,
 } from '../prompts/schema.ts';
-import { type TriageAnswer, URGENCY_KEYS, type Urgency } from '../prompts/taxonomy.ts';
+import {
+  type Category,
+  type TriageAnswer,
+  URGENCY_KEYS,
+  type Urgency,
+} from '../prompts/taxonomy.ts';
 import { createDeviceLane, TRIAGE_WATCHDOG_MS } from './lane.ts';
 
 export type RouterDeps = {
@@ -107,10 +114,14 @@ export type Router = {
 const RECORDING_MISS = 'RecordingMiss';
 
 // One emitter per ticket for the router's lifetime, so seq rises by exactly 1 per ticket across
-// triage and finalize even when each call hands over a new sink.
+// triage and finalize even when each call hands over a new sink. A state rebuilt from a snapshot
+// gets a new emitter, whose seq is advisory: the ticket store numbers the persisted log (D-13).
 type TicketState = {
   sink: EventSink;
   emit: Emit;
+  revision: number;
+  vote: Category | null;
+  trustAtRouting: TrustSnapshot | null;
   cleaned: string;
   flagged: boolean;
   exampleIds: string[];
@@ -162,12 +173,24 @@ export function createRouter(deps: RouterDeps): Router {
       cloudHealth.shedShadowUntil = Math.max(cloudHealth.shedShadowUntil, deps.clock.now() + delay);
   }
 
-  function open(input: TriageInput, sink: EventSink, cleaned: string): TicketState {
+  // `prior` is the ticket's saved snapshot, read when this instance held no state for it: a
+  // revision numbered here follows the ones other instances saved, and Local only stays sticky
+  // across instances (D-13, D-23).
+  function open(
+    input: TriageInput,
+    sink: EventSink,
+    cleaned: string,
+    prior: TicketSnapshot | undefined,
+  ): TicketState {
     const { ticketId } = input;
     const known = states.get(ticketId);
-    input = { ...input, localOnly: input.localOnly || (known?.input.localOnly ?? false) };
+    const earlier = known?.input ?? prior?.input;
+    input = { ...input, localOnly: input.localOnly || (earlier?.localOnly ?? false) };
     const state: TicketState = {
       sink,
+      revision: (known?.revision ?? prior?.revision ?? 0) + 1,
+      vote: null,
+      trustAtRouting: null,
       cleaned,
       input,
       policy: deps.policy.snapshot(),
@@ -192,9 +215,102 @@ export function createRouter(deps: RouterDeps): Router {
     return state;
   }
 
-  async function triage(input: TriageInput, sink: EventSink): Promise<TriageResult> {
+  // The ticket's state as plain data (D-13). The store keeps its own copy.
+  function toSnapshot(state: TicketState): TicketSnapshot {
+    return {
+      stateVersion: 1,
+      ticketId: state.input.ticketId,
+      revision: state.revision,
+      input: { ...state.input },
+      cleaned: state.cleaned,
+      flagged: state.flagged,
+      exampleIds: [...state.exampleIds],
+      vote: state.vote,
+      gate1: state.gate1,
+      gate2: state.gate2,
+      gate3: state.gate3,
+      deviceAnswer: state.deviceAnswer,
+      sampleStatus: state.sampleStatus,
+      deviceCategory: state.deviceCategory,
+      answerAt: state.answerAt,
+      source: state.source,
+      policy: { ...state.policy },
+      shown: state.shown,
+      urgencyState: state.urgencyState,
+      finalized: state.finalized,
+      trustAtRouting: state.trustAtRouting,
+    };
+  }
+
+  // Saves only the ticket's current revision: a superseded one never overwrites it (WR-04).
+  async function save(state: TicketState): Promise<void> {
+    if (current(state)) await deps.tickets.saveState(toSnapshot(state));
+  }
+
+  // Rebuilds a ticket this instance holds no state for, with a new emitter bound to the given sink.
+  function rehydrate(snapshot: TicketSnapshot, sink: EventSink): TicketState {
+    const { ticketId } = snapshot;
+    const state: TicketState = {
+      sink,
+      emit: createEmitter(ticketId, deps.clock, (event) => states.get(ticketId)?.sink(event)),
+      revision: snapshot.revision,
+      vote: snapshot.vote,
+      trustAtRouting: snapshot.trustAtRouting,
+      cleaned: snapshot.cleaned,
+      flagged: snapshot.flagged,
+      exampleIds: [...snapshot.exampleIds],
+      gate1: snapshot.gate1,
+      gate2: snapshot.gate2,
+      gate3: snapshot.gate3,
+      deviceAnswer: snapshot.deviceAnswer,
+      sampleStatus: snapshot.sampleStatus,
+      deviceCategory: snapshot.deviceCategory,
+      answerAt: snapshot.answerAt,
+      source: snapshot.source,
+      input: { ...snapshot.input },
+      policy: { ...snapshot.policy },
+      shown: snapshot.shown,
+      urgencyState: snapshot.urgencyState,
+      finalized: snapshot.finalized,
+    };
+    states.set(ticketId, state);
+    return state;
+  }
+
+  // Triages and finalizes in flight, per ticket: evict keeps a ticket this instance is working on.
+  const busy = new Map<string, number>();
+  async function working<T>(ticketId: string, run: () => Promise<T>): Promise<T> {
+    busy.set(ticketId, (busy.get(ticketId) ?? 0) + 1);
+    try {
+      return await run();
+    } finally {
+      const left = (busy.get(ticketId) ?? 1) - 1;
+      if (left > 0) busy.set(ticketId, left);
+      else busy.delete(ticketId);
+    }
+  }
+
+  function evict(ticketId: string): boolean {
+    if (busy.has(ticketId)) return false;
+    return states.delete(ticketId);
+  }
+
+  function triage(input: TriageInput, sink: EventSink): Promise<TriageResult> {
+    return working(input.ticketId, async () => {
+      const prior = states.has(input.ticketId)
+        ? undefined
+        : await deps.tickets.loadState(input.ticketId);
+      return triageRevision(input, sink, prior);
+    });
+  }
+
+  async function triageRevision(
+    input: TriageInput,
+    sink: EventSink,
+    prior: TicketSnapshot | undefined,
+  ): Promise<TriageResult> {
     const cleaned = cleanTicket(input.text);
-    const state = open(input, sink, cleaned);
+    const state = open(input, sink, cleaned, prior);
     input = state.input;
     // A newer triage of the ticket supersedes this one. Its calls run on, but it emits nothing more
     // into the ticket's one stream, where a late event would read as the current revision's (WR-04).
@@ -212,6 +328,7 @@ export function createRouter(deps: RouterDeps): Router {
     if (injection.flagged) emit({ type: 'flagged', patterns: injection.patterns });
     const examples = deps.config.retrieval ? deps.retriever.topK(cleaned, input.ticketId) : [];
     const vote = exampleVote(examples.map((example) => example.output.category));
+    state.vote = vote;
     state.exampleIds = examples.map((example) => example.ticketId);
     if (deps.config.retrieval) emit({ type: 'retrieved', exampleIds: state.exampleIds, vote });
     const usesDevice = deps.config.route !== 'cloud-only' && deps.config.answerer === 'model';
@@ -233,6 +350,7 @@ export function createRouter(deps: RouterDeps): Router {
       }
     }
     const trust = await deps.trust.snapshot('triage', deps.versionKeys.triage);
+    state.trustAtRouting = trust;
     const first: GateResult =
       deps.config.route === 'cloud-only'
         ? { pass: false, reasons: [] }
@@ -504,7 +622,11 @@ export function createRouter(deps: RouterDeps): Router {
     }
     state.answerAt = answered.at;
     state.source = shown.source;
+    // A cloud answer can show while Nano still practices on the ticket. Save what the agent sees
+    // now, so another instance can finalize it if this page closes before the sample settles.
+    if (cloudAnswer !== null) await save(state);
     await device;
+    await save(state);
     return {
       ticketId: input.ticketId,
       route,
@@ -554,6 +676,9 @@ export function createRouter(deps: RouterDeps): Router {
       notBefore: Number.isFinite(until) ? Math.max(now, until) : now,
     };
     pending.set(id, { state, job });
+    // The snapshot lands before the job, so an instance that later claims the job can rehydrate the
+    // revision it belongs to (D-13, D-14).
+    await save(state);
     await deps.jobs.enqueue(job);
     if (current(state)) state.emit({ type: 'check.queued', kind });
     return true;
@@ -660,14 +785,24 @@ export function createRouter(deps: RouterDeps): Router {
     return { ...unavailable, answer: parsed };
   }
 
-  async function finalize(
+  function finalize(ticketId: string, decision: FinalizeDecision, sink: EventSink): Promise<void> {
+    return working(ticketId, () => finalizeTicket(ticketId, decision, sink));
+  }
+
+  async function finalizeTicket(
     ticketId: string,
     decision: FinalizeDecision,
     sink: EventSink,
   ): Promise<void> {
-    const state = states.get(ticketId);
-    // Nothing was triaged under this ID, so there is no cleaned text to learn from.
-    if (state === undefined) return;
+    let state = states.get(ticketId);
+    if (state === undefined) {
+      // Another instance triaged it (another tab, the panel before it closed): its snapshot holds
+      // everything finalize reads. Without one, nothing was triaged under this ID, so there is no
+      // cleaned text to learn from.
+      const snapshot = await deps.tickets.loadState(ticketId);
+      if (snapshot === undefined) return;
+      state = states.get(ticketId) ?? rehydrate(snapshot, sink);
+    }
     state.sink = sink;
     const outcomes = finalizeOutcomes({
       ...decision,
@@ -751,6 +886,7 @@ export function createRouter(deps: RouterDeps): Router {
         }
       }
     }
+    await save(state);
   }
 
   async function laneIdle(): Promise<void> {
@@ -877,8 +1013,6 @@ export function createRouter(deps: RouterDeps): Router {
       }).at;
     }
   }
-  // RED stub (plan 03-05 Task 1).
-  const evict = (_ticketId: string) => false;
   return { triage, finalize, laneIdle, runJob, evict };
 }
 
