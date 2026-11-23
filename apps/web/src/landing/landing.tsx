@@ -1,14 +1,16 @@
 // The front door at / (D-36; UI-SPEC §24; 03-DESIGN.md §9): the agent's desk, with Ratchet's real
 // side panel docked at the right edge, and on the help-desk side the claim, the primary action
 // into the Workspace and the five sample tickets, each a link that opens /app?sample=<id> already
-// triaging. Everything renders in the first paint from static fixtures; nothing is fetched, no
-// model runs, and the page never initializes Firebase, App Check or LanguageModel, so a visit
-// spends nothing. The /app chunks stay lazy, and the build's graph check proves this module's
-// graph Firebase-free. Fixture-safe: no Firebase or router runtime.
+// triaging; below the fold, "How it works" in three record entries, then the footer. Everything
+// renders in the first paint from static fixtures; nothing is fetched, no model runs, and the page
+// never initializes Firebase, App Check or LanguageModel, so a visit spends nothing. The /app
+// chunks stay lazy, and the build's graph check proves this module's graph Firebase-free.
+// Fixture-safe: no Firebase or router runtime.
 import { Lockup } from '../brand/lockup.tsx';
 import { SAMPLES } from '../workspace/samples.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { DockedPanel } from './docked-panel.tsx';
+import { RecordEntries } from './record-entries.tsx';
 import './landing.css';
 
 export const CLAIM = 'Triage and draft support replies in seconds.';
@@ -86,7 +88,14 @@ export function Landing() {
           </div>
           <DockedPanel />
         </section>
+        <RecordEntries />
       </main>
+      <footer class="landing-footer">
+        <p>
+          Ratchet is a #BuildHybridAI 2026 entry, built on Firebase AI Logic with Gemini Nano and
+          Gemini.
+        </p>
+      </footer>
     </div>
   );
 }

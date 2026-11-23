@@ -2,7 +2,8 @@
    ground: a 56px top bar, then the claim column with the primary action and the sample chips, and
    from 1024px Ratchet's side panel docked at the desk's right edge at its true 400px width, full
    desk height, cut at its bottom like a real panel showing its top. Narrower, the panel stacks
-   under the samples as one card of natural height. */
+   under the samples as one card of natural height. Below the fold, "How it works" sets three
+   record entries in the same column, then the footer. */
 
 .landing {
   min-height: 100svh;
@@ -186,9 +187,137 @@ html:has(.landing) {
   padding: var(--space-3);
 }
 
+/* How it works (§24.2): record entries in the desk's column, divided by hairlines. Each entry's
+   number links to its own anchor; it sits above the claim until 1024px, then in a 48px margin
+   column, so the claims line up with the desk column above. */
+.how-it-works {
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-7) var(--space-4);
+}
+
+.how-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-6);
+  border-block-start: var(--rule-hair);
+}
+
+.entry-number {
+  justify-self: start;
+  align-self: start;
+  border-radius: var(--radius);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--color-ink-secondary);
+  text-decoration: none;
+}
+
+.entry-number:hover {
+  color: var(--color-ink);
+  text-decoration: underline 1px;
+  text-underline-offset: 2px;
+}
+
+.entry-body {
+  min-width: 0;
+}
+
+.entry-claim {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  text-wrap: balance;
+}
+
+.entry-text {
+  max-width: 65ch;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  text-wrap: pretty;
+}
+
+/* Each example is a slice of the 400px panel: its "Example" band, then the real component. */
+.entry-example {
+  box-sizing: border-box;
+  max-width: 400px;
+  margin: var(--space-4) 0 0;
+  background: var(--color-surface);
+  border: var(--rule-hair);
+  border-radius: var(--radius);
+}
+
+/* A receipt outside a record card spans the example itself, not a card's padding. */
+.entry-example .receipt {
+  margin-inline: 0;
+}
+
+/* Under the strip, its rule already separates the receipt. */
+.entry-example .status-strip + .receipt {
+  border-block-start: 0;
+}
+
+.whisker-rows {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-block-start: var(--rule-hair);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.whisker-row {
+  display: grid;
+  grid-template-columns: 5.5rem auto;
+  justify-content: start;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.whisker-row-label {
+  font-weight: var(--weight-strong);
+}
+
+.whisker-row-words {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+/* The footer: a hairline above, small print in ink-secondary. */
+.landing-footer {
+  padding: var(--space-5) var(--space-4);
+  border-block-start: var(--rule-hair);
+}
+
+.landing-footer p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
 /* From 1024px the panel docks at the desk's right edge, 400px wide and full desk height, and the
    claim column starts 64px in, centred in the height left of it. The desk fills the viewport under
-   the top bar and grows only when its column needs more. */
+   the top bar and grows only when its column needs more; a hairline closes it, and the panel with
+   it. */
 @media (min-width: 1024px) {
   .desk {
     position: relative;
@@ -198,6 +327,7 @@ html:has(.landing) {
     min-height: calc(100svh - 56px);
     margin: 0;
     padding: var(--space-6) calc(400px + var(--space-7)) var(--space-6) var(--space-7);
+    border-block-end: var(--rule-hair);
   }
 
   .desk-column {
@@ -214,6 +344,26 @@ html:has(.landing) {
     border-inline-start: var(--rule-hair);
     border-radius: 0;
   }
+
+  /* The entries' 48px margin column hangs left of the desk column, so the claims start at 64px. */
+  .how-it-works {
+    max-width: none;
+    margin: 0;
+    padding: var(--space-7) var(--space-4) var(--space-7) var(--space-3);
+  }
+
+  .how-title {
+    margin-inline-start: var(--space-6);
+  }
+
+  .entries {
+    max-width: calc(var(--space-6) + 640px);
+  }
+
+  .entry {
+    grid-template-columns: var(--space-6) minmax(0, 1fr);
+    gap: 0;
+  }
 }
 
 /* Below 640px: 16px gutters, only the lockup and the primary action in the top bar, and the
@@ -229,6 +379,14 @@ html:has(.landing) {
 
   .desk {
     padding: var(--space-5) var(--space-3);
+  }
+
+  .how-it-works {
+    padding: var(--space-6) var(--space-3);
+  }
+
+  .landing-footer {
+    padding-inline: var(--space-3);
   }
 
   .desk-action {

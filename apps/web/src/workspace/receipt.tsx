@@ -33,6 +33,9 @@ export type ReceiptProps = {
   explainerOpen: boolean;
   onToggleExplainer: () => void;
   interactive: boolean;
+  // The practice meter follows a cloud answer; the front door's receipt-only example leaves it
+  // out (UI-SPEC §24.2). Defaults to true.
+  meter?: boolean;
 };
 
 // A run of a line's visible text: plain ink, a calm tag or a caution tag.
@@ -103,6 +106,7 @@ export function Receipt({
   explainerOpen,
   onToggleExplainer,
   interactive,
+  meter = true,
 }: ReceiptProps) {
   const live = interactive && runtime !== null;
   const explainerId = useId();
@@ -233,7 +237,7 @@ export function Receipt({
           online={connected}
         />
       )}
-      {view.answer?.source === 'in_cloud' && (
+      {meter && view.answer?.source === 'in_cloud' && (
         <PracticeMeter
           view={view}
           runtime={runtime}

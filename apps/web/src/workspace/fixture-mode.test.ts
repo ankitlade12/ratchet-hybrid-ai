@@ -12,6 +12,7 @@ import type { ShellView } from '../app/shell-state.ts';
 import { Lockup } from '../brand/lockup.tsx';
 import { DockedPanel } from '../landing/docked-panel.tsx';
 import { LANDING_FIXTURES } from '../landing/fixtures.ts';
+import { RecordEntries } from '../landing/record-entries.tsx';
 import { recordPolicy } from './explain-text.ts';
 import { Explainer } from './explainer.tsx';
 import { NoticeStack } from './notice-stack.tsx';
@@ -145,6 +146,20 @@ describe('fixture renders hold no focusable control', () => {
     expect(html).toContain('Illustrative example. No model runs on this page.');
     expect(html).toContain('trusted 96% (n=180)');
     expect(html).not.toMatch(FOCUSABLE);
+  });
+
+  test('the front door’s record entries: only their numbers are links', () => {
+    const html = renderToString(h(RecordEntries, {}));
+    for (const anchor of ['where-text-goes', 'nano-earns-it', 'offline']) {
+      expect(html).toContain(`id="${anchor}"`);
+      expect(html).toContain(`href="#${anchor}" aria-label="Link to this section"`);
+    }
+    expect(html.match(/<a\b/g)?.length).toBe(3);
+    const examples = html.match(/<figure\b[\s\S]*?<\/figure>/g) ?? [];
+    expect(examples).toHaveLength(3);
+    for (const example of examples) expect(example).not.toMatch(FOCUSABLE);
+    // Entry 1 is the receipt alone: the practice meter is entry 2's whiskers.
+    expect(examples[0]).not.toContain('practice-meter');
   });
 
   test('the notice stack, every action drawn as a plain mark', () => {
@@ -306,6 +321,7 @@ const ENTRIES = [
   'ticket-view.tsx',
   '../landing/landing.tsx',
   '../landing/docked-panel.tsx',
+  '../landing/record-entries.tsx',
   '../landing/fixtures.ts',
 ].map((file) => normalize(`${HERE}/${file}`));
 

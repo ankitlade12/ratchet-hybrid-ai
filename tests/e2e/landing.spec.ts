@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, script, test } from './fixtures.ts';
 
 // The front door at / (D-36; UI-SPEC §24, SS44): the claim, the primary action, five sample chips
@@ -126,7 +127,15 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
     await page.goto('/');
     const panel = page.getByRole('complementary', { name: 'Example of the Ratchet side panel' });
     await expect(panel).toBeVisible();
-    expect(await panel.boundingBox()).toEqual({ x: 1040, y: 56, width: 400, height: 844 });
+    // The desk is the viewport under the top bar; the panel fills it down to its closing rule.
+    expect(await page.locator('.desk').boundingBox()).toEqual({
+      x: 0,
+      y: 56,
+      width: 1440,
+      height: 844,
+    });
+    expect(await panel.boundingBox()).toEqual({ x: 1040, y: 56, width: 400, height: 843 });
+    expect(await panel.evaluate((element) => getComputedStyle(element).overflowY)).toBe('clip');
 
     // Its visual content is hidden from assistive technology behind one summary.
     await expect(panel.locator('.docked-panel-summary')).toHaveText(
@@ -185,4 +194,242 @@ test('a sample chip opens the Workspace already triaging that sample, and the UR
   await expect.poll(() => new URL(page.url()).pathname).toBe('/app');
   expect(new URL(page.url()).searchParams.has('sample')).toBe(false);
   await expect(page).toHaveTitle('Ratchet');
+});
+
+// Below the fold (SS46): "How it works" holds three record entries, each with its deep link and a
+// real component, then the footer.
+test.describe('how it works (SS46)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  const ENTRY_TEXT = [
+    [
+      'where-text-goes',
+      'Your ticket text stays put unless the answer says otherwise.',
+      'Ratchet keeps its examples and its trust record in this browser. When a ticket is answered, double-checked or drafted in the cloud, the answer says so. Turn on Local only and the text never leaves this device.',
+    ],
+    [
+      'nano-earns-it',
+      'Nano earns its place on your tickets.',
+      'Gemini Nano practices on every ticket in your browser. It answers on its own only after it has agreed with your final answers often enough. The answer shows how often, and how many tickets that’s based on.',
+    ],
+    [
+      'offline',
+      'Offline and cloud-only are normal.',
+      'With Wi-Fi off, Nano still triages, marked ‘local, unverified’, and checks wait for your connection. Without Nano, every feature runs in the cloud.',
+    ],
+  ] as const;
+
+  test('three numbered entries with their deep links, claims, paragraphs and examples, then the footer', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const section = page.getByRole('region', { name: 'How it works' });
+    await expect(section.getByRole('heading', { level: 2 })).toHaveText('How it works');
+    const entries = section.getByRole('listitem').filter({ has: page.getByRole('heading') });
+    await expect(entries).toHaveCount(3);
+    for (const [index, [anchor, claim, paragraph]] of ENTRY_TEXT.entries()) {
+      const entry = page.locator(`#${anchor}`);
+      await expect(entry).toHaveCount(1);
+      const number = entry.getByRole('link', { name: 'Link to this section' });
+      await expect(number).toHaveText(String(index + 1));
+      await expect(number).toHaveAttribute('href', `#${anchor}`);
+      // The number's box, and its focus ring, keep to its one line beside the claim.
+      expect((await number.boundingBox())?.height).toBeLessThan(30);
+      await expect(entry.getByRole('heading', { level: 3 })).toHaveText(claim);
+      await expect(entry.locator('.entry-text')).toHaveText(paragraph);
+      await expect(entry.locator('figcaption')).toHaveText('Example');
+      await expect(entry.locator('figure a, figure button, figure [tabindex]')).toHaveCount(0);
+    }
+
+    // 1: receipt R3, without the practice meter, which entry 2 shows.
+    const one = page.locator('#where-text-goes figure');
+    await expect(one.locator('.receipt-who')).toHaveText('Answered by Gemini in the cloud');
+    await expect(one.locator('.receipt-where')).toHaveText('Text sent to the cloud for triage');
+    await expect(one.locator('.receipt-trust')).toHaveText(
+      'Why the cloud: Nano is still practicing',
+    );
+    await expect(one.locator('.practice-meter')).toHaveCount(0);
+
+    // 2: the whisker practicing, then trusted, each with its words from trust.ts.
+    const rows = page.locator('#nano-earns-it .whisker-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator('.whisker-row-label')).toHaveText('Practicing');
+    await expect(rows.nth(0).locator('.whisker-row-words')).toHaveText(
+      'matched 13 of 13 · trust 84% of the 90% needed · about 8 more matches to go',
+    );
+    await expect(rows.nth(0).locator('svg.whisker')).toHaveClass(/is-practicing/);
+    await expect(rows.nth(1).locator('.whisker-row-label')).toHaveText('Trusted');
+    await expect(rows.nth(1).locator('.whisker-row-words')).toHaveText('trusted 96% (n=180)');
+    await expect(rows.nth(1).locator('svg.whisker')).toHaveClass(/is-trusted/);
+
+    // 3: the strip offline with its waiting checks, and receipt R7.
+    const three = page.locator('#offline figure');
+    await expect(three.locator('.strip-more')).toHaveText(
+      /^Offline\s*2 checks waiting for connection$/,
+    );
+    await expect(three.locator('.receipt-who')).toHaveText('Answered by Nano on this device');
+    await expect(three.locator('.receipt-where')).toHaveText(
+      'Text stayed on this device; it will be checked in the cloud when you reconnect',
+    );
+    await expect(three.locator('.receipt-trust')).toContainText(
+      'practicing: 84% of 90% (n=13) · local, unverified · double-check waits for connection',
+    );
+
+    await expect(page.getByRole('contentinfo')).toHaveText(
+      'Ratchet is a #BuildHybridAI 2026 entry, built on Firebase AI Logic with Gemini Nano and Gemini.',
+    );
+  });
+
+  test('the anchors resolve: the top bar’s links, each number, and a deep link on load', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByRole('banner').getByRole('link', { name: 'How it works' }).click();
+    await expect(page).toHaveURL(/#how-it-works$/);
+    await expect(page.getByRole('heading', { name: 'How it works' })).toBeInViewport();
+
+    await page.getByRole('banner').getByRole('link', { name: 'Privacy' }).click();
+    await expect(page).toHaveURL(/#where-text-goes$/);
+    await expect(
+      page.getByRole('heading', {
+        name: 'Your ticket text stays put unless the answer says otherwise.',
+      }),
+    ).toBeInViewport();
+
+    await page.locator('#offline').getByRole('link', { name: 'Link to this section' }).click();
+    await expect(page).toHaveURL(/#offline$/);
+    await expect(
+      page.getByRole('heading', { name: 'Offline and cloud-only are normal.' }),
+    ).toBeInViewport();
+
+    await page.goto('/#nano-earns-it');
+    await expect(
+      page.getByRole('heading', { name: 'Nano earns its place on your tickets.' }),
+    ).toBeInViewport();
+  });
+
+  test('with reduced motion, an anchor jump is instant', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    expect(
+      await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior),
+    ).toBe('auto');
+    await page.getByRole('banner').getByRole('link', { name: 'How it works' }).click();
+    // No smooth scroll to wait for: the section is in view at once.
+    expect(
+      await page
+        .getByRole('heading', { name: 'How it works' })
+        .evaluate((element) => element.getBoundingClientRect().top < innerHeight),
+    ).toBe(true);
+  });
+});
+
+test.describe('at 360 × 800 (SS45)', () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  test('claim, actions and samples come first, then the panel card; the claim stays 36 px and nothing scrolls sideways', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const top = async (locator: ReturnType<Page['locator']>) =>
+      (await locator.boundingBox())?.y ?? Number.NaN;
+    const claim = page.getByRole('heading', { level: 1 });
+    const action = page.locator('.desk-action');
+    const chips = page.getByRole('list', { name: 'Or try a sample ticket:' });
+    const panel = page.getByRole('complementary', { name: 'Example of the Ratchet side panel' });
+    const order = [await top(claim), await top(action), await top(chips), await top(panel)];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(new Set(order).size).toBe(4);
+
+    // The claim never shrinks, and wraps to at most four lines.
+    const [size, lines] = await claim.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [
+        style.fontSize,
+        Math.round(element.getBoundingClientRect().height / Number.parseFloat(style.lineHeight)),
+      ];
+    });
+    expect(size).toBe('36px');
+    expect(lines).toBeLessThanOrEqual(4);
+
+    // The top bar keeps only the lockup and the primary action.
+    const bar = page.getByRole('banner');
+    await expect(bar.getByRole('link', { name: 'Ratchet home' })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Open the Workspace' })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'How it works' })).toBeHidden();
+    await expect(bar.getByRole('link', { name: 'Privacy' })).toBeHidden();
+
+    // The primary action and the chips go full width; the panel stacks at its natural height.
+    const column = await page.locator('.desk-column').boundingBox();
+    expect((await action.boundingBox())?.width).toBe(column?.width);
+    for (const chip of await chips.getByRole('link').all()) {
+      expect((await chip.boundingBox())?.width).toBe(column?.width);
+    }
+    expect(await panel.evaluate((element) => getComputedStyle(element).position)).toBe('static');
+
+    // The entry numbers sit above their claims.
+    const entry = page.locator('#where-text-goes');
+    const number = await entry.getByRole('link', { name: 'Link to this section' }).boundingBox();
+    const entryClaim = await entry.getByRole('heading', { level: 3 }).boundingBox();
+    expect((number?.y ?? 0) + (number?.height ?? 0)).toBeLessThanOrEqual(entryClaim?.y ?? 0);
+
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+  });
+});
+
+test('dark mode renders the whole front door in the dark theme', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const colour = (selector: string, property: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
+  // The dark ground behind the desk, the dark surface of the panel, light ink on the claim.
+  expect(await colour('body', 'background-color')).toBe('rgb(14, 20, 17)');
+  expect(await colour('.docked-panel', 'background-color')).toBe('rgb(21, 29, 25)');
+  expect(await colour('.desk-claim', 'color')).toBe('rgb(228, 235, 230)');
+  // The primary action and the mark take the dark brand pair.
+  expect(await colour('.desk-action', 'background-color')).toBe('rgb(108, 198, 160)');
+  expect(await colour('.landing-bar .mark-tile', 'fill')).toBe('rgb(108, 198, 160)');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('#offline figure .receipt')).toBeVisible();
+});
+
+test('offline after a first visit, / and /app load from the service worker', async ({
+  page,
+  context,
+}) => {
+  // The Workspace answers from the scripted adapter, so nothing ever reaches for Firebase.
+  await script(page, { availability: 'unavailable', calls: [] });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+    expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Triage and draft support replies in seconds.',
+    );
+    await expect(
+      page.getByRole('complementary', { name: 'Example of the Ratchet side panel' }),
+    ).toBeVisible();
+
+    // The primary action opens the Workspace from the precache, and so does a fresh load of /app.
+    await page.locator('.desk-action').click();
+    await expect(page.getByLabel('Ticket text')).toBeVisible();
+    await page.goto('/app');
+    await expect(page.getByLabel('Ticket text')).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
 });
