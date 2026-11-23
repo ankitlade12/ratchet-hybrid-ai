@@ -120,6 +120,14 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
       await expect(chip).toHaveAccessibleDescription(subject);
       await expect(chip).toHaveText(`${shows}${subject}`);
     }
+    // One link per row at the column's width, so the five read as one list (amendment A10).
+    const column = await page.locator('.desk-column').boundingBox();
+    const boxes = await Promise.all((await chips.all()).map((chip) => chip.boundingBox()));
+    for (const [index, box] of boxes.entries()) {
+      expect(box?.x).toBe(column?.x);
+      expect(box?.width).toBe(column?.width);
+      if (index > 0) expect(box?.y ?? 0).toBeGreaterThan(boxes[index - 1]?.y ?? 0);
+    }
   });
 
   test('the docked panel: 400 px at the right edge, full desk height, an example with no control', async ({

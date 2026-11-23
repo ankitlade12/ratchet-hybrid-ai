@@ -96,11 +96,10 @@ html:has(.landing) {
 }
 
 /* The sample chips: a preview before committing. Each is a link to /app?sample=<id> with what it
-   shows over its subject. They wrap in rows of equal columns, 8px apart, so the five read as one
-   set; below 640px the one column stacks them full width. */
+   shows over its subject, one per row at the column's width, 8px apart, so the five read as one
+   list (amendment A10). */
 .sample-chips {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
   gap: var(--space-2);
   margin: var(--space-3) 0 0;
   padding: 0;
