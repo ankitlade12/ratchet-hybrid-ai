@@ -17,6 +17,8 @@ import { computed, effect, type ReadonlySignal, signal } from '@preact/signals';
 import type { Availability, CapturedError, Clock, Router, TicketEvent } from '@ratchet/router';
 import type { IdbJobQueue } from '../adapters/job-queue.ts';
 import { reportFailure } from '../platform/errors.ts';
+import { announce } from '../workspace/live-regions.tsx';
+import { backOnlineMessage, offlineMessage } from '../workspace/strip-items.ts';
 import { parseHint } from './runtime.ts';
 
 export type PendingCounts = { queued: number; retryWaiting: number };
@@ -28,6 +30,8 @@ export type CloudHealth = { appCheckBlocked: boolean; busy: boolean; paused: boo
 export type ShellView = {
   online: boolean;
   pending: PendingCounts;
+  // For 4 s after reconnecting with checks waiting: how many waited (W13).
+  backOnline: { count: number } | null;
   onDevice: OnDeviceShell;
   cloud: CloudHealth;
   storage: StorageState;
@@ -63,12 +67,15 @@ export type ShellDeps = {
   storage?: ReadonlySignal<StorageState>;
   updateReady?: ReadonlySignal<boolean>;
   appCheckStuck?: ReadonlySignal<boolean>;
+  // The polite live region (§15.4); the page uses the shared one.
+  announce?: (message: string) => void;
   report?: (where: string, error: unknown) => void;
 };
 
 export type ShellState = {
   online: ReadonlySignal<boolean>;
   pending: ReadonlySignal<PendingCounts>;
+  backOnline: ReadonlySignal<{ count: number } | null>;
   onDevice: ReadonlySignal<OnDeviceShell>;
   cloud: ReadonlySignal<CloudHealth>;
   storage: ReadonlySignal<StorageState>;
@@ -94,6 +101,9 @@ const RECOUNT_ON: ReadonlySet<TicketEvent['type']> = new Set([
 const NOTHING_PENDING: PendingCounts = { queued: 0, retryWaiting: 0 };
 const CLOUD_CLEAR: CloudHealth = { appCheckBlocked: false, busy: false, paused: false };
 
+// How long the strip says it is running the checks that waited for connection (W13).
+export const BACK_ONLINE_MS = 4_000;
+
 // Which way a cloud call failed, from its status and code alone (Pitfall 4, T-03-23): App Check
 // refused it (401, 403 or an appCheck/ code), the project is over its request limit (429), or its
 // cloud calls are paused (402). Anything else is the ticket's own story (E4), not the shell's.
@@ -110,8 +120,10 @@ export function cloudFailure(
 
 export function createShellState(deps: ShellDeps): ShellState {
   const report = deps.report ?? reportFailure;
+  const say = deps.announce ?? ((message: string) => announce(message));
   const runtime = signal<ShellRuntime | null>(null);
   const pending = signal<PendingCounts>(NOTHING_PENDING);
+  const backOnline = signal<{ count: number } | null>(null);
   const devicePaused = signal(false);
   const cloud = signal<CloudHealth>(CLOUD_CLEAR);
   const onDevice = computed<OnDeviceShell>(() => ({
@@ -227,13 +239,42 @@ export function createShellState(deps: ShellDeps): ShellState {
   }
   if (channel !== null) cleanups.push(() => channel.close());
 
-  // Each change of connectivity recounts: offline and online count different things.
+  // W13's moments on each change of connectivity, said once each: offline, with or without usable
+  // Nano; back online, with the count of checks that waited for connection shown for 4 s.
+  let backOnlineWait: AbortController | null = null;
+  function onConnectivity(isOnline: boolean): void {
+    backOnlineWait?.abort();
+    backOnlineWait = null;
+    if (!isOnline) {
+      backOnline.value = null;
+      say(offlineMessage(onDevice.peek().availability === 'available'));
+      return;
+    }
+    // The checks counted while offline: the runner starts claiming them as soon as it is online.
+    const waited = pending.peek().queued;
+    say(backOnlineMessage(waited));
+    if (waited === 0) return;
+    backOnline.value = { count: waited };
+    const wait = new AbortController();
+    backOnlineWait = wait;
+    deps.clock.sleep(BACK_ONLINE_MS, wait.signal).then(
+      () => {
+        if (backOnlineWait === wait) backOnline.value = null;
+      },
+      () => {},
+    );
+  }
+  cleanups.push(() => backOnlineWait?.abort());
+
+  // Each change of connectivity is announced and recounts: offline and online count different
+  // things.
   let seen = deps.online.peek();
   cleanups.push(
     effect(() => {
       const now = deps.online.value;
       if (now === seen) return;
       seen = now;
+      onConnectivity(now);
       void recount();
     }),
   );
@@ -241,6 +282,7 @@ export function createShellState(deps: ShellDeps): ShellState {
   return {
     online: deps.online,
     pending,
+    backOnline,
     onDevice,
     cloud,
     storage: deps.storage ?? signal<StorageState>('ok'),
@@ -263,6 +305,7 @@ export function readShell(shell: ShellState): ShellView {
   return {
     online: shell.online.value,
     pending: shell.pending.value,
+    backOnline: shell.backOnline.value,
     onDevice: shell.onDevice.value,
     cloud: shell.cloud.value,
     storage: shell.storage.value,

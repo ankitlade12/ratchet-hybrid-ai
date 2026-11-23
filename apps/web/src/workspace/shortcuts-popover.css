@@ -1,0 +1,100 @@
+/* The keyboard map (UI-SPEC §15.1, §9.13's popover box), tokens only: a surface card centred in
+   the viewport, at most 560px wide and the viewport's height, scrolling inside. Each row puts the
+   action and when it works on the left and its keys on the right, drawn as printed marks like the
+   tags (§9.6); rows are split by hairlines. It fades in over --dur-fast, instantly under reduced
+   motion. */
+
+.shortcuts-popover {
+  box-sizing: border-box;
+  inset: 0;
+  width: min(560px, 100vw - 2 * var(--space-3));
+  max-height: calc(100dvh - 2 * var(--space-3));
+  margin: auto;
+  padding: var(--space-3);
+  overflow: auto;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  scrollbar-color: var(--color-rule-strong) transparent;
+  opacity: 1;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    overlay var(--dur-fast) allow-discrete,
+    display var(--dur-fast) allow-discrete;
+}
+
+@starting-style {
+  .shortcuts-popover:popover-open {
+    opacity: 0;
+  }
+}
+
+.shortcuts-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+}
+
+.shortcuts-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcuts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "action keys"
+    "when keys";
+  column-gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-start: var(--rule-hair);
+}
+
+.shortcuts-action {
+  grid-area: action;
+  font-weight: var(--weight-strong);
+}
+
+.shortcuts-when {
+  grid-area: when;
+  color: var(--color-ink-secondary);
+}
+
+.shortcuts-keys {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: keys;
+  align-self: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  /* Wide enough for the longest set ("↑ ↓ Home End") on one line. */
+  max-width: 9.5rem;
+}
+
+.shortcuts-keys kbd {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0 var(--space-1);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  line-height: 1;
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+.shortcuts-close {
+  margin-block-start: var(--space-2);
+}

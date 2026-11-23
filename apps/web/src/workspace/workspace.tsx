@@ -24,6 +24,7 @@ import { RecordCard } from './record-card.tsx';
 import { ReviewStrip } from './review-strip.tsx';
 import { SampleList } from './sample-list.tsx';
 import { sampleById } from './samples.ts';
+import { SHORTCUTS_ID, ShortcutsPopover } from './shortcuts-popover.tsx';
 import { StatusStrip } from './status-strip.tsx';
 import { settingsHref, stripItems } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
@@ -358,6 +359,11 @@ export default function Workspace() {
                     </a>
                   </p>
                 )}
+                <p>
+                  <button type="button" class="text-button" popovertarget={SHORTCUTS_ID}>
+                    Keyboard shortcuts
+                  </button>
+                </p>
               </div>
               <SampleList onPick={(sample) => void pickSample(sample.id)} />
             </>
@@ -377,6 +383,7 @@ export default function Workspace() {
         </div>
         {runtime !== null && <ReviewStrip runtime={runtime} />}
       </main>
+      <ShortcutsPopover />
     </>
   );
 }

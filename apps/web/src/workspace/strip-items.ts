@@ -19,6 +19,7 @@ export type StripItem = {
     | 'on-device'
     | 'connectivity'
     | 'pending'
+    | 'back-online'
     | 'cloud-blocked'
     | 'cloud-busy'
     | 'cloud-paused'
@@ -34,6 +35,21 @@ export type StripItem = {
 
 // Which ?surface= hint internal links keep (UI-SPEC §7): the panel's, or none.
 export type StripSurface = 'panel' | 'tab';
+
+// W13's moments, said once in the polite live region on each change of connectivity: offline with
+// or without usable Nano, and back online with the checks that waited ("Back online." when none
+// did). The strip shows the back-online words for 4 s too.
+export function offlineMessage(withNano: boolean): string {
+  return withNano
+    ? 'Offline. Nano answers on this device; checks wait for connection.'
+    : 'Offline. New tickets wait on this device until you reconnect.';
+}
+
+export function backOnlineMessage(waiting: number): string {
+  return waiting === 0
+    ? 'Back online.'
+    : `Back online · running ${plural(waiting, 'waiting check', 'waiting checks')}`;
+}
 
 // /app/settings, with the panel hint kept, and an optional #section.
 export function settingsHref(surface: StripSurface, hash = ''): string {
@@ -110,6 +126,16 @@ export function stripItems(state: ShellView, surface: StripSurface): StripItem[]
   }
   const pending = pendingItem(state);
   if (pending !== null) items.push(pending);
+  if (state.online && state.backOnline !== null && state.backOnline.count > 0) {
+    items.push({
+      id: 'back-online',
+      text: backOnlineMessage(state.backOnline.count),
+      tone: 'ink',
+      bar: false,
+      dot: false,
+      action: null,
+    });
+  }
   items.push(...cloudItems(state));
   if (state.updateReady) {
     items.push({

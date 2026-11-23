@@ -354,3 +354,131 @@ test.describe('an update waits for a click (E6, APP-01)', () => {
     await expect(page.getByRole('region', { name: 'Triage' })).toBeVisible();
   });
 });
+
+test.describe('keyboard shortcuts (§15.1)', () => {
+  test('"?" opens them from outside a text field, and Esc closes them with focus back', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app');
+    const well = page.getByLabel('Ticket text');
+    await expect(well).toBeFocused();
+    const popover = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    // In a text field "?" is just a character.
+    await page.keyboard.press('?');
+    await expect(well).toHaveValue('?');
+    await expect(popover).toBeHidden();
+    await well.fill('');
+
+    const sample = page.getByRole('button', { name: /^Two charges on my card for one order/ });
+    await sample.focus();
+    await page.keyboard.press('?');
+    await expect(popover).toBeVisible();
+    await expect(popover).toBeFocused();
+    await expect(popover.getByText('Triage ticket', { exact: true })).toBeVisible();
+    await expect(popover.locator('kbd', { hasText: /^(⌘↩|Ctrl\+Enter)$/ })).toHaveCount(1);
+    await expect(popover.getByText('Keyboard shortcuts', { exact: true }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await expect(sample).toBeFocused();
+  });
+
+  test('the Keyboard shortcuts button opens them, and Close shortcuts closes them with focus back', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app');
+    const open = page.getByRole('button', { name: 'Keyboard shortcuts', exact: true });
+    await open.click();
+    const popover = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(popover).toBeVisible();
+    await expect(popover).toBeFocused();
+    await popover.getByRole('button', { name: 'Close shortcuts' }).click();
+    await expect(popover).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+});
+
+test.describe('reconnecting (W13)', () => {
+  test('back online, the strip says it is running the checks that waited, for 4 s', async ({
+    page,
+    context,
+  }) => {
+    await script(page, { availability: 'available', calls: [] });
+    await page.goto('/app');
+    const strip = page.getByRole('banner');
+    await expect(
+      strip.getByRole('link', { name: 'On-device AI ready. Open on-device AI settings' }),
+    ).toBeVisible();
+    await seedQueuedChecks(page, 2);
+    await context.setOffline(true);
+    await expect(strip.getByText('2 checks waiting for connection', { exact: true })).toBeVisible();
+    const polite = page.locator('.visually-hidden[role="status"]');
+    await expect(polite).toHaveText(
+      'Offline. Nano answers on this device; checks wait for connection.',
+    );
+
+    await context.setOffline(false);
+    const back = strip.getByText('Back online · running 2 waiting checks', { exact: true });
+    await expect(back).toBeVisible();
+    await expect(strip.getByText('Offline', { exact: true })).toHaveCount(0);
+    await expect(polite).toHaveText('Back online · running 2 waiting checks');
+    await expect(back).toBeHidden({ timeout: 6_000 });
+  });
+});
+
+test.describe('at 320 px (UI-SPEC §18 overflow)', () => {
+  test.use({ viewport: { width: 320, height: 800 } });
+
+  test('the strip wraps to more rows and never cuts or scrolls a state', async ({
+    page,
+    context,
+  }) => {
+    // The longest on-device state, offline, with checks waiting.
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app?surface=panel');
+    const strip = page.getByRole('banner');
+    await expect(
+      strip.getByRole('link', {
+        name: 'On-device AI not available here. Open on-device AI settings',
+      }),
+    ).toBeVisible();
+    await seedQueuedChecks(page, 2);
+    await context.setOffline(true);
+    await expect(strip.getByText('2 checks waiting for connection', { exact: true })).toBeVisible();
+
+    const layout = await strip.evaluate((header) => {
+      const box = header.getBoundingClientRect();
+      const parts = [
+        ...header.querySelectorAll<HTMLElement>('.lockup, .strip-state, .strip-page'),
+      ].filter((part) => part.offsetParent !== null);
+      return {
+        stripScrolls: header.scrollWidth > header.clientWidth,
+        pageScrolls: document.documentElement.scrollWidth > window.innerWidth,
+        cut: parts
+          .filter((part) => {
+            const rect = part.getBoundingClientRect();
+            return (
+              part.scrollWidth > part.clientWidth + 1 ||
+              rect.left < box.left - 0.5 ||
+              rect.right > box.right + 0.5
+            );
+          })
+          .map((part) => part.textContent),
+        rows: new Set(parts.map((part) => Math.round(part.getBoundingClientRect().top))).size,
+        texts: parts.map((part) => part.textContent),
+      };
+    });
+    expect(layout.stripScrolls).toBe(false);
+    expect(layout.pageScrolls).toBe(false);
+    expect(layout.cut).toEqual([]);
+    expect(layout.rows).toBeGreaterThan(1);
+    expect(layout.texts).toEqual([
+      'Ratchet',
+      'On-device AI not available here',
+      'Settings',
+      'Offline',
+      '2 checks waiting for connection',
+    ]);
+  });
+});

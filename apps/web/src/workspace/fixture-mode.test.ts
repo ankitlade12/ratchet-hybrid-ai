@@ -8,11 +8,17 @@ import { bankEntryFor } from '@ratchet/router';
 import { h } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { describe, expect, test } from 'vitest';
+import type { ShellView } from '../app/shell-state.ts';
+import { Lockup } from '../brand/lockup.tsx';
 import { recordPolicy } from './explain-text.ts';
 import { Explainer } from './explainer.tsx';
+import { NoticeStack } from './notice-stack.tsx';
+import { shellNotices } from './notices.ts';
 import { PracticeMeter } from './practice-meter.tsx';
 import { Receipt } from './receipt.tsx';
 import { RecordCard } from './record-card.tsx';
+import { StatusStrip } from './status-strip.tsx';
+import { stripItems } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
 import { answerStates, cloudAnswered, doubleChecked, NANO, PRACTICING } from './test-views.ts';
 import { trustNumbers } from './trust-numbers.ts';
@@ -31,6 +37,18 @@ function receipt(view: WorkspaceView, explainerOpen = false) {
     interactive: false,
   });
 }
+
+// The front door's docked example panel draws the strip from a fixture view (UI-SPEC §2, §24).
+const BUSY_SHELL: ShellView = {
+  online: false,
+  pending: { queued: 2, retryWaiting: 0 },
+  backOnline: null,
+  onDevice: { availability: 'available', paused: false },
+  cloud: { appCheckBlocked: true, busy: true, paused: true },
+  storage: 'blocking',
+  updateReady: true,
+  appCheckStuck: false,
+};
 
 describe('fixture renders hold no focusable control', () => {
   test('the receipt in every answer-label state, with the explainer open too', () => {
@@ -85,6 +103,80 @@ describe('fixture renders hold no focusable control', () => {
       const html = renderToString(h(RecordCard, { view, runtime: null, interactive: false }));
       expect(html).not.toMatch(FOCUSABLE);
     }
+  });
+
+  test('the status strip, with its lockup and every kind of item', () => {
+    for (const surface of ['panel', 'tab'] as const) {
+      const items = stripItems(BUSY_SHELL, surface);
+      const html = renderToString(h(StatusStrip, { items, surface, interactive: false }));
+      expect(html).not.toMatch(FOCUSABLE);
+      expect(html).toContain('class="lockup"');
+      expect(html).toContain('M6 25 L12 19 L12 25 L18 14 L18 25 L24 8 L24 25 Z');
+      for (const item of items) expect(html).toContain(item.text);
+      expect(html).toContain('Settings');
+    }
+  });
+
+  test('the lockup is plain without a link, and its mark is hidden from assistive technology', () => {
+    const html = renderToString(h(Lockup, { href: undefined }));
+    expect(html).not.toMatch(FOCUSABLE);
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('>Ratchet</span>');
+  });
+
+  test('the notice stack, every action drawn as a plain mark', () => {
+    const notices = shellNotices(
+      {
+        ...BUSY_SHELL,
+        appCheckStuck: true,
+        judgeToken: false,
+        updateOpened: true,
+        updateFailed: false,
+        workspaceFailed: false,
+        start: ['unknown-sample', 'handoff'],
+      },
+      false,
+    );
+    expect(notices.length).toBeGreaterThan(5);
+    const html = renderToString(h(NoticeStack, { notices, interactive: false }));
+    expect(html).not.toMatch(FOCUSABLE);
+    for (const notice of notices) expect(html).toContain(notice.first);
+    expect(html).toContain('Reload Ratchet');
+    expect(html).toContain('Dismiss notice');
+  });
+});
+
+describe('the interactive shell (UI-SPEC §15.3, §9.7)', () => {
+  test('the lockup as a link is named for where it goes', () => {
+    expect(renderToString(h(Lockup, { href: '/app' }))).toContain('aria-label="Ratchet Workspace"');
+    expect(renderToString(h(Lockup, { href: '/app?surface=panel' }))).toContain(
+      'aria-label="Ratchet Workspace"',
+    );
+    expect(renderToString(h(Lockup, { href: '/' }))).toContain('aria-label="Ratchet home"');
+  });
+
+  test('critical notices are alerts, the rest status, and each has its one action', () => {
+    const notices = shellNotices(
+      {
+        ...BUSY_SHELL,
+        judgeToken: false,
+        updateOpened: true,
+        updateFailed: false,
+        workspaceFailed: false,
+        start: ['unknown-sample'],
+      },
+      false,
+    );
+    const html = renderToString(h(NoticeStack, { notices }));
+    expect(html).toContain('data-notice="app-check" tabindex="-1"');
+    for (const notice of notices) {
+      const role = notice.tone === 'critical' ? 'alert' : 'status';
+      expect(html).toMatch(new RegExp(`role="${role}" data-notice="${notice.id}"`));
+    }
+    expect(html.match(/>Reload Ratchet</g)?.length).toBe(
+      notices.filter((notice) => notice.action === 'reload' || notice.action === 'update').length,
+    );
+    expect(html.match(/>Dismiss notice</g)?.length).toBe(1);
   });
 });
 
@@ -171,7 +263,11 @@ const ENTRIES = [
   'term-help.tsx',
   'explainer.tsx',
   'record-card.tsx',
-].map((file) => `${HERE}/${file}`);
+  // The shell's fixture-capable parts (plan 03-07): the strip, its lockup and the notice stack.
+  'status-strip.tsx',
+  'notice-stack.tsx',
+  '../brand/lockup.tsx',
+].map((file) => normalize(`${HERE}/${file}`));
 
 type ImportRef = { from: string; typeOnly: boolean };
 
@@ -266,6 +362,9 @@ describe('the fixture-safe rule', () => {
         'apps/web/src/workspace/glossary.ts',
         'packages/router/src/core/trust.ts',
         'packages/router/src/policy.ts',
+        'apps/web/src/workspace/strip-items.ts',
+        'apps/web/src/brand/mark.ts',
+        'apps/web/src/workspace/live-regions.tsx',
       ]),
     );
   });

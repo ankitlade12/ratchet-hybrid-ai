@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import type { ShellView } from '../app/shell-state.ts';
-import { type StripItem, stripItems } from './strip-items.ts';
+import { backOnlineMessage, offlineMessage, type StripItem, stripItems } from './strip-items.ts';
 
 // The status strip's items (UI-SPEC W1, W13; D-25, ONB-01): the on-device state first, then only
 // what is present, in W1's order, with W1's words, tones and actions.
 const SHELL: ShellView = {
   online: true,
   pending: { queued: 0, retryWaiting: 0 },
+  backOnline: null,
   onDevice: { availability: 'available', paused: false },
   cloud: { appCheckBlocked: false, busy: false, paused: false },
   storage: 'ok',
@@ -174,5 +175,57 @@ describe('the cloud and updates (W1, §14)', () => {
       'Cloud paused',
       'Update ready',
     ]);
+  });
+});
+
+describe('back online (W13)', () => {
+  test('for its 4 s it says how many checks it is running, after the pending item', () => {
+    expect(
+      texts(
+        shell({
+          backOnline: { count: 2 },
+          pending: { queued: 2, retryWaiting: 1 },
+          updateReady: true,
+        }),
+      ),
+    ).toEqual([
+      'On-device AI ready',
+      '1 check waiting to retry',
+      'Back online · running 2 waiting checks',
+      'Update ready',
+    ]);
+    expect(item(shell({ backOnline: { count: 2 } }), 'back-online')).toMatchObject({
+      tone: 'ink',
+      bar: false,
+      action: null,
+    });
+  });
+
+  test('one check reads in the singular', () => {
+    expect(item(shell({ backOnline: { count: 1 } }), 'back-online')?.text).toBe(
+      'Back online · running 1 waiting check',
+    );
+  });
+
+  test('never while offline, and never for nothing', () => {
+    expect(item(shell({ online: false, backOnline: { count: 2 } }), 'back-online')).toBeUndefined();
+    expect(item(shell({ backOnline: { count: 0 } }), 'back-online')).toBeUndefined();
+  });
+});
+
+describe('the W13 announcements', () => {
+  test('offline, with and without usable Nano', () => {
+    expect(offlineMessage(true)).toBe(
+      'Offline. Nano answers on this device; checks wait for connection.',
+    );
+    expect(offlineMessage(false)).toBe(
+      'Offline. New tickets wait on this device until you reconnect.',
+    );
+  });
+
+  test('back online, with what waited', () => {
+    expect(backOnlineMessage(2)).toBe('Back online · running 2 waiting checks');
+    expect(backOnlineMessage(1)).toBe('Back online · running 1 waiting check');
+    expect(backOnlineMessage(0)).toBe('Back online.');
   });
 });

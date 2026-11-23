@@ -8,6 +8,7 @@ import { type Notice, type NoticeState, shellNotices } from './notices.ts';
 const SHELL: ShellView = {
   online: true,
   pending: { queued: 0, retryWaiting: 0 },
+  backOnline: null,
   onDevice: { availability: 'available', paused: false },
   cloud: { appCheckBlocked: false, busy: false, paused: false },
   storage: 'ok',

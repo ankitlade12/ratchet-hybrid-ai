@@ -10,7 +10,13 @@ import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbJobQueue, type JobRecord } from '../adapters/job-queue.ts';
-import { bootFacts, createShellState, type ShellState, type StorageState } from './shell-state.ts';
+import {
+  BACK_ONLINE_MS,
+  bootFacts,
+  createShellState,
+  type ShellState,
+  type StorageState,
+} from './shell-state.ts';
 
 // The shell's state (UI-SPEC W1, W13; D-25) against the real IndexedDB queue on fake-indexeddb:
 // pending work is the queue's own count, and the shell recounts it when this page's check events,
@@ -61,6 +67,7 @@ function manualClock(start = NOW) {
 
 type RigOptions = {
   availability?: Availability | 'checking';
+  online?: boolean;
   storage?: StorageState;
   updateReady?: boolean;
   appCheckStuck?: boolean;
@@ -93,11 +100,20 @@ async function rig(options: RigOptions = {}) {
     router: { health: () => health },
   };
   const hints = new EventTarget();
-  const online = signal(true);
+  const online = signal(options.online ?? true);
   const storage = signal<StorageState>(options.storage ?? 'ok');
   const updateReady = signal(options.updateReady ?? false);
   const appCheckStuck = signal(options.appCheckStuck ?? false);
-  const shell = createShellState({ online, clock, hints, storage, updateReady, appCheckStuck });
+  const said: string[] = [];
+  const shell = createShellState({
+    online,
+    clock,
+    hints,
+    storage,
+    updateReady,
+    appCheckStuck,
+    announce: (message) => said.push(message),
+  });
   shells.push(shell);
   let seq = 0;
   const emit = (body: TicketEventBody) => {
@@ -117,6 +133,7 @@ async function rig(options: RigOptions = {}) {
     storage,
     updateReady,
     appCheckStuck,
+    said,
   };
 }
 
@@ -244,6 +261,79 @@ describe('connectivity (W13)', () => {
     online.value = true;
     expect(shell.online.value).toBe(true);
     await vi.waitFor(() => expect(shell.pending.value.queued).toBe(3));
+  });
+
+  test('back online with checks waiting, it says how many for 4 s', async () => {
+    const { db, runtime, shell, online, clock } = await rig();
+    shell.attach(runtime);
+    await seed(db, [job('a', 'queued', NOW), job('b', 'queued', NOW)]);
+    online.value = false;
+    await vi.waitFor(() => expect(shell.pending.value.queued).toBe(2));
+    expect(shell.backOnline.value).toBeNull();
+    online.value = true;
+    expect(shell.backOnline.value).toEqual({ count: 2 });
+    clock.advance(BACK_ONLINE_MS - 1);
+    await Promise.resolve();
+    expect(shell.backOnline.value).toEqual({ count: 2 });
+    clock.advance(1);
+    await vi.waitFor(() => expect(shell.backOnline.value).toBeNull());
+  });
+
+  test('back online with nothing waiting, there is no moment to show', async () => {
+    const { runtime, shell, online } = await rig();
+    shell.attach(runtime);
+    online.value = false;
+    online.value = true;
+    expect(shell.backOnline.value).toBeNull();
+  });
+
+  test('offline again ends the moment, and a later reconnect starts a full one', async () => {
+    const { db, runtime, shell, online, clock } = await rig();
+    shell.attach(runtime);
+    await seed(db, [job('a', 'queued', NOW)]);
+    online.value = false;
+    await vi.waitFor(() => expect(shell.pending.value.queued).toBe(1));
+    online.value = true;
+    clock.advance(3_000);
+    online.value = false;
+    expect(shell.backOnline.value).toBeNull();
+    online.value = true;
+    clock.advance(3_000);
+    await Promise.resolve();
+    expect(shell.backOnline.value).toEqual({ count: 1 });
+    clock.advance(1_000);
+    await vi.waitFor(() => expect(shell.backOnline.value).toBeNull());
+  });
+
+  test('each change is said once in the polite region, with or without usable Nano', async () => {
+    const withNano = await rig();
+    withNano.shell.attach(withNano.runtime);
+    await seed(withNano.db, [job('a', 'queued', NOW), job('b', 'queued', NOW)]);
+    withNano.online.value = false;
+    await vi.waitFor(() => expect(withNano.shell.pending.value.queued).toBe(2));
+    withNano.online.value = true;
+    expect(withNano.said).toEqual([
+      'Offline. Nano answers on this device; checks wait for connection.',
+      'Back online · running 2 waiting checks',
+    ]);
+
+    const without = await rig({ availability: 'unavailable' });
+    without.shell.attach(without.runtime);
+    without.online.value = false;
+    without.online.value = true;
+    expect(without.said).toEqual([
+      'Offline. New tickets wait on this device until you reconnect.',
+      'Back online.',
+    ]);
+  });
+
+  test('a page that opens offline announces nothing until connectivity changes', async () => {
+    const { runtime, shell, said, online } = await rig({ online: false });
+    shell.attach(runtime);
+    expect(shell.online.value).toBe(false);
+    expect(said).toEqual([]);
+    online.value = true;
+    expect(said).toEqual(['Back online.']);
   });
 });
 
