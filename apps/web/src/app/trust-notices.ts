@@ -5,7 +5,14 @@
 // by comparing versionKeys:lastSeen with this build's keys. The notice records hold what changed
 // and when, never ticket text; workspace/notices.ts turns them into sentences.
 import { signal } from '@preact/signals';
-import type { FieldGroup, ResetNotice, ResetPart } from '@ratchet/router';
+import {
+  type FieldGroup,
+  type ResetNotice,
+  type ResetPart,
+  resetNotices,
+  type VersionKeyParts,
+  versionKeyParts,
+} from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
@@ -63,12 +70,72 @@ export async function recordBankCleared(
 // under a new key needs no deletion: a key that has never been seen starts at n = 0. Resolves
 // with the notice it recorded, or null.
 export async function recordVersionChange(
-  _db: IDBPDatabase<RatchetDB>,
-  _versionKeys: Record<FieldGroup, string>,
-  _at: number,
+  db: IDBPDatabase<RatchetDB>,
+  versionKeys: Record<FieldGroup, string>,
+  at: number,
 ): Promise<TrustNotice | null> {
-  // Contract stub (03-11 Task 2 RED).
-  return null;
+  const current = keyParts(versionKeys);
+  const tx = db.transaction('meta', 'readwrite');
+  void tx.done.catch(() => {});
+  try {
+    const previous = lastSeenParts((await tx.store.get(LAST_SEEN_KEY))?.value);
+    const [change] = resetNotices(previous, current);
+    let notice: TrustNotice | null = null;
+    if (change !== undefined) {
+      const id = `${NOTICE_PREFIX}${at}-${crypto.randomUUID()}`;
+      notice = { id, at, cause: 'version', ...change };
+      await tx.store.put({ key: id, value: notice });
+    }
+    if (previous === null || notice !== null) {
+      await tx.store.put({ key: LAST_SEEN_KEY, value: current });
+    }
+    await tx.done;
+    if (notice !== null) show([notice, ...trustNotices.peek()]);
+    return notice;
+  } catch (error) {
+    try {
+      tx.abort();
+    } catch {
+      /* Already aborted or complete. */
+    }
+    throw error;
+  }
+}
+
+// Each group's parts, read back from this build's keys.
+function keyParts(versionKeys: Record<FieldGroup, string>): Record<FieldGroup, VersionKeyParts> {
+  const parts: Partial<Record<FieldGroup, VersionKeyParts>> = {};
+  for (const group of GROUPS) {
+    const read = versionKeyParts(versionKeys[group]);
+    if (read === null || read.group !== group) {
+      throw new TypeError(`recordVersionChange: the ${group} key is not a version key`);
+    }
+    parts[group] = read.parts;
+  }
+  return parts as Record<FieldGroup, VersionKeyParts>;
+}
+
+// The parts kept at the last boot, or null when there are none, or none this build can read (then
+// it is the first run again: nothing to compare, so no notice).
+function lastSeenParts(value: unknown): Record<FieldGroup, VersionKeyParts> | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const parts: Partial<Record<FieldGroup, VersionKeyParts>> = {};
+  for (const group of GROUPS) {
+    const kept = (value as Record<string, unknown>)[group];
+    if (typeof kept !== 'object' || kept === null) return null;
+    const fields = kept as Record<string, unknown>;
+    const { teacherModelId, groupHash, chromeMajor, browserBrand } = fields;
+    if (
+      typeof teacherModelId !== 'string' ||
+      typeof groupHash !== 'string' ||
+      typeof chromeMajor !== 'string' ||
+      typeof browserBrand !== 'string'
+    ) {
+      return null;
+    }
+    parts[group] = { teacherModelId, groupHash, chromeMajor, browserBrand };
+  }
+  return parts as Record<FieldGroup, VersionKeyParts>;
 }
 
 // Reads every notice into trustNotices.

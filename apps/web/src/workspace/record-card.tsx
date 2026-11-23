@@ -9,6 +9,7 @@
 import type { FieldKey, Urgency } from '@ratchet/router';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import type { ExcludeOutcome } from '../app/bank-actions.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { shortcutHint } from '../platform/keyboard.ts';
@@ -18,6 +19,7 @@ import {
   needsUrgencyChoice,
   shownUrgency,
 } from './finalize-actions.ts';
+import { InlineConfirm } from './inline-confirm.tsx';
 import { isTextField, type TicketKeyAction, ticketKeyAction } from './keys.ts';
 import {
   CATEGORY_DESCRIPTIONS,
@@ -32,7 +34,14 @@ import {
 } from './labels.ts';
 import { announce } from './live-regions.tsx';
 import { Receipt } from './receipt.tsx';
-import { bankNote, fieldName, metaText, noAnswerBlock, urgencyChip } from './record-text.ts';
+import {
+  bankNote,
+  EXCLUDE_COPY,
+  fieldName,
+  metaText,
+  noAnswerBlock,
+  urgencyChip,
+} from './record-text.ts';
 import { reviewItemFromEvent, reviewLines } from './review-items.ts';
 import { TermHelp } from './term-help.tsx';
 import { type PickerClose, type PickerOption, ValuePicker } from './value-picker.tsx';
@@ -56,6 +65,9 @@ export type RecordCardProps = {
   interactive: boolean;
   // Why triage trust last restarted, for the practice meter's n=0 line (W10, W18).
   resetCause?: string | null;
+  // Keeps this ticket's example out of the example bank (D-18); with it, a ticket that joined the
+  // bank offers "Exclude from example bank".
+  onExclude?: () => Promise<ExcludeOutcome>;
 };
 
 const FIELD_ORDER = ['order_id', 'product', 'customer_name', 'amount'] as const;
@@ -231,7 +243,11 @@ export function RecordCard(props: RecordCardProps) {
   return <Card key={props.view.ticketId} {...props} />;
 }
 
-function Card({ view, runtime, interactive, resetCause = null }: RecordCardProps) {
+// Exclude from the example bank: the text button, its inline confirm, the exclusion under way, or
+// E11 after one that couldn't be written.
+type Excluding = 'idle' | 'confirming' | 'busy' | 'failed';
+
+function Card({ view, runtime, interactive, resetCause = null, onExclude }: RecordCardProps) {
   const headingId = useId();
   const reasonId = useId();
   const confirmHintId = useId();
@@ -251,6 +267,8 @@ function Card({ view, runtime, interactive, resetCause = null }: RecordCardProps
   const [explainerOpen, setExplainerOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [roving, setRoving] = useState<ChipKind>('category');
+  const [excluding, setExcluding] = useState<Excluding>('idle');
+  const excludeButton = useRef<HTMLButtonElement>(null);
   const { chips } = view;
   const live = interactive && runtime !== null;
   const answered = view.status === 'answered' && view.shown !== null;
@@ -266,6 +284,23 @@ function Card({ view, runtime, interactive, resetCause = null }: RecordCardProps
     : urgencyCaptionId;
   const final = (state: ChipState) => state.status === 'final' || state.status === 'edited';
   const changeable = live && answered && block === null;
+  // Once the ticket has joined the example bank, and while its example is still in it (W6).
+  const canExclude = live && onExclude !== undefined && note === null && view.bank.inBank;
+
+  async function exclude() {
+    if (onExclude === undefined) return;
+    setExcluding('busy');
+    const outcome = await onExclude();
+    setExcluding(outcome === 'failed' ? 'failed' : 'idle');
+    // The button gave way to "Kept out of the example bank": focus stays on the card.
+    if (outcome === 'excluded') card.current?.focus();
+  }
+
+  function keepExample() {
+    setExcluding('idle');
+    // The text button comes back on the next render; focus returns to it.
+    requestAnimationFrame(() => excludeButton.current?.focus());
+  }
 
   // UI-SPEC §15.2: triage moves focus to the record card when a new ticket's card first renders;
   // a handoff never takes focus from a text field.
@@ -631,7 +666,38 @@ function Card({ view, runtime, interactive, resetCause = null }: RecordCardProps
         {view.source.kind === 'sample' && <span class="tag">Sample</span>}
         {view.localOnly && <span class="tag">Local only</span>}
         {note !== null && <span class="record-meta-note">{note}</span>}
+        {canExclude && (excluding === 'idle' || excluding === 'failed') && (
+          <span class="record-meta-note record-meta-action">
+            <button
+              ref={excludeButton}
+              type="button"
+              class="text-button"
+              onClick={() => setExcluding('confirming')}
+            >
+              Exclude from example bank
+            </button>
+            <TermHelp term="Example bank" />
+          </span>
+        )}
       </div>
+      {canExclude && (excluding === 'confirming' || excluding === 'busy') && (
+        <InlineConfirm
+          question={EXCLUDE_COPY.question}
+          confirm={EXCLUDE_COPY.confirm}
+          keep={EXCLUDE_COPY.keep}
+          busy={excluding === 'busy'}
+          onConfirm={() => void exclude()}
+          onKeep={keepExample}
+        />
+      )}
+      {canExclude && excluding === 'failed' && (
+        <div class="ticket-note is-caution" role="status">
+          <p>{EXCLUDE_COPY.failed}</p>
+          <button type="button" class="text-button" onClick={() => setExcluding('confirming')}>
+            Try again
+          </button>
+        </div>
+      )}
       {block !== null && (
         <div class={`no-answer is-${block.tone}`}>
           <p class="no-answer-title">{block.title}</p>

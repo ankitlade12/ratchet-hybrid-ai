@@ -8,7 +8,7 @@
 import type { FieldGroup } from '@ratchet/router';
 import type { ShellView } from '../app/shell-state.ts';
 import type { TrustNotice } from '../app/trust-notices.ts';
-import { plural } from './format.ts';
+import { modelDisplayName, plural } from './format.ts';
 import type { GlossaryTerm } from './glossary.ts';
 
 export type NoticeTone = 'critical' | 'caution' | 'neutral';
@@ -78,11 +78,82 @@ export const REPROVING_REST = 'Until trust is back, the cloud answers and Nano p
 export const REPROVING_SHOWN = 2;
 
 const CLEARED = 'You cleared the example bank, so Ratchet is re-proving Nano on this device (n=0).';
+const UNKNOWN = 'unknown';
 
-// W18's first sentence for one reset.
+// "a", "a and b", "a, b and c".
+function joined(words: readonly string[]): string {
+  if (words.length <= 1) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+}
+
+function capitalized(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
+const named = (value: string | undefined): value is string =>
+  value !== undefined && value !== UNKNOWN;
+
+function chromeUpdated(major: string | undefined): string {
+  return named(major) ? `Chrome updated to ${major}` : 'Chrome updated';
+}
+
+function instructionsChanged(groups: readonly FieldGroup[]): string {
+  return `Ratchet’s ${joined(groups)} instructions changed`;
+}
+
+// The cloud model's display name, or none for a model Ratchet has no name for (§17.4): never its ID.
+function modelName(id: string | undefined): string | null {
+  if (id === undefined) return null;
+  const name = modelDisplayName(id);
+  return name === modelDisplayName('') ? null : name;
+}
+
+// W18's short forms, one per changed part, in the parts' fixed order: what W10's {cause} and the
+// joined sentence say. For a group, only the instructions that group's trust restarted for.
+function causes(notice: TrustNotice, group?: FieldGroup): string[] {
+  const said: string[] = [];
+  for (const part of notice.changed) {
+    if (part === 'chromeMajor') said.push(chromeUpdated(notice.values.chromeMajor));
+    else if (part === 'browserBrand') {
+      const brand = notice.values.browserBrand;
+      said.push(named(brand) ? `the browser changed to ${brand}` : 'the browser changed');
+    } else if (part === 'teacherModelId') said.push('the cloud model changed');
+    else {
+      const groups = (notice.values.instructions ?? []).filter(
+        (changed) => group === undefined || changed === group,
+      );
+      if (groups.length > 0) said.push(instructionsChanged(groups));
+    }
+  }
+  return said;
+}
+
+// W18's first sentence for one reset: each cause in its own words, or several joined.
 export function reprovingSentence(notice: TrustNotice): string {
   if (notice.cause === 'bank-cleared') return CLEARED;
-  return 'Ratchet is re-proving Nano on this device (n=0).';
+  const [only, ...others] = notice.changed;
+  if (only === undefined || others.length > 0) {
+    return `${capitalized(joined(causes(notice)))}, so Ratchet is re-proving Nano on this device (n=0).`;
+  }
+  switch (only) {
+    case 'chromeMajor':
+      return `${chromeUpdated(notice.values.chromeMajor)}, so Ratchet is re-proving Nano on this device (n=0).`;
+    case 'browserBrand': {
+      const brand = notice.values.browserBrand;
+      const which = named(brand) ? ` (${brand})` : '';
+      return `This is a different browser${which}, so Ratchet is re-proving Nano here (n=0).`;
+    }
+    case 'teacherModelId': {
+      const name = modelName(notice.values.teacherModelId);
+      const to = name === null ? '' : ` to ${name}`;
+      return `The cloud model changed${to}, so Ratchet is re-proving Nano against it (n=0).`;
+    }
+    case 'groupHash': {
+      const groups = notice.values.instructions ?? notice.groups;
+      const tasks = groups.length === 1 ? 'that task' : 'those tasks';
+      return `${instructionsChanged(groups)}, so Ratchet is re-proving Nano for ${tasks} (n=0).`;
+    }
+  }
 }
 
 function newestFirst(notices: readonly TrustNotice[]): TrustNotice[] {
@@ -128,7 +199,9 @@ function reprovingNotices(state: NoticeState): Notice[] {
 export function resetCause(notices: readonly TrustNotice[], group: FieldGroup): string | null {
   const latest = newestFirst(notices).find((notice) => notice.groups.includes(group));
   if (latest === undefined) return null;
-  return latest.cause === 'bank-cleared' ? 'the example bank was cleared' : null;
+  if (latest.cause === 'bank-cleared') return 'the example bank was cleared';
+  const said = causes(latest, group);
+  return said.length === 0 ? null : joined(said);
 }
 
 const START_COPY: Readonly<Record<StartNotice, { first: string; rest: string; dismiss: boolean }>> =

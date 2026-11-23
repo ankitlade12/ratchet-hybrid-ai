@@ -138,9 +138,13 @@ export function createMemoryExampleStore(): MemoryExampleStore {
       index = createIndex();
       return count;
     },
-    async exclude() {
-      // Contract stub (03-11 Task 2 RED).
-      return 'missing';
+    async exclude(ticketId) {
+      const entry = entries.get(ticketId);
+      if (entry === undefined) return 'missing';
+      if (entry.excluded) return 'already-excluded';
+      entry.excluded = true;
+      reindex(entry);
+      return 'excluded';
     },
     retriever: () => retriever,
   };

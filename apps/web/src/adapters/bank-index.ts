@@ -39,12 +39,17 @@ export function createBankIndex(examples: IndexedBank): BankIndex {
   const entries = new Map<string, BankEntry>();
   // One operation at a time, each reading the store inside its turn, so a slow read can never put
   // an older copy of an entry over a newer one.
-  let queue: Promise<void> = Promise.resolve();
-  const serial = (step: () => Promise<void>): Promise<void> => {
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <T>(step: () => Promise<T>): Promise<T> => {
     const run = queue.then(step);
     queue = run.catch(() => {});
     return run;
   };
+  // The bank's revision when this index last read all of it; read before the entries, so a change
+  // landing in between makes the next sync rebuild again rather than miss it.
+  let loaded: number | null = null;
+  const revision = async (): Promise<number | null> =>
+    examples.revision === undefined ? null : examples.revision();
 
   function put(ticketId: string, entry: BankEntry | undefined): void {
     const text = indexed.get(ticketId);
@@ -61,7 +66,18 @@ export function createBankIndex(examples: IndexedBank): BankIndex {
   }
 
   async function loadAll(): Promise<void> {
+    loaded = await revision();
     for (const entry of await examples.all()) if (!entry.excluded) put(entry.ticketId, entry);
+  }
+
+  async function rebuildAll(): Promise<void> {
+    const at = await revision();
+    const all = await examples.all();
+    index = createIndex();
+    indexed.clear();
+    entries.clear();
+    for (const entry of all) if (!entry.excluded) put(entry.ticketId, entry);
+    loaded = at;
   }
 
   const retriever: Retriever = {
@@ -87,16 +103,14 @@ export function createBankIndex(examples: IndexedBank): BankIndex {
     retriever,
     load: () => serial(loadAll),
     apply: (ticketId) => serial(async () => put(ticketId, await examples.byTicketId(ticketId))),
-    rebuild: () =>
+    rebuild: () => serial(rebuildAll),
+    syncRevision: () =>
       serial(async () => {
-        const all = await examples.all();
-        index = createIndex();
-        indexed.clear();
-        entries.clear();
-        for (const entry of all) if (!entry.excluded) put(entry.ticketId, entry);
+        const now = await revision();
+        if (now === null || now === loaded) return false;
+        await rebuildAll();
+        return true;
       }),
-    // Contract stub (03-11 Task 2 RED).
-    syncRevision: async () => false,
     size: () => indexed.size,
   };
 }

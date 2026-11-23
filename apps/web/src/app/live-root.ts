@@ -29,7 +29,7 @@ import {
 import { browserParts, bundledVersionKeys } from '../platform/version-keys.ts';
 import { createWorkspaceRuntime, type RuntimeParts, type WorkspaceRuntime } from './runtime.ts';
 import { bootFacts } from './shell-state.ts';
-import { loadTrustNotices, watchTrustNotices } from './trust-notices.ts';
+import { loadTrustNotices, recordVersionChange, watchTrustNotices } from './trust-notices.ts';
 
 // The Workspace's one composition root (D-04, Pattern 2), memoized per page. Firebase starts in the
 // order D-04 and D-28 fix: the app and App Check first, because AI captures App Check when getAI
@@ -139,8 +139,11 @@ async function bootLive(): Promise<WorkspaceRuntime> {
 }
 
 // The parts both boots share: the real clock, Web Crypto's rng and hasher, and version keys from
-// the committed lock, the policy's teacher model and this browser. The re-proving notices this
-// device keeps (W18) show from the first frame, and follow every other context's bank clears.
+// the committed lock, the policy's teacher model and this browser. The keys are compared with the
+// ones this device saw at its last boot, and a change is told in a re-proving notice (D-17); the
+// notices this device keeps (W18) show from the first frame, and follow every other context's
+// bank clears. A device that can't record the change still boots: trust under a new key starts
+// at n = 0 either way.
 async function assemble(
   adapter: ModelAdapter,
   policy: ClampedPolicySource,
@@ -150,6 +153,9 @@ async function assemble(
   const browser = browserParts(navigator);
   const teacherModelId = policy.snapshot().cloudModelId;
   const { promptVersion, versionKeys } = bundledVersionKeys({ teacherModelId, ...browser });
+  await recordVersionChange(db, versionKeys, Date.now()).catch((error: unknown) =>
+    reportFailure('version change', error),
+  );
   await loadTrustNotices(db).catch((error: unknown) => reportFailure('trust notices read', error));
   watchTrustNotices(db);
   return createWorkspaceRuntime({

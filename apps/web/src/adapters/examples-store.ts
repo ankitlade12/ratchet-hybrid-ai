@@ -27,7 +27,8 @@ export type BankClear = {
 // The IndexedDB bank with Settings' controls (BANK-03). The router's port stays as it is; these
 // extra methods are the web app's.
 export type IdbExampleStore = ExampleStore & {
-  // Deletes every example, every bank-use: record and the trust of the current version keys, bumps
+  // Deletes every example, every bank-use: and bank-excluded: record and the trust of the current
+  // version keys, bumps
   // bankRevision and writes the notice, all in one transaction: a failure anywhere leaves
   // everything as it was. Resolves with how many examples there were.
   clear(reset: BankClear): Promise<number>;
@@ -139,6 +140,7 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleSt
         const count = await examples.count();
         await examples.clear();
         await meta.delete(prefixed(BANK_USE_PREFIX));
+        await meta.delete(prefixed(BANK_EXCLUDED_PREFIX));
         for (const group of GROUPS) await trust.delete([group, versionKeys[group]]);
         await bump(meta);
         await meta.put(notice);
@@ -153,13 +155,39 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleSt
         throw error;
       }
     },
-    async exclude() {
-      // Contract stub (03-11 Task 2 RED).
-      return 'missing';
+    async exclude(ticketId) {
+      const tx = db.transaction(['examples', 'meta'], 'readwrite');
+      void tx.done.catch(() => {});
+      try {
+        const examples = tx.objectStore('examples');
+        const entry = await examples.index('ticketId').get(ticketId);
+        let result: ExcludeResult = 'missing';
+        if (entry?.excluded === true) result = 'already-excluded';
+        else if (entry !== undefined) {
+          const meta = tx.objectStore('meta');
+          await examples.put({ ...entry, excluded: true });
+          await meta.put({ key: BANK_EXCLUDED_PREFIX + ticketId, value: true });
+          await bump(meta);
+          result = 'excluded';
+        }
+        await tx.done;
+        return result;
+      } catch (error) {
+        try {
+          tx.abort();
+        } catch {
+          /* Already aborted or complete. */
+        }
+        throw error;
+      }
     },
     async listing() {
-      // Contract stub (03-11 Task 2 RED).
-      return { entries: await db.getAll('examples'), excludedByYou: new Set<string>() };
+      const tx = db.transaction(['examples', 'meta'], 'readonly');
+      void tx.done.catch(() => {});
+      const entries = await tx.objectStore('examples').getAll();
+      const keys = await tx.objectStore('meta').getAllKeys(prefixed(BANK_EXCLUDED_PREFIX));
+      const excludedByYou = new Set(keys.map((key) => key.slice(BANK_EXCLUDED_PREFIX.length)));
+      return { entries, excludedByYou };
     },
     async revision() {
       return revisionOf((await db.get('meta', BANK_REVISION_KEY))?.value);

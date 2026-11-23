@@ -50,6 +50,11 @@ function card(page: Page) {
   return page.getByRole('region', { name: 'Triage' });
 }
 
+// The status strip's on-device state once the runtime has booted and probed (§15.3).
+function onDeviceReady(page: Page) {
+  return page.getByRole('link', { name: 'On-device AI ready. Open on-device AI settings' });
+}
+
 // Confirms each ticket in turn; `start` is the bank's size before the first (a fresh profile's is
 // 0, and the bank can be read only once the app has opened its database).
 async function confirmAll(page: Page, texts: readonly string[], start = 0): Promise<void> {
@@ -58,6 +63,30 @@ async function confirmAll(page: Page, texts: readonly string[], start = 0): Prom
     await card(page).getByRole('button', { name: 'Confirm triage' }).click();
     await expect.poll(() => bankSize(page)).toBe(start + index + 1);
   }
+}
+
+// How many examples the agent excluded, from the app's own IndexedDB; call it only after the app
+// has opened it.
+function excludedCount(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('ratchet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const read = db.transaction('examples').objectStore('examples').getAll();
+          read.onsuccess = () => {
+            db.close();
+            resolve(read.result.filter((entry: { excluded: boolean }) => entry.excluded).length);
+          };
+          read.onerror = () => {
+            db.close();
+            reject(read.error);
+          };
+        };
+      }),
+  );
 }
 
 // How many trust records the app's IndexedDB holds; call it only after the app has opened it.
@@ -96,6 +125,12 @@ test('clearing the example bank: one dialog, nothing left behind, and trust rest
   expect(await trustRecords(page)).toBeGreaterThan(0);
 
   await page.goto('/app/settings');
+  // Trust on this device (S2): Nano's counted matches on triage, under this browser's keys.
+  const trust = page.getByRole('region', { name: 'Trust on this device' });
+  const rows = trust.locator('.trust-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText(/^Triage.*practicing: \d+% of 90% \(n=[1-9]\d*\)/);
+  await expect(trust).toContainText('Now: Chrome');
   const bank = page.getByRole('region', { name: 'Example bank' });
   await expect(
     bank.getByText('4 examples on this device · 0 excluded', { exact: true }),
@@ -140,6 +175,7 @@ test('clearing the example bank: one dialog, nothing left behind, and trust rest
   await expect(bank.getByText('The example bank is already empty.', { exact: true })).toBeVisible();
   expect(await bankSize(page)).toBe(0);
   expect(await trustRecords(page)).toBe(0);
+  for (const row of await rows.all()) await expect(row).toContainText('no practice yet (n=0)');
 
   // The Workspace says why trust restarted, and the next answer's meter starts again at n=0.
   await page.goto('/app');
@@ -161,4 +197,104 @@ test('clearing the example bank: one dialog, nothing left behind, and trust rest
       { exact: true },
     ),
   ).toBeVisible();
+});
+
+test('excluding a reviewed ticket from its record card keeps it out, and Settings says by whom', async ({
+  page,
+}) => {
+  await agreeing(page);
+  await page.goto('/app');
+  await confirmAll(page, TICKETS.slice(0, 1));
+  const record = card(page);
+  const exclude = record.getByRole('button', { name: 'Exclude from example bank' });
+  await expect(exclude).toBeVisible();
+  await expect(record.getByRole('button', { name: 'What is the example bank?' })).toBeVisible();
+
+  // The inline confirm puts focus on the safe choice, and Esc takes it.
+  await exclude.click();
+  await expect(
+    record.getByText('Exclude this example? Nano won’t use it again. This can’t be undone.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(record.getByRole('button', { name: 'Keep example' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(exclude).toBeFocused();
+  expect(await excludedCount(page)).toBe(0);
+
+  await exclude.click();
+  await record.getByRole('button', { name: 'Exclude example' }).click();
+  await expect(record.getByText('Kept out of the example bank', { exact: true })).toBeVisible();
+  await expect(exclude).toHaveCount(0);
+  expect(await excludedCount(page)).toBe(1);
+  // The ticket's own log says so, so a reload shows it the same way.
+  await page.reload();
+  await expect(card(page).getByText('Kept out of the example bank', { exact: true })).toBeVisible();
+
+  await page.goto('/app/settings');
+  const bank = page.getByRole('region', { name: 'Example bank' });
+  await expect(
+    bank.getByText('1 example on this device · 1 excluded', { exact: true }),
+  ).toBeVisible();
+  const row = bank.getByRole('listitem', { name: 'Damaged item' });
+  await expect(row.getByText('Cloud answer', { exact: true })).toBeVisible();
+  await expect(row.getByText('Excluded', { exact: true })).toBeVisible();
+  await expect(row.getByText('by you', { exact: true })).toBeVisible();
+  await expect(row.getByText('not used yet', { exact: true })).toBeVisible();
+  await expect(row).toContainText('Kettle arrived cracked');
+  // Exclusion is sticky: an excluded row has no action.
+  await expect(row.getByRole('button', { name: 'Exclude example' })).toHaveCount(0);
+});
+
+test('a new Chrome version restarts trust with a notice that stays until dismissed, and then for good', async ({
+  page,
+}) => {
+  await agreeing(page);
+  await page.goto('/app');
+  // The paste well shows before the app has booted; the strip's ready state means it has opened
+  // its database and kept this browser's version-key parts. Make the kept ones an older Chrome.
+  await expect(onDeviceReady(page)).toBeVisible();
+  const major = await page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('ratchet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('meta', 'readwrite');
+          const store = tx.objectStore('meta');
+          const read = store.get('versionKeys:lastSeen');
+          let current = '';
+          read.onsuccess = () => {
+            const kept = read.result.value as Record<string, { chromeMajor: string }>;
+            current = kept.triage?.chromeMajor ?? '';
+            for (const parts of Object.values(kept)) parts.chromeMajor = '100';
+            store.put({ key: 'versionKeys:lastSeen', value: kept });
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve(current);
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  expect(major).toMatch(/^\d+$/);
+
+  await page.reload();
+  const notice = page.locator('[data-notice^="notice:"]');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText(
+    `Chrome updated to ${major}, so Ratchet is re-proving Nano on this device (n=0).`,
+  );
+  await expect(notice).toContainText('Until trust is back, the cloud answers and Nano practices.');
+  await expect(
+    notice.getByRole('button', { name: 'What does re-proving trust mean?' }),
+  ).toBeVisible();
+  await notice.getByRole('button', { name: 'Dismiss notice' }).click();
+  await expect(notice).toHaveCount(0);
+
+  await page.reload();
+  await expect(onDeviceReady(page)).toBeVisible();
+  await expect(page.locator('[data-notice^="notice:"]')).toHaveCount(0);
 });

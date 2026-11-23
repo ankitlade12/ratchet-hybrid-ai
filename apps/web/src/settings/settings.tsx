@@ -1,7 +1,8 @@
 // Settings (/app/settings; UI-SPEC §13): the page's status strip, whose text button reads
 // "Workspace" here, then the h1 "Settings" and one column of section cards: S1, On-device AI (the
 // OnDeviceCard in every §12 state, without "Keep using the cloud", and "Check availability again"),
-// then the example bank (S3), and S6, This build (W19's line and "Keyboard shortcuts"). The page
+// trust on this device (S2), the example bank (S3), and S6, This build (W19's line and "Keyboard
+// shortcuts"). S2 and S3 read the stores again whenever the bank or trust changes. The page
 // boots the same runtime and shell as the Workspace, so a ticket open there is untouched, and the
 // strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18).
 import { useEffect, useId, useState } from 'preact/hooks';
@@ -23,6 +24,8 @@ import { stripItems } from '../workspace/strip-items.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
 import { BankSection } from './bank-section.tsx';
+import { TrustSection } from './trust-section.tsx';
+import { useSettingsChanges } from './use-store-read.ts';
 import './settings.css';
 
 type Boot =
@@ -104,6 +107,7 @@ export function Settings() {
 
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const availability = runtime?.availability.value ?? 'checking';
+  const [changes, changed] = useSettingsChanges(runtime);
 
   // A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
   // waiting version, any other "Reload Ratchet" reloads the page, "Dismiss notice" forgets a
@@ -193,7 +197,8 @@ export function Settings() {
             </button>
           </p>
         </section>
-        <BankSection runtime={runtime} />
+        <TrustSection runtime={runtime} changes={changes} />
+        <BankSection runtime={runtime} changes={changes} onChanged={changed} />
         <section class="card settings-section" aria-labelledby={`${buildId}-title`}>
           <h2 id={`${buildId}-title`} class="card-title">
             This build

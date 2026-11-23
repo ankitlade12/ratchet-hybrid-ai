@@ -1,66 +1,147 @@
 // S3, Example bank (UI-SPEC §13; BANK-03, D-18): how many examples this device keeps and how many
-// are excluded, what the bank is for, and "Clear the example bank" behind the one dialog in
-// Ratchet. The count follows the bank wherever it changes: this page's own bank events, and the
-// bank-changed and bank-cleared hints from every other Ratchet tab and panel. After a clear it says
-// so, and the polite live region says it too (§15.4); a clear that fails says nothing was deleted.
+// are excluded, what the bank is for, the examples newest first (50 at a time), each with what
+// Nano made of it and "Exclude example", and "Clear the example bank" behind the one dialog in
+// Ratchet. The card follows the bank wherever it changes, here or in another Ratchet tab or panel
+// (the Settings change counter). After a clear it says so, and the polite live region says it too
+// (§15.4); a clear or an exclusion that fails says what did and didn't happen (E11). No export or
+// import appears: that is Phase 5 (BANK-04).
 import type { BankEntry } from '@ratchet/router';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import type { ClearOutcome } from '../app/bank-actions.ts';
-import { parseHint, type WorkspaceRuntime } from '../app/runtime.ts';
+import { useId, useRef, useState } from 'preact/hooks';
+import { createIdbExampleStore, type IdbExampleStore } from '../adapters/examples-store.ts';
+import { bankActions, type ClearOutcome } from '../app/bank-actions.ts';
+import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { InlineConfirm } from '../workspace/inline-confirm.tsx';
+import { CATEGORY_LABELS } from '../workspace/labels.ts';
 import { announce } from '../workspace/live-regions.tsx';
+import { EXCLUDE_COPY } from '../workspace/record-text.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { ReadFailed, SkeletonRows } from './card-states.tsx';
 import { ClearBankDialog } from './clear-bank-dialog.tsx';
 import {
   BANK_ALREADY_EMPTY,
   BANK_EXPLAINER,
+  BANK_PAGE,
   bankCountLine,
   bankEmptyLine,
+  bankRows,
   CLEAR_FAILED,
   CLEARED_STATUS,
+  excludedReason,
+  snippet,
+  sourceTag,
+  usageLine,
 } from './settings-text.ts';
 import { useStoreRead } from './use-store-read.ts';
 
-export type BankSectionProps = { runtime: WorkspaceRuntime | null };
+export type BankSectionProps = {
+  runtime: WorkspaceRuntime | null;
+  // Moves whenever the bank may have changed; onChanged moves it after this card's own changes.
+  changes: number;
+  onChanged(): void;
+};
 
-// A number that moves whenever the bank may have changed, here or in another context.
-function useBankChanges(runtime: WorkspaceRuntime | null): [number, () => void] {
-  const [changes, setChanges] = useState(0);
-  const again = () => setChanges((n) => n + 1);
-  useEffect(() => {
-    if (runtime === null) return;
-    const stop = runtime.onEvent((event) => {
-      if (event.type === 'bank.changed') again();
-    });
-    const hints = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('ratchet');
-    hints?.addEventListener('message', (event) => {
-      const type = parseHint(event.data)?.type;
-      if (type === 'bank-changed' || type === 'bank-cleared') again();
-    });
-    return () => {
-      stop();
-      hints?.close();
-    };
-  }, [runtime]);
-  return [changes, again];
+type Listing = Awaited<ReturnType<IdbExampleStore['listing']>>;
+
+function BankRow({
+  entry,
+  byYou,
+  runtime,
+  onChanged,
+}: {
+  entry: BankEntry;
+  byYou: boolean;
+  runtime: WorkspaceRuntime;
+  onChanged(): void;
+}) {
+  const id = useId();
+  const row = useRef<HTMLLIElement>(null);
+  const action = useRef<HTMLButtonElement>(null);
+  const [state, setState] = useState<'idle' | 'confirming' | 'busy' | 'failed'>('idle');
+
+  async function exclude() {
+    setState('busy');
+    const outcome = await bankActions(runtime).exclude(entry.ticketId);
+    setState(outcome === 'failed' ? 'failed' : 'idle');
+    if (outcome === 'excluded') {
+      onChanged();
+      // The action goes with the exclusion; the keyboard stays on this row.
+      row.current?.focus();
+    }
+  }
+
+  return (
+    <li ref={row} class="bank-row" tabIndex={-1} aria-labelledby={`${id}-what`}>
+      <p class="bank-row-head">
+        <span id={`${id}-what`} class="bank-row-category">
+          {CATEGORY_LABELS[entry.output.category]}
+        </span>
+        <span class="tag">{sourceTag(entry.source)}</span>
+        {entry.excluded && (
+          <span class="bank-row-excluded">
+            <span class="tag">Excluded</span>
+            <span class="bank-row-reason">{excludedReason(entry, byYou)}</span>
+          </span>
+        )}
+      </p>
+      <p id={`${id}-text`} class="bank-row-snippet">
+        {snippet(entry.inputText)}
+      </p>
+      <p class="bank-row-stats">{usageLine(entry)}</p>
+      {!entry.excluded &&
+        (state === 'confirming' || state === 'busy' ? (
+          <InlineConfirm
+            question={EXCLUDE_COPY.question}
+            confirm={EXCLUDE_COPY.confirm}
+            keep={EXCLUDE_COPY.keep}
+            busy={state === 'busy'}
+            onConfirm={() => void exclude()}
+            onKeep={() => {
+              setState('idle');
+              requestAnimationFrame(() => action.current?.focus());
+            }}
+          />
+        ) : (
+          <p class="bank-row-action">
+            <button
+              ref={action}
+              type="button"
+              class="text-button"
+              aria-describedby={`${id}-what ${id}-text`}
+              onClick={() => setState('confirming')}
+            >
+              Exclude example
+            </button>
+          </p>
+        ))}
+      {state === 'failed' && (
+        <div class="notice notice-caution" role="status">
+          <p>{EXCLUDE_COPY.failed}</p>
+          <button type="button" class="text-button" onClick={() => setState('confirming')}>
+            Try again
+          </button>
+        </div>
+      )}
+    </li>
+  );
 }
 
-export function BankSection({ runtime }: BankSectionProps) {
+export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
   const titleId = useId();
   const reasonId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [changes, changed] = useBankChanges(runtime);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [status, setStatus] = useState<ClearOutcome['kind'] | null>(null);
-  const bank = useStoreRead<BankEntry[]>(
+  const [pages, setPages] = useState(1);
+  const bank = useStoreRead<Listing>(
     'example bank read',
-    runtime === null ? null : () => runtime.stores.examples.all(),
+    runtime === null ? null : () => createIdbExampleStore(runtime.db).listing(),
     changes,
   );
-  const entries = bank.value;
-  const total = entries?.length ?? 0;
-  const excluded = entries?.filter((entry) => entry.excluded).length ?? 0;
-  const empty = entries !== null && total === 0;
+  const listing = bank.value;
+  const rows = listing === null ? [] : bankRows(listing.entries);
+  const excluded = rows.filter((entry) => entry.excluded).length;
+  const empty = listing !== null && rows.length === 0;
+  const shown = rows.slice(0, pages * BANK_PAGE);
 
   function closed(outcome: ClearOutcome | null) {
     setDialogOpen(false);
@@ -69,7 +150,8 @@ export function BankSection({ runtime }: BankSectionProps) {
     setStatus(outcome.kind);
     if (outcome.kind === 'cleared') {
       announce(CLEARED_STATUS);
-      changed();
+      setPages(1);
+      onChanged();
     }
   }
 
@@ -79,7 +161,7 @@ export function BankSection({ runtime }: BankSectionProps) {
         <span id={titleId}>Example bank</span>
         <TermHelp term="Example bank" />
       </h2>
-      {entries === null ? (
+      {listing === null ? (
         bank.failed ? (
           <ReadFailed />
         ) : (
@@ -87,12 +169,32 @@ export function BankSection({ runtime }: BankSectionProps) {
         )
       ) : (
         <>
-          <p class="bank-count">{bankCountLine(total, excluded)}</p>
+          <p class="bank-count">{bankCountLine(rows.length, excluded)}</p>
           <p class="settings-line is-secondary">
             {empty && runtime !== null
               ? bankEmptyLine(runtime.policy.snapshot().bankMinSize)
               : BANK_EXPLAINER}
           </p>
+          {runtime !== null && shown.length > 0 && (
+            <ul class="bank-list" aria-label="Examples, newest first">
+              {shown.map((entry) => (
+                <BankRow
+                  key={entry.ticketId}
+                  entry={entry}
+                  byYou={listing.excludedByYou.has(entry.ticketId)}
+                  runtime={runtime}
+                  onChanged={onChanged}
+                />
+              ))}
+            </ul>
+          )}
+          {shown.length < rows.length && (
+            <p class="settings-actions">
+              <button type="button" class="text-button" onClick={() => setPages((n) => n + 1)}>
+                Show 50 more
+              </button>
+            </p>
+          )}
         </>
       )}
       {status === 'cleared' && <p class="settings-line">{CLEARED_STATUS}</p>}
@@ -104,7 +206,7 @@ export function BankSection({ runtime }: BankSectionProps) {
           </button>
         </div>
       )}
-      {entries !== null && runtime !== null && (
+      {listing !== null && runtime !== null && (
         <div class="settings-actions">
           <button
             ref={trigger}
@@ -125,7 +227,12 @@ export function BankSection({ runtime }: BankSectionProps) {
               {BANK_ALREADY_EMPTY}
             </p>
           )}
-          <ClearBankDialog runtime={runtime} count={total} open={dialogOpen} onClose={closed} />
+          <ClearBankDialog
+            runtime={runtime}
+            count={rows.length}
+            open={dialogOpen}
+            onClose={closed}
+          />
         </div>
       )}
     </section>

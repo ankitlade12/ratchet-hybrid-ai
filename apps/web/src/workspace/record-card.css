@@ -38,6 +38,14 @@
   color: var(--color-ink-secondary);
 }
 
+/* "Exclude from example bank" with its "?" (W6): an action in ink, kept on one line. */
+.record-meta-action {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  color: var(--color-ink);
+}
+
 /* Chips (§9.2). */
 .record-chips {
   display: grid;

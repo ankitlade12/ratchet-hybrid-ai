@@ -46,11 +46,20 @@ export function versionKey(group: FieldGroup, parts: VersionKeyParts): string {
 
 // The parts a version key was built from, read back from the key, with its group; null for any
 // string versionKey never builds. The parts can hold no `|`, so the split is exact.
-export function versionKeyParts(
-  _key: string,
-): { group: FieldGroup; parts: VersionKeyParts } | null {
-  // Contract stub (03-11 Task 2 RED).
-  return null;
+export function versionKeyParts(key: string): { group: FieldGroup; parts: VersionKeyParts } | null {
+  const fields = key.split('|');
+  if (fields.length !== 6 || fields[5] !== UNREPORTED_MODEL_VERSION) return null;
+  const [group = '', teacherModelId = '', groupHash = '', chromeMajor = '', browserBrand = ''] =
+    fields;
+  if (!isGroup(group)) return null;
+  return { group, parts: { teacherModelId, groupHash, chromeMajor, browserBrand } };
+}
+
+const GROUPS: readonly FieldGroup[] = ['triage', 'urgency', 'draft'];
+const PARTS: readonly ResetPart[] = ['chromeMajor', 'browserBrand', 'teacherModelId', 'groupHash'];
+
+function isGroup(value: string): value is FieldGroup {
+  return (GROUPS as readonly string[]).includes(value);
 }
 
 // What restarted trust between two boots (D-17, TRUST-03): each field group's parts last time and
@@ -58,9 +67,27 @@ export function versionKeyParts(
 // found joins one notice, naming the parts in a fixed order and the groups that restart. The
 // first run (no parts last time) has nothing to tell.
 export function resetNotices(
-  _previous: Record<FieldGroup, VersionKeyParts> | null,
-  _current: Record<FieldGroup, VersionKeyParts>,
+  previous: Record<FieldGroup, VersionKeyParts> | null,
+  current: Record<FieldGroup, VersionKeyParts>,
 ): ResetNotice[] {
-  // Contract stub (03-11 Task 2 RED).
-  return [];
+  if (previous === null) return [];
+  const groups: FieldGroup[] = [];
+  const changed = new Set<ResetPart>();
+  const values: ResetNotice['values'] = {};
+  const instructions: FieldGroup[] = [];
+  for (const group of GROUPS) {
+    const before = previous[group];
+    const now = current[group];
+    const parts = PARTS.filter((part) => before[part] !== now[part]);
+    if (parts.length === 0) continue;
+    groups.push(group);
+    for (const part of parts) {
+      changed.add(part);
+      if (part === 'groupHash') instructions.push(group);
+      else values[part] ??= now[part];
+    }
+  }
+  if (groups.length === 0) return [];
+  if (instructions.length > 0) values.instructions = instructions;
+  return [{ groups, changed: PARTS.filter((part) => changed.has(part)), values }];
 }

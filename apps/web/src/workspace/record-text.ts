@@ -221,6 +221,15 @@ export function metaText(view: WorkspaceView, now: number): MetaText {
 }
 
 // Why this ticket is kept out of the example bank, or null (W6 meta row, right side).
+// Exclude from the example bank (W6 meta row, S3 rows; D-18): the inline confirm's words, and
+// E11's when the store can't be written.
+export const EXCLUDE_COPY = {
+  question: 'Exclude this example? Nano won’t use it again. This can’t be undone.',
+  confirm: 'Exclude example',
+  keep: 'Keep example',
+  failed: 'Ratchet couldn’t remove this example. It’s still in the example bank.',
+} as const;
+
 export function bankNote(view: WorkspaceView): string | null {
   if (view.flagged.length > 0) return 'Kept out of the example bank: instruction-like text';
   return view.bank.excluded ? 'Kept out of the example bank' : null;

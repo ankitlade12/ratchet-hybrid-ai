@@ -71,8 +71,8 @@ describe('the example bank card (S3)', () => {
     );
   });
 
-  test('a snippet is the example’s text on one run of words, cut long before 2 lines can hold it', () => {
-    expect(snippet('Kettle  arrived\ncracked\t\tagain ')).toBe('Kettle arrived cracked again');
+  test('a snippet keeps the example’s lines, subject first, cut long before 2 lines can hold it', () => {
+    expect(snippet('Kettle  arrived\n\n  cracked\t\tagain ')).toBe('Kettle arrived\ncracked again');
     const long = snippet(`${'word '.repeat(200)}end`);
     expect(long.length).toBeLessThanOrEqual(241);
     expect(long.endsWith('…')).toBe(true);

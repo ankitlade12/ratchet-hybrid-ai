@@ -1,0 +1,96 @@
+// S2, Trust on this device (UI-SPEC §13, §10; D-17, D-22): Nano's trust for triage, urgency and
+// drafts under this browser's version keys, each drawn as a 160 × 14 whisker against the trust
+// needed, with its words and the "Trust" help; the categories held in the cloud for now; and which
+// Chrome, browser and cloud model the keys name, so a reset reads as the honest consequence of a
+// change. Every number comes from the live trust store, read again whenever the bank or trust
+// changes here or in another Ratchet tab or panel.
+import type { FieldGroup, TrustSnapshot } from '@ratchet/router';
+import { useId } from 'preact/hooks';
+import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { formatCount, formatNeeded } from '../workspace/format.ts';
+import { TermHelp } from '../workspace/term-help.tsx';
+import { trustNumbers } from '../workspace/trust-numbers.ts';
+import { TrustWhisker } from '../workspace/trust-whisker.tsx';
+import { ReadFailed, SkeletonRows } from './card-states.tsx';
+import { demotedLine, NO_NANO_TRUST, trustRowText, versionLine } from './settings-text.ts';
+import { useStoreRead } from './use-store-read.ts';
+import { WithHelp } from './with-help.tsx';
+
+export type TrustSectionProps = {
+  runtime: WorkspaceRuntime | null;
+  // Moves whenever the bank or trust may have changed.
+  changes: number;
+};
+
+const ROWS: readonly { group: FieldGroup; label: string }[] = [
+  { group: 'triage', label: 'Triage' },
+  { group: 'urgency', label: 'Urgency' },
+  { group: 'draft', label: 'Drafts' },
+];
+
+export function TrustSection({ runtime, changes }: TrustSectionProps) {
+  const titleId = useId();
+  const trust = useStoreRead<TrustSnapshot[]>(
+    'trust read',
+    runtime === null
+      ? null
+      : () =>
+          Promise.all(
+            ROWS.map(({ group }) =>
+              runtime.stores.trust.snapshot(group, runtime.versionKeys[group]),
+            ),
+          ),
+    changes,
+  );
+  const policy = runtime?.policy.snapshot();
+  const tau = policy?.tau ?? 0;
+  const window = policy?.window ?? 0;
+  const noNano = runtime?.availability.value === 'unavailable';
+  const snapshots = trust.value;
+  const demoted = snapshots === null ? null : demotedLine(snapshots[0]?.demoted ?? []);
+
+  return (
+    <section class="card settings-section" aria-labelledby={titleId}>
+      <h2 class="card-title">
+        <span id={titleId}>Trust on this device</span>
+        <TermHelp term="Trust basis" values={{ window: formatCount(window) }} />
+      </h2>
+      {noNano ? (
+        <p class="settings-line">{NO_NANO_TRUST}</p>
+      ) : snapshots === null || runtime === null ? (
+        trust.failed ? (
+          <ReadFailed />
+        ) : (
+          <SkeletonRows />
+        )
+      ) : (
+        <>
+          <ul class="trust-rows">
+            {ROWS.map(({ group, label }, index) => {
+              const snapshot = snapshots[index];
+              if (snapshot === undefined) return null;
+              const numbers = trustNumbers(snapshot, tau, window);
+              return (
+                <li key={group} class="trust-row">
+                  <span class="trust-row-label">{label}</span>
+                  <TrustWhisker numbers={numbers} tau={tau} size="settings" />
+                  <span class="trust-row-text">
+                    <WithHelp
+                      text={trustRowText(group, numbers, tau)}
+                      term="Trust"
+                      values={{ needed: formatNeeded(tau) }}
+                    />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {demoted !== null && <p class="settings-line">{demoted}</p>}
+          <p class="settings-line is-secondary">
+            <WithHelp text={versionLine(runtime.versionParts)} term="Re-proving trust" />
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

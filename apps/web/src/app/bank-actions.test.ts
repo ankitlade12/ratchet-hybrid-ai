@@ -163,3 +163,56 @@ describe('clearing the example bank in every open context (D-18)', () => {
     expect(b.bankIndex.size()).toBe(3);
   });
 });
+
+describe('excluding an example in every open context (D-18)', () => {
+  test('A’s index drops it at once and B’s on the bank-changed hint; the entry stays, excluded', async () => {
+    const { a, b } = await twoContexts();
+    expect(await bankActions(a).exclude('seed-mugs')).toBe('excluded');
+    const ids = (runtime: WorkspaceRuntime) =>
+      runtime.bankIndex.retriever.topK(QUERY, 'X').map((hit) => hit.ticketId);
+    expect(ids(a)).not.toContain('seed-mugs');
+    expect(a.bankIndex.size()).toBe(2);
+    await vi.waitFor(() => expect(b.bankIndex.size()).toBe(2));
+    expect(ids(b)).not.toContain('seed-mugs');
+    expect(await b.stores.examples.byTicketId('seed-mugs')).toMatchObject({ excluded: true });
+  });
+
+  test('the excluded example’s own ticket notes it in its log, and the view shows it kept out', async () => {
+    const { a } = await twoContexts();
+    const id = await a.startTicket({
+      text: 'Kettle arrived cracked\nMy kettle arrived cracked.',
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    // The ticket joins the bank as if it had been reviewed.
+    await createIdbExampleStore(a.db).upsert(
+      bankEntryFor({
+        ticketId: id,
+        cleaned: 'Kettle arrived cracked',
+        label: LABEL,
+        source: 'agent',
+        version: 'v1',
+        flagged: false,
+        at: 2,
+      }),
+    );
+    expect(await bankActions(a).exclude(id)).toBe('excluded');
+    const events = await a.stores.tickets.events(id);
+    expect(events.at(-1)).toMatchObject({
+      type: 'bank.changed',
+      op: 'exclude',
+      exampleTicketId: id,
+      excluded: true,
+    });
+    expect(a.view.value?.bank.excluded).toBe(true);
+  });
+
+  test('an exclusion that can’t be written says so and changes nothing', async () => {
+    const { a, b } = await twoContexts();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    a.db.close();
+    expect(await bankActions(a).exclude('seed-mugs')).toBe('failed');
+    expect(await b.stores.examples.byTicketId('seed-mugs')).toMatchObject({ excluded: false });
+    expect(a.bankIndex.size()).toBe(3);
+  });
+});

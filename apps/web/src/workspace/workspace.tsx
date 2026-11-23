@@ -7,6 +7,7 @@
 import { signal } from '@preact/signals';
 import { MAX_HANDOFF_TEXT } from '@ratchet/bridge';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { bankActions } from '../app/bank-actions.ts';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import { pageShell as shell, updateOpened } from '../app/page-shell.ts';
 import { PREF_LOCAL_ONLY, readPref, writePref } from '../app/prefs.ts';
@@ -234,6 +235,21 @@ export default function Workspace() {
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const view = runtime?.view.value ?? null;
   const shellView = readShell(shell);
+
+  // A page that was hidden or frozen may have missed a bank hint: its index catches up from
+  // bankRevision when the Workspace shows and whenever the page becomes visible again.
+  useEffect(() => {
+    if (runtime === null) return;
+    const sync = () => {
+      if (document.visibilityState !== 'visible') return;
+      runtime.bankIndex
+        .syncRevision()
+        .catch((error: unknown) => reportFailure('bank index sync', error));
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, [runtime]);
   // Whether a judge token is stored, read once: saving or removing one reloads the page (D-28).
   const [judgeToken] = useState(() => hasJudgeToken());
 
@@ -474,6 +490,9 @@ export default function Workspace() {
               runtime={runtime}
               interactive
               resetCause={resetCause(trustNotices.value, 'triage')}
+              onExclude={
+                runtime === null ? undefined : () => bankActions(runtime).exclude(view.ticketId)
+              }
             />
           ) : (
             <div class="card teaching-card">

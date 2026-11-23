@@ -42,6 +42,12 @@
   max-width: 65ch;
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
+  text-wrap: pretty;
+}
+
+/* A line's last word and its "?" stay together (§9.13). */
+.with-help {
+  white-space: nowrap;
 }
 
 .settings-actions {
@@ -66,6 +72,7 @@
   font-size: var(--text-md);
   line-height: var(--leading-md);
   font-variant-numeric: tabular-nums lining-nums;
+  text-wrap: pretty;
 }
 
 /* §9.9: the one dialog, "Clear the example bank?". */
@@ -122,4 +129,123 @@
 
 .button-destructive:active {
   box-shadow: inset 0 0 0 1px var(--color-critical-mark);
+}
+
+/* S3's list: one row per example, newest first, hairlines between rows and no card inside the
+   card. */
+.bank-list {
+  display: grid;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bank-row {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  padding: var(--space-3) 0;
+  border-top: var(--rule-hair);
+  scroll-margin-block: var(--space-4);
+}
+
+.bank-row:last-child {
+  padding-bottom: 0;
+}
+
+.bank-row p {
+  margin: 0;
+}
+
+.bank-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.bank-row-category {
+  font-weight: var(--weight-strong);
+}
+
+/* "Excluded" stays beside its reason. */
+.bank-row-excluded {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.bank-row-reason {
+  color: var(--color-ink-secondary);
+}
+
+/* §18 long-text: the snippet stops at two lines. */
+.bank-row-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.bank-row-stats {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.bank-row-action {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.bank-row .notice {
+  justify-self: stretch;
+}
+
+/* A row's inline confirm sits apart from the row's facts. */
+.bank-row .inline-confirm {
+  margin-top: var(--space-1);
+}
+
+/* S2's rows: the group, its 160 × 14 whisker, then its words; the words wrap under the whisker
+   where the panel is too narrow for all three. */
+.trust-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trust-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.trust-row-label {
+  flex: 0 0 4.5rem;
+  font-weight: var(--weight-strong);
+}
+
+.trust-row .whisker {
+  flex: none;
+}
+
+.trust-row-text {
+  flex: 1 1 12rem;
+  font-variant-numeric: tabular-nums lining-nums;
 }
