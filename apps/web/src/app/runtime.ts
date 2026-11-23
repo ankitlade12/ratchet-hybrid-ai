@@ -31,6 +31,7 @@ import {
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
+import type { RecentRow } from '../workspace/recent.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 
 export type { TicketSource } from '../adapters/ticket-store.ts';
@@ -97,6 +98,10 @@ export type WorkspaceRuntime = {
   adapterKind: 'live' | 'scripted';
   surface: Surface;
   channel: { post(message: HintMessage): void };
+  // The last tickets on this device, newest first, without this surface's current one (W16).
+  recent: Signal<RecentRow[]>;
+  // Makes a stored ticket this surface's current one, shown as it was.
+  openTicket(id: string): Promise<void>;
   // Resolves once every event and ticket write made so far has landed in IndexedDB.
   eventsSettled(): Promise<void>;
 };
@@ -344,6 +349,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     adapterKind: parts.adapterKind,
     surface,
     channel: { post },
+    // RED stub (plan 03-05 Task 3).
+    recent: signal<RecentRow[]>([]),
+    async openTicket() {},
     eventsSettled: () => tail.then(() => undefined),
   };
 }

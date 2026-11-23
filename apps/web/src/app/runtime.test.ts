@@ -358,3 +358,84 @@ describe('a ticket outlives its page (WORK-11, D-02, D-13)', () => {
     expect(reopened.view.value).toBeNull();
   });
 });
+
+describe('Recent and the other open pages (W16, research P2)', () => {
+  test('Recent lists earlier tickets newest first without the current one; opening one makes it current', async () => {
+    const { runtime, db } = await runtimeWith('available');
+    const start = (text: string) =>
+      runtime.startTicket({ text, source: { kind: 'paste' }, localOnly: false });
+    const first = await start(TICKET);
+    const second = await start(`Second kettle\n${TICKET}`);
+    const third = await start(`Third kettle\n${TICKET}`);
+    await vi.waitFor(() =>
+      expect(runtime.recent.value.map((row) => row.id)).toEqual([second, first]),
+    );
+    expect(runtime.recent.value[0]).toMatchObject({
+      title: 'Damaged item',
+      line2: 'Second kettle',
+    });
+
+    await runtime.openTicket(first);
+    expect(shown(runtime).ticketId).toBe(first);
+    expect(shown(runtime).status).toBe('answered');
+    await vi.waitFor(() =>
+      expect(runtime.recent.value.map((row) => row.id)).toEqual([third, second]),
+    );
+    // The opened ticket is this surface's current one now: a reopened page shows it.
+    await runtime.eventsSettled();
+    const { runtime: reopened } = await runtimeWith('available', { reopen: db.name });
+    expect(reopened.view.value?.ticketId).toBe(first);
+  });
+
+  test('a ticket finalized in one page updates the example bank index in another', async () => {
+    const { runtime: tab, db } = await runtimeWith('available');
+    const { runtime: panel } = await runtimeWith('available', {
+      reopen: db.name,
+      surface: 'panel',
+    });
+    expect(panel.bankIndex.size()).toBe(3);
+    await tab.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await confirm(tab);
+    await vi.waitFor(() => expect(panel.bankIndex.size()).toBe(4));
+  });
+
+  test('a ticket changed in another page is dropped from this router and re-read when current', async () => {
+    const { runtime: first, db } = await runtimeWith('available');
+    const id = await first.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await first.eventsSettled();
+    // A second tab on the same surface opens on the same current ticket and confirms it there.
+    const { runtime: second } = await runtimeWith('available', { reopen: db.name });
+    expect(second.view.value?.ticketId).toBe(id);
+    await confirm(second);
+    await second.eventsSettled();
+    await vi.waitFor(() => expect(first.view.value?.finalized?.reason).toBe('confirmed'));
+    // The first page's router dropped its state for the ticket: nothing is left to evict.
+    expect(first.router.evict(id)).toBe(false);
+  });
+
+  test('a hint carries a type and an ID, never ticket text', async () => {
+    const { runtime, db } = await runtimeWith('available');
+    const heard: unknown[] = [];
+    const listener = hints(db.name);
+    listener.addEventListener('message', (event) => heard.push(event.data));
+    await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await confirm(runtime);
+    await runtime.eventsSettled();
+    await vi.waitFor(() => {
+      const types = new Set(heard.map((message) => (message as { type: string }).type));
+      expect(types).toEqual(new Set(['ticket-changed', 'bank-changed']));
+    });
+    for (const message of heard) {
+      expect(Object.keys(message as object).sort()).toEqual(
+        (message as { type: string }).type === 'bank-changed'
+          ? ['ticketId', 'type']
+          : ['id', 'type'],
+      );
+    }
+    expect(JSON.stringify(heard)).not.toContain('kettle');
+  });
+});

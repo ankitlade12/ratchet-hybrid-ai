@@ -177,6 +177,29 @@ describe('the IndexedDB ticket store (D-13)', () => {
     await expect(store.saveState(snapshot())).rejects.toThrow('No ticket T1');
   });
 
+  test('recent lists rows newest first, at most the limit, without the given ids', async () => {
+    const store = createIdbTicketStore(await database(), clock);
+    // Created out of order: the list follows createdAt, not the order of the writes.
+    for (const i of [3, 1, 6, 2, 5, 4]) {
+      await store.createTicket({ ...ticket(`T${i}`), createdAt: 1_000 * i });
+    }
+    expect((await store.recent(3, ['T6'])).map((row) => row.id)).toEqual(['T5', 'T4', 'T3']);
+    expect((await store.recent(10, [])).map((row) => row.id)).toEqual([
+      'T6',
+      'T5',
+      'T4',
+      'T3',
+      'T2',
+      'T1',
+    ]);
+    expect((await store.recent(10, ['T1', 'T2', 'T6'])).map((row) => row.id)).toEqual([
+      'T5',
+      'T4',
+      'T3',
+    ]);
+    expect(await store.recent(0, [])).toEqual([]);
+  });
+
   test('each surface keeps its own current ticket in meta', async () => {
     const db = await database();
     const store = createIdbTicketStore(db, clock);

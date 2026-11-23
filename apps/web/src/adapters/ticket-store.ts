@@ -37,6 +37,8 @@ export type IdbTicketStore = TicketStore & {
   // The surface's current ticket (D-02), kept in meta under current:<surface>.
   setCurrent(surface: Surface, id: string | null): Promise<void>;
   current(surface: Surface): Promise<string | null>;
+  // The newest rows first, by createdAt, at most `limit`, without the given IDs.
+  recent(limit: number, exceptIds: readonly string[]): Promise<TicketRow[]>;
 };
 
 // What a write to a ticket the store doesn't hold throws. The send ledger is written ahead of each
@@ -147,6 +149,10 @@ export function createIdbTicketStore(
     async current(surface) {
       const value = (await db.get('meta', CURRENT_PREFIX + surface))?.value;
       return typeof value === 'string' ? value : null;
+    },
+    // RED stub (plan 03-05 Task 3).
+    async recent() {
+      return [];
     },
   };
 }
