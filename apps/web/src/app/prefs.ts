@@ -1,0 +1,18 @@
+// This device's preferences, kept in IndexedDB meta as plain booleans (research P2, D-23).
+import type { IDBPDatabase } from 'idb';
+import type { RatchetDB } from '../adapters/idb-schema.ts';
+
+// The Workspace's Local only switch: the default copied into each new ticket when it is created.
+export const PREF_LOCAL_ONLY = 'pref:localOnly';
+
+export type PrefKey = typeof PREF_LOCAL_ONLY;
+
+type MetaDb = Pick<IDBPDatabase<RatchetDB>, 'get' | 'put'>;
+
+// Contract stub (03-08 Task 2 RED).
+export async function readPref(_db: MetaDb, _key: PrefKey): Promise<boolean> {
+  return false;
+}
+
+// Contract stub (03-08 Task 2 RED).
+export async function writePref(_db: MetaDb, _key: PrefKey, _value: boolean): Promise<void> {}
