@@ -143,7 +143,16 @@ export type ReasonContext = {
   detail: string | null;
   // The offline reason on a check rather than the route.
   forCheck: boolean;
+  // An override (Local only, offline) routed the ticket, so the cloud never answered it.
+  overridden: boolean;
 };
+
+// The route overrides: each decides the route before any test does.
+const OVERRIDES: readonly ReasonCode[] = ['local_only', 'offline'];
+
+function overriddenBy(view: WorkspaceView): boolean {
+  return view.routeReasons.some((reason) => OVERRIDES.includes(reason));
+}
 
 export function reasonContext(
   view: WorkspaceView,
@@ -171,20 +180,23 @@ export function reasonContext(
     queued: view.checks.cloud_triage?.state === 'queued',
     detail: view.device.unavailable === null ? null : nanoDetail(view.device.unavailable.detail),
     forCheck,
+    overridden: overriddenBy(view),
   };
 }
 
 type Copy = { long(context: ReasonContext): string; short(context: ReasonContext): string };
 
-function trustLowLong({ low, n, needed }: ReasonContext): string {
-  const practices = 'The cloud answers while Nano practices.';
+// Under an override the cloud never answered, so the sentence stops at the trust (code review B
+// CR-01).
+function trustLowLong({ low, n, needed, overridden }: ReasonContext): string {
+  const practices = overridden ? '' : ' The cloud answers while Nano practices.';
   if (n === null) {
-    return `Nano isn’t trusted on this device yet; it needs ${needed} to answer on its own. ${practices}`;
+    return `Nano isn’t trusted on this device yet; it needs ${needed} to answer on its own.${practices}`;
   }
   if (low === null) {
-    return `Nano hasn’t practiced on this device yet (n=0), and it needs ${needed} to answer on its own. ${practices}`;
+    return `Nano hasn’t practiced on this device yet (n=0), and it needs ${needed} to answer on its own.${practices}`;
   }
-  return `Nano’s trust on this device is ${low}%, and it needs ${needed} to answer on its own (n=${formatCount(n)}). ${practices}`;
+  return `Nano’s trust on this device is ${low}%, and it needs ${needed} to answer on its own (n=${formatCount(n)}).${practices}`;
 }
 
 function cloudFallback({ shown, appCheck, queued }: ReasonContext): string {
@@ -328,8 +340,6 @@ function lines(...texts: string[]): ExplainLine[] {
   return texts.map((text) => ({ text }));
 }
 
-const OVERRIDES: readonly ReasonCode[] = ['local_only', 'offline'];
-
 function unique<T>(items: readonly T[]): T[] {
   return [...new Set(items)];
 }
@@ -356,16 +366,20 @@ function decidingReasons(view: WorkspaceView): ReasonCode[] {
   return unique(reasons);
 }
 
+// Why this ticket has a cloud double-check: D-43 queues one for every offline answer that didn't
+// pass every test, for when the agent reconnects; any other is sampled at the shadow rate.
 function doubleCheckLines({ view, policy }: ExplainInput, context: ReasonContext): string[] {
   const shadow = view.checks.shadow;
   if (shadow === undefined) return [];
-  const every = Math.round(1 / policy.shadowRate);
-  const picked = `Ratchet picked this ticket for a cloud double-check: about 1 in ${every} trusted on-device answers get one.`;
+  const forced = view.routeReasons.includes('offline') && view.answer?.verified !== true;
+  const why = forced
+    ? 'Nano’s answer didn’t pass every test while you were offline, so Ratchet queued a cloud double-check for when you reconnect.'
+    : `Ratchet picked this ticket for a cloud double-check: about 1 in ${Math.round(1 / policy.shadowRate)} trusted on-device answers get one.`;
   if ((shadow.state !== 'failed' && shadow.state !== 'skipped') || shadow.reason === null) {
-    return [picked];
+    return [why];
   }
-  const why = REASON_COPY[shadow.reason].short(context);
-  return [picked, `The cloud double-check couldn’t run: ${why}. The answer stays as shown.`];
+  const reason = REASON_COPY[shadow.reason].short(context);
+  return [why, `The cloud double-check couldn’t run: ${reason}. The answer stays as shown.`];
 }
 
 // Block 1.
@@ -438,7 +452,7 @@ function testsBlock({ view, policy }: ExplainInput): ExplainBlock {
           : `not passed: ${joinPhrases(result.reasons.map((reason) => REASON_COPY[reason].short(context)))}`;
     return `${TEST_NAMES[gate]} · ${status}`;
   });
-  const overridden = view.routeReasons.some((reason) => OVERRIDES.includes(reason));
+  const overridden = overriddenBy(view);
   const practiced = view.gates[2] !== null || view.gates[3] !== null;
   const note =
     view.gates[1]?.pass === false && practiced && !overridden

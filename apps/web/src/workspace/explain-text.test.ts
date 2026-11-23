@@ -12,6 +12,7 @@ import {
   TRIAGE_WATCHDOG_MS,
 } from '@ratchet/router';
 import { describe, expect, test } from 'vitest';
+import { LANDING_FIXTURES } from '../landing/fixtures.ts';
 import {
   type ExplainBlock,
   type ExplainInput,
@@ -441,10 +442,12 @@ describe('Nano couldn’t run: the three variants', () => {
 });
 
 describe('overrides first, then each test that didn’t pass', () => {
+  // An override routed the ticket, so the cloud never answered it: the trust sentence stops at the
+  // trust (code review B CR-01).
   test('offline', () => {
     expect(linesOf(explain(offlineAnswer(PRACTICING), { online: false }), 'why')).toEqual([
       'You were offline, so Nano answered on this device without a cloud check.',
-      '“Trusted and ready” didn’t pass: Nano’s trust on this device is 84%, and it needs 90% to answer on its own (n=13). The cloud answers while Nano practices.',
+      '“Trusted and ready” didn’t pass: Nano’s trust on this device is 84%, and it needs 90% to answer on its own (n=13).',
     ]);
   });
 
@@ -452,6 +455,46 @@ describe('overrides first, then each test that didn’t pass', () => {
     expect(linesOf(explain(answerStates().R9.view), 'why')).toEqual([
       'This ticket is Local only, so its text stays on this device: no cloud answer, check or draft.',
     ]);
+    expect(linesOf(explain(answerStates().R10.view), 'why')).toEqual([
+      'This ticket is Local only, so its text stays on this device: no cloud answer, check or draft.',
+      '“Trusted and ready” didn’t pass: Nano’s trust on this device is 84%, and it needs 90% to answer on its own (n=13).',
+    ]);
+  });
+});
+
+// D-43: offline, an answer that failed a test always queues a cloud double-check for reconnect; only
+// a verified one is sampled at the shadow rate (code review B CR-01).
+describe('why an offline answer gets its double-check (D-43)', () => {
+  const FORCED =
+    'Nano’s answer didn’t pass every test while you were offline, so Ratchet queued a cloud double-check for when you reconnect.';
+  const PICKED =
+    'Ratchet picked this ticket for a cloud double-check: about 1 in 5 trusted on-device answers get one.';
+
+  test('the front door’s offline entry: the check was queued because a test didn’t pass, and the cloud never answered', () => {
+    expect(linesOf(explain(LANDING_FIXTURES.views.offline, { online: false }), 'why')).toEqual([
+      'You were offline, so Nano answered on this device without a cloud check.',
+      '“Trusted and ready” didn’t pass: Nano’s trust on this device is 84%, and it needs 90% to answer on its own (n=13).',
+      FORCED,
+    ]);
+  });
+
+  test('the same check after reconnecting, and one that couldn’t run, keep the reason it was queued', () => {
+    const queued: Step = { type: 'check.queued', kind: 'shadow' };
+    const back = offlineAnswer(PRACTICING, [queued]);
+    expect(linesOf(explain(back), 'why').at(-1)).toBe(FORCED);
+    const skipped = offlineAnswer(PRACTICING, [
+      queued,
+      { type: 'check.skipped', kind: 'shadow', reason: 'local_only' },
+    ]);
+    expect(linesOf(explain(skipped), 'why').slice(-2)).toEqual([
+      FORCED,
+      'The cloud double-check couldn’t run: Local only. The answer stays as shown.',
+    ]);
+  });
+
+  test('a verified offline answer’s check is still the sampled one', () => {
+    const sampled = offlineAnswer(TRUSTED, [{ type: 'check.queued', kind: 'shadow' }]);
+    expect(linesOf(explain(sampled, { online: false }), 'why').at(-1)).toBe(PICKED);
   });
 });
 
