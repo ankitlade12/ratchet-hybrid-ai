@@ -1,8 +1,9 @@
 // The status strip's items (UI-SPEC W1, W13; D-25, ONB-01): the on-device state first, then only
 // what is present, in W1's order, each with W1's words, tone and action. Pure: the strip renders
-// the list, and the front door's docked example panel renders one from a fixture view. Plans 03-08
-// and 03-10 add the download, unpacking and warming states through onDeviceItem. Fixture-safe:
-// only types come from app/.
+// the list, and the front door's docked example panel renders one from a fixture view. A download
+// reads with its percent while this page follows it, without one while another context runs it,
+// then as unpacking (§18); plan 03-10 adds warming through onDeviceItem. Fixture-safe: only types
+// come from app/.
 import type { ShellView } from '../app/shell-state.ts';
 import { plural } from './format.ts';
 
@@ -62,16 +63,31 @@ const ON_DEVICE: Readonly<
   checking: { text: 'Checking on-device AI…', tone: 'secondary' },
   available: { text: 'On-device AI ready', tone: 'ink' },
   downloadable: { text: 'On-device AI not downloaded', tone: 'secondary' },
-  // Plan 03-08 adds the percent when this page started the download or attached to it.
+  // Another context's download, which this page doesn't follow: no percent (W1).
   downloading: { text: 'Downloading on-device AI', tone: 'ink' },
   unavailable: { text: 'On-device AI not available here', tone: 'secondary' },
 };
+
+// A download the shell reports, whatever availability reads meanwhile.
+function downloadState(
+  download: ShellView['onDevice']['download'],
+): { text: string; tone: StripTone } | null {
+  if (download === undefined) return null;
+  if (download.phase === 'unpacking') return { text: 'Unpacking on-device AI…', tone: 'ink' };
+  return {
+    text:
+      download.percent === null
+        ? 'Downloading on-device AI'
+        : `Downloading on-device AI: ${download.percent}%`,
+    tone: 'ink',
+  };
+}
 
 // The on-device state, a link to its settings named "{state}. Open on-device AI settings" (§15.3).
 export function onDeviceItem(onDevice: ShellView['onDevice'], surface: StripSurface): StripItem {
   const state = onDevice.paused
     ? { text: 'On-device AI paused', tone: 'caution' as const }
-    : ON_DEVICE[onDevice.availability];
+    : (downloadState(onDevice.download) ?? ON_DEVICE[onDevice.availability]);
   return {
     id: 'on-device',
     text: state.text,

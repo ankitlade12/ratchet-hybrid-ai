@@ -122,6 +122,11 @@
   color: var(--color-ink-secondary);
 }
 
+/* A text button in a hint line ("See requirements") keeps its words together. */
+.start-hints .text-button {
+  white-space: nowrap;
+}
+
 .start-hints kbd {
   font: inherit;
   font-variant-numeric: tabular-nums lining-nums;

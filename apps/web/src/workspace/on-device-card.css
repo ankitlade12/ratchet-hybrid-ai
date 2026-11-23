@@ -39,6 +39,23 @@
   margin-block-start: var(--space-2);
 }
 
+/* O8: web pages can't link to chrome://on-device-internals, so it reads as part of the sentence and
+   one click selects it whole, for a copy by hand. */
+.on-device-address {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* The clipboard fallback, in §9.7's caution form. */
+.on-device-note {
+  justify-self: stretch;
+}
+
+.on-device-check {
+  flex: none;
+}
+
 /* §9.11: a 4px track in the rule colour, filled with the device colour. Determinate while Chrome
    downloads, its fill easing to each new value; while it unpacks, a quarter-width segment sweeps
    across it, and under reduced motion the track stays still and the words carry the state. */

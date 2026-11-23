@@ -46,6 +46,16 @@ export function formatSeconds(ms: number): string {
   return `${Math.round(ms / 1000)} s`;
 }
 
+const LATENCY = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+// A measured latency with one decimal: "11.4 s", "0.5 s" (§17.4).
+export function formatLatency(ms: number): string {
+  return `${LATENCY.format(ms / 1000)} s`;
+}
+
 function sameDay(a: Date, b: Date): boolean {
   return (
     a.getFullYear() === b.getFullYear() &&

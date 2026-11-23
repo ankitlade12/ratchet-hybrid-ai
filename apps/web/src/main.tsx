@@ -8,7 +8,7 @@ import { useServiceWorkerUpdates } from './platform/sw-update.ts';
 import { ChunkFailed } from './routes/chunk-failed.tsx';
 import { Home } from './routes/home.tsx';
 import { LiveRegions } from './workspace/live-regions.tsx';
-import { StatusStrip } from './workspace/status-strip.tsx';
+import { StatusStrip, type StripPage } from './workspace/status-strip.tsx';
 import { onDeviceItem } from './workspace/strip-items.ts';
 
 // Lazy, so Firebase and the router stay out of the entry chunk that every page loads; the
@@ -25,16 +25,22 @@ const Workspace = lazy(() =>
     .then((m) => ({ default: m.default }))
     .catch(() => ({ default: ChunkFailed })),
 );
+const Settings = lazy(() =>
+  import('./settings/settings.tsx')
+    .then((m) => ({ default: m.Settings }))
+    .catch(() => ({ default: ChunkFailed })),
+);
 
-// UI-SPEC §7's app-shell skeleton: what /app shows while its chunk loads: the strip with the
-// lockup and "Checking on-device AI…" over one card of skeleton lines. No spinner, and nothing
-// here imports Firebase or the router.
-function AppShellSkeleton() {
+// UI-SPEC §7's app-shell skeleton: what /app and /app/settings show while their chunk loads: the
+// strip with the lockup and "Checking on-device AI…" over one card of skeleton lines. No spinner,
+// and nothing here imports Firebase or the router.
+function AppShellSkeleton({ page }: { page: StripPage }) {
   const surface = new URLSearchParams(location.search).get('surface') === 'panel' ? 'panel' : 'tab';
   return (
     <>
       <StatusStrip
         items={[onDeviceItem({ availability: 'checking', paused: false }, surface)]}
+        page={page}
         surface={surface}
         interactive={false}
       />
@@ -49,19 +55,44 @@ function AppShellSkeleton() {
   );
 }
 
-// The skeleton until the Workspace chunk has loaded, then the Workspace (or ChunkFailed).
-function AppRoute() {
-  const [loaded, setLoaded] = useState(false);
+type ShellChunk = typeof Workspace | typeof Settings;
+// The chunks this page has loaded: moving between the Workspace and Settings shows no skeleton.
+const loadedChunks = new WeakSet<ShellChunk>();
+
+// A route behind the app shell: its title (UI-SPEC §6), the skeleton until its chunk has loaded,
+// then the route (or ChunkFailed).
+function ShellRoute({
+  chunk: Chunk,
+  page,
+  title,
+}: {
+  chunk: ShellChunk;
+  page: StripPage;
+  title: string;
+}) {
+  const [loaded, setLoaded] = useState(() => loadedChunks.has(Chunk));
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
   useEffect(() => {
     let live = true;
-    void Workspace.preload().then(() => {
+    void Chunk.preload().then(() => {
+      loadedChunks.add(Chunk);
       if (live) setLoaded(true);
     });
     return () => {
       live = false;
     };
-  }, []);
-  return loaded ? <Workspace /> : <AppShellSkeleton />;
+  }, [Chunk]);
+  return loaded ? <Chunk /> : <AppShellSkeleton page={page} />;
+}
+
+function AppRoute() {
+  return <ShellRoute chunk={Workspace} page="workspace" title="Ratchet" />;
+}
+
+function SettingsRoute() {
+  return <ShellRoute chunk={Settings} page="settings" title="Settings · Ratchet" />;
 }
 
 function App() {
@@ -76,6 +107,7 @@ function App() {
         <Router>
           <Route path="/" component={Home} />
           <Route path="/app" component={AppRoute} />
+          <Route path="/app/settings" component={SettingsRoute} />
           <Route path="/diagnostics" component={Diagnostics} />
           <Route default component={Home} />
         </Router>

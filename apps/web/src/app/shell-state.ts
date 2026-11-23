@@ -4,9 +4,9 @@
 //   state_notBefore index): queued rows wait, leased rows are running and never counted. The shell
 //   recounts whenever this page's check events, another page's hints or a change of connectivity
 //   say the count may have moved.
-// - The on-device state follows the runtime's availability probe, and pauses while the device
-//   lane holds a call it abandoned (a watchdog or zombie device.unavailable, until the next
-//   device.done).
+// - The on-device state follows the runtime's availability probe and its download (onDeviceState,
+//   so the strip and the card agree), and pauses while the device lane holds a call it abandoned
+//   (a watchdog or zombie device.unavailable, until the next device.done).
 // - The cloud's state comes from the router: which way it failed from the status and code of its
 //   cloud.unavailable events (never the message), and how long a 429 holds from its health.
 // - Storage problems and a stuck App Check come from the live root (bootFacts), a waiting update
@@ -18,7 +18,11 @@ import type { Availability, CapturedError, Clock, Router, TicketEvent } from '@r
 import type { IdbJobQueue } from '../adapters/job-queue.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { announce } from '../workspace/live-regions.tsx';
-import type { OnDeviceFacts } from '../workspace/on-device-state.ts';
+import {
+  downloadPercent,
+  type OnDeviceFacts,
+  onDeviceState,
+} from '../workspace/on-device-state.ts';
 import { backOnlineMessage, offlineMessage } from '../workspace/strip-items.ts';
 import { parseHint } from './runtime.ts';
 
@@ -116,6 +120,25 @@ const CLOUD_CLEAR: CloudHealth = { appCheckBlocked: false, busy: false, paused: 
 // How long the strip says it is running the checks that waited for connection (W13).
 export const BACK_ONLINE_MS = 4_000;
 
+// What the strip says of a download, in the states the card shows (§12, §18): this page's with its
+// percent (O5), then unpacking (O6); another context's with no percent (O7).
+function downloadOf(
+  availability: Availability | 'checking',
+  facts: OnDeviceFacts,
+  now: number,
+): DownloadShell | undefined {
+  switch (onDeviceState({ ...facts, availability, now }).id) {
+    case 'O5':
+      return { phase: 'downloading', percent: downloadPercent(facts.progress) };
+    case 'O6':
+      return { phase: 'unpacking' };
+    case 'O7':
+      return { phase: 'downloading', percent: null };
+    default:
+      return undefined;
+  }
+}
+
 // Which way a cloud call failed, from its status and code alone (Pitfall 4, T-03-23): App Check
 // refused it (401, 403 or an appCheck/ code), the project is over its request limit (429), or its
 // cloud calls are paused (402). Anything else is the ticket's own story (E4), not the shell's.
@@ -138,10 +161,16 @@ export function createShellState(deps: ShellDeps): ShellState {
   const backOnline = signal<{ count: number } | null>(null);
   const devicePaused = signal(false);
   const cloud = signal<CloudHealth>(CLOUD_CLEAR);
-  const onDevice = computed<OnDeviceShell>(() => ({
-    availability: runtime.value?.availability.value ?? 'checking',
-    paused: devicePaused.value,
-  }));
+  const onDevice = computed<OnDeviceShell>(() => {
+    const attached = runtime.value;
+    const availability = attached?.availability.value ?? 'checking';
+    const paused = devicePaused.value;
+    const download =
+      attached === null
+        ? undefined
+        : downloadOf(availability, attached.onDevice.value, deps.clock.now());
+    return download === undefined ? { availability, paused } : { availability, paused, download };
+  });
   const cleanups: (() => void)[] = [];
 
   // One count in flight; a burst of reasons runs at most one more after it, as Recent does.

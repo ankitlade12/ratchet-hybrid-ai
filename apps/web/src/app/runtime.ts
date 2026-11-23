@@ -35,12 +35,16 @@ import { announce as announceLive } from '../workspace/live-regions.tsx';
 import {
   DONE_SHOWS_MS,
   type DownloadOwner,
+  downloadAnnouncement,
   type OnDeviceFacts,
+  parseOwner,
+  quarterReached,
 } from '../workspace/on-device-state.ts';
 import { RECENT_LIMIT, type RecentRow, recentRows } from '../workspace/recent.ts';
 import { arrivalMessage, type ReviewItem, reviewKey } from '../workspace/review-items.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 import { type JobRunner, type LockManagerLike, startJobRunner } from './job-runner.ts';
+import { PREF_HIDE_CONSENT, readPref, WAS_AVAILABLE, writePref } from './prefs.ts';
 import { captureReviewItem, dismissReviewItem, loadReviewItems } from './review-capture.ts';
 
 export type { TicketSource } from '../adapters/ticket-store.ts';
@@ -55,7 +59,9 @@ export type HintMessage =
   // A Changed after review item was stored or dismissed: re-read the list.
   | { type: 'reviews-changed' }
   // A preference changed (pref:localOnly): re-read it before the next ticket.
-  | { type: 'prefs-changed' };
+  | { type: 'prefs-changed' }
+  // A download started or settled in another context: re-read download:owner and availability.
+  | { type: 'download-changed' };
 
 // The BroadcastChannel surface the runtime uses; tests pass a channel of their own.
 export type HintChannel = Pick<
@@ -72,6 +78,9 @@ export type RuntimeAdapter = ModelAdapter & {
 // meta: which surface started this device's download, and when (D-27), so another Ratchet tab or
 // panel says the download is under way instead of offering it again.
 export const DOWNLOAD_OWNER_KEY = 'download:owner';
+
+// The availability probe runs at most once a second, whatever asks for it (D-26).
+export const PROBE_GAP_MS = 1_000;
 
 // Everything the runtime needs from its composition root (live-root.ts), so a test or the scripted
 // test build can pass its own.
@@ -111,6 +120,8 @@ export type WorkspaceRuntime = {
   // The current ticket's view, or null when no ticket is current.
   view: Signal<WorkspaceView | null>;
   availability: Signal<Availability | 'checking'>;
+  // Reads availability again, as boot, each new ticket and the page becoming visible do: at most
+  // once a second, so a call within a second of the last one reads nothing new (D-26).
   probeAvailability(): Promise<void>;
   adapter: RuntimeAdapter;
   // On-device AI beyond availability (UI-SPEC §12): this page's download and its progress, and what
@@ -184,6 +195,8 @@ export function parseHint(data: unknown): HintMessage | null {
       return { type: 'reviews-changed' };
     case 'prefs-changed':
       return { type: 'prefs-changed' };
+    case 'download-changed':
+      return { type: 'download-changed' };
     default:
       return null;
   }
@@ -259,6 +272,13 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   });
   // This page's download while it runs: one at a time, so a second click starts nothing (ONB-02).
   let download: Promise<void> | null = null;
+  // The probe's once-a-second limit and the probe in flight (D-26).
+  let lastProbeAt = Number.NEGATIVE_INFINITY;
+  let probing: Promise<void> | null = null;
+  // The download's milestones, each said once (§12): its last quarter, and whether it has said
+  // unpacking.
+  let saidQuarter = 0;
+  let saidUnpacking = false;
 
   function setOnDevice(next: Partial<OnDeviceFacts>): void {
     onDevice.value = { ...onDevice.peek(), ...next };
@@ -498,6 +518,12 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       case 'reviews-changed':
         void refreshReviews();
         break;
+      case 'download-changed':
+        // Another context's download started or settled: its record is read whatever the probe's
+        // once-a-second limit, and the probe follows if it may.
+        void readOwner();
+        void probe();
+        break;
       default:
         break;
     }
@@ -539,27 +565,73 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   });
 
   // availability() with the triage create options (D-26); a probe that fails reads unavailable.
-  async function probeAvailability(): Promise<void> {
+  // The first one that reads available is kept, so a later downloadable reads as removed (O9).
+  async function readAvailability(): Promise<void> {
     try {
       availability.value = await parts.adapter.availability();
     } catch (error) {
       report('on-device availability', error);
       availability.value = 'unavailable';
     }
+    if (availability.peek() === 'available' && !onDevice.peek().wasAvailable) {
+      setOnDevice({ wasAvailable: true });
+      writePref(parts.db, WAS_AVAILABLE, true).catch((error: unknown) =>
+        report('on-device history save', error),
+      );
+    }
+  }
+
+  // What another context recorded about its download (D-27).
+  async function readOwner(): Promise<void> {
+    try {
+      setOnDevice({ owner: parseOwner((await parts.db.get('meta', DOWNLOAD_OWNER_KEY))?.value) });
+    } catch (error) {
+      report('download owner read', error);
+    }
+  }
+
+  // A probe on boot, on each new ticket and when the page becomes visible again, never more than
+  // once a second (D-26). `force` is for the probe that ends a download, which must see the model
+  // arrive: it follows one already running instead of sharing its answer.
+  function probe(force = false): Promise<void> {
+    const now = parts.clock.now();
+    if (!force && (probing !== null || now - lastProbeAt < PROBE_GAP_MS)) {
+      return probing ?? Promise.resolve();
+    }
+    lastProbeAt = now;
+    const run = (probing ?? Promise.resolve())
+      .then(() => Promise.all([readAvailability(), readOwner()]))
+      .then(() => undefined);
+    probing = run;
+    void run.finally(() => {
+      if (probing === run) probing = null;
+    });
+    return run;
   }
 
   // The monitor's progress, 0 to 1, as Chrome reports it; it never moves back.
   function onProgress(loaded: number): void {
     const previous = onDevice.peek().progress;
-    setOnDevice({ progress: previous === null ? loaded : Math.max(previous, loaded) });
+    const progress = previous === null ? loaded : Math.max(previous, loaded);
+    setOnDevice({ progress });
+    const quarter = quarterReached(progress);
+    if (quarter !== 0 && quarter > saidQuarter) {
+      saidQuarter = quarter;
+      say(downloadAnnouncement(quarter));
+    }
+    if (progress >= 1 && !saidUnpacking) {
+      saidUnpacking = true;
+      say(downloadAnnouncement('unpacking'));
+    }
   }
 
-  // Other contexts read the record to show the download as under way (O7). Best effort: without it
-  // they still see Chrome's own 'downloading'.
+  // Other contexts read the record to show the download as under way (O7), and the hint tells them
+  // to. Best effort: without it they still see Chrome's own 'downloading'.
   async function recordOwner(owner: DownloadOwner): Promise<void> {
     try {
       await parts.db.put('meta', { key: DOWNLOAD_OWNER_KEY, value: owner });
       setOnDevice({ owner });
+      post({ type: 'download-changed' });
     } catch (error) {
       report('download owner save', error);
     }
@@ -568,13 +640,12 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   // Once this page's download settles, its record goes, unless a later download replaced it.
   async function clearOwner(owner: DownloadOwner): Promise<void> {
     try {
-      const stored = (await parts.db.get('meta', DOWNLOAD_OWNER_KEY))?.value as
-        | Partial<DownloadOwner>
-        | undefined;
+      const stored = parseOwner((await parts.db.get('meta', DOWNLOAD_OWNER_KEY))?.value);
       if (stored?.at === owner.at && stored.surface === owner.surface) {
         await parts.db.delete('meta', DOWNLOAD_OWNER_KEY);
       }
       setOnDevice({ owner: null });
+      post({ type: 'download-changed' });
     } catch (error) {
       report('download owner clear', error);
     }
@@ -585,13 +656,15 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   // reads 'downloading' (O7).
   async function settleDownload(failure: unknown): Promise<void> {
     if (failure !== undefined) report('on-device download', failure);
-    await probeAvailability();
+    await probe(true);
     if (availability.peek() !== 'available') {
       setOnDevice({ startedHere: false, progress: null, error: true });
+      say('The download stopped.');
       return;
     }
     const doneAt = parts.clock.now();
     setOnDevice({ startedHere: false, progress: null, error: false, doneAt });
+    say(downloadAnnouncement('ready'));
     void parts.clock.sleep(DONE_SHOWS_MS).then(() => {
       if (onDevice.peek().doneAt === doneAt) setOnDevice({ doneAt: null });
     });
@@ -599,13 +672,16 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
 
   function enableOnDevice(): Promise<void> {
     if (download !== null) return download;
-    // First and synchronously, inside the click: Chrome starts a download from create() only
-    // during the user's gesture, and the SDK's call is what reaches create() (D-27).
+    saidQuarter = 0;
+    saidUnpacking = false;
+    // Before any await, inside the click: Chrome starts a download from create() only during the
+    // user's gesture, and the SDK's call is what reaches create() (D-27).
     const started =
       parts.adapter.initializeDeviceModel?.(onProgress) ??
       Promise.reject(new Error('This adapter has no on-device download'));
     const owner: DownloadOwner = { surface, at: parts.clock.now() };
     setOnDevice({ startedHere: true, error: false, doneAt: null });
+    say(downloadAnnouncement('start'));
     void recordOwner(owner);
     const running = started
       .then(
@@ -620,16 +696,43 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     return running;
   }
 
+  // A page that becomes visible again may be on a device whose model changed meanwhile.
+  const visibility = parts.visibility ?? (typeof document === 'undefined' ? undefined : document);
+  visibility?.addEventListener('visibilitychange', () => {
+    if ((parts.isVisible ?? pageVisible)()) void probe();
+  });
+
+  // What this device kept, read before the page can show a card, so a hidden offer never shows for
+  // a moment; then the boot probe.
+  try {
+    const [hidden, was] = await Promise.all([
+      readPref(parts.db, PREF_HIDE_CONSENT),
+      readPref(parts.db, WAS_AVAILABLE),
+    ]);
+    setOnDevice({ hiddenInWorkspace: hidden, wasAvailable: was });
+  } catch (error) {
+    report('on-device facts read', error);
+  }
+  void probe();
+
   return {
     view,
     availability,
-    probeAvailability,
+    probeAvailability: () => probe(),
     adapter: parts.adapter,
     onDevice,
     enableOnDevice,
-    // Contract stub (03-08 Task 3 RED).
-    async keepUsingCloud() {},
+    async keepUsingCloud() {
+      setOnDevice({ hiddenInWorkspace: true });
+      try {
+        await writePref(parts.db, PREF_HIDE_CONSENT, true);
+      } catch (error) {
+        report('consent preference save', error);
+      }
+    },
     async startTicket(input) {
+      // Every ticket re-reads what this browser can do now (D-26).
+      void probe();
       const ticket: CurrentTicket = {
         id: crypto.randomUUID(),
         text: input.text,

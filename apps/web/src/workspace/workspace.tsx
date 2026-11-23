@@ -6,14 +6,13 @@
 
 import { signal } from '@preact/signals';
 import { MAX_HANDOFF_TEXT } from '@ratchet/bridge';
-import { createRealClock } from '@ratchet/router';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
+import { pageShell as shell, updateOpened } from '../app/page-shell.ts';
 import { PREF_LOCAL_ONLY, readPref, writePref } from '../app/prefs.ts';
 import { parseHint, type TicketSource, type WorkspaceRuntime } from '../app/runtime.ts';
 import { type ShellBridge, startShellBridge } from '../app/shell-bridge.ts';
-import { bootFacts, createShellState, readShell } from '../app/shell-state.ts';
-import { online } from '../platform/connectivity.ts';
+import { readShell } from '../app/shell-state.ts';
 import { errorCode } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
@@ -35,19 +34,6 @@ import { TermHelp } from './term-help.tsx';
 import { TestAdapterBand } from './test-band.tsx';
 import { TicketView } from './ticket-view.tsx';
 import './workspace.css';
-
-// The shell's state, one per page (W1, W2): it exists before the runtime, so the strip shows from
-// the first frame, and the boot below attaches the runtime once it is up. Storage problems and a
-// stuck App Check come from the live root, a waiting update from the service worker.
-const shell = createShellState({
-  online,
-  clock: createRealClock(),
-  storage: bootFacts.storage,
-  appCheckStuck: bootFacts.appCheckStuck,
-  updateReady: swUpdate.updateReady,
-});
-// The agent opened the update notice from the strip's "Update ready" (E6).
-const updateOpened = signal(false);
 
 // The Local only switch's stored value (pref:localOnly, D-23): null until it has loaded. No entry
 // point creates a ticket before then; each copies the value into its new ticket when it creates it,
@@ -349,6 +335,11 @@ export default function Workspace() {
               where="workspace"
               // Synchronously inside the click: the download starts within the gesture (D-27).
               onEnable={() => void runtime.enableOnDevice()}
+              onKeepCloud={() => {
+                void runtime.keepUsingCloud();
+                // The card goes with the click; the keyboard moves on to the paste well.
+                input.current?.focus();
+              }}
             />
           )}
           {view !== null ? (

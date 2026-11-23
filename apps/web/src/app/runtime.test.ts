@@ -718,6 +718,8 @@ describe('honest probing (D-26)', () => {
     const nano = onDeviceAdapter('available');
     const { runtime } = await runtimeWith('available', { adapter: nano.adapter, clock });
     await vi.waitFor(() => expect(runtime.availability.value).toBe('available'));
+    // The boot probe has finished (a probe already running is joined, never repeated).
+    await runtime.probeAvailability();
     clock.advance(1_000);
     nano.state.availability = 'unavailable';
     await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
@@ -736,6 +738,7 @@ describe('honest probing (D-26)', () => {
       visible,
     });
     await vi.waitFor(() => expect(runtime.availability.value).toBe('downloadable'));
+    await runtime.probeAvailability();
     clock.advance(1_000);
     nano.state.availability = 'available';
     visible.value = false;

@@ -1,0 +1,202 @@
+// Settings (/app/settings; UI-SPEC §13): the page's status strip, whose text button reads
+// "Workspace" here, then the h1 "Settings" and one column of section cards. This plan builds S1, On-
+// device AI (the OnDeviceCard in every §12 state, without "Keep using the cloud", and "Check
+// availability again"), and S6, This build (W19's line and "Keyboard shortcuts"); plan 03-11 adds S2
+// to S5 between them. The page boots the same runtime and shell as the Workspace, so a ticket open
+// there is untouched, and the strip's link lands on #on-device-ai.
+import { useEffect, useId, useState } from 'preact/hooks';
+import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
+import { pageShell, updateOpened } from '../app/page-shell.ts';
+import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { readShell } from '../app/shell-state.ts';
+import { errorCode, reportFailure } from '../platform/errors.ts';
+import { hasJudgeToken } from '../platform/judge-token.ts';
+import { swUpdate } from '../platform/sw-update.ts';
+import { NoticeStack } from '../workspace/notice-stack.tsx';
+import { type Notice, type NoticeId, shellNotices } from '../workspace/notices.ts';
+import { OnDeviceCard, type WarmUp } from '../workspace/on-device-card.tsx';
+import { onDeviceState } from '../workspace/on-device-state.ts';
+import { SHORTCUTS_ID, ShortcutsPopover } from '../workspace/shortcuts-popover.tsx';
+import { StatusStrip } from '../workspace/status-strip.tsx';
+import { stripItems } from '../workspace/strip-items.ts';
+import { TermHelp } from '../workspace/term-help.tsx';
+import { TestAdapterBand } from '../workspace/test-band.tsx';
+import './settings.css';
+
+type Boot =
+  | { kind: 'starting' }
+  | { kind: 'ready'; runtime: WorkspaceRuntime }
+  | { kind: 'failed'; storage: boolean };
+
+// W19: which answers this build gives.
+function buildLine(adapterKind: WorkspaceRuntime['adapterKind']): string {
+  return adapterKind === 'scripted'
+    ? 'Test build: answers come from a scripted adapter, not Gemini.'
+    : 'Live: answers come from Gemini Nano and Gemini through Firebase AI Logic.';
+}
+
+// Plan 03-10 keeps the last warm-up in meta warmup:last ({ coldMs, warmFirstTextMs, at }); O2 shows
+// it once both times are measured.
+async function readWarmUp(runtime: WorkspaceRuntime): Promise<WarmUp | null> {
+  try {
+    const value = (await runtime.db.get('meta', 'warmup:last'))?.value;
+    if (typeof value !== 'object' || value === null) return null;
+    const { coldMs, warmFirstTextMs } = value as Record<string, unknown>;
+    return typeof coldMs === 'number' &&
+      Number.isFinite(coldMs) &&
+      typeof warmFirstTextMs === 'number' &&
+      Number.isFinite(warmFirstTextMs)
+      ? { coldMs, warmMs: warmFirstTextMs }
+      : null;
+  } catch (error) {
+    reportFailure('warm-up read', error);
+    return null;
+  }
+}
+
+// A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
+// waiting version, and any other "Reload Ratchet" reloads the page.
+function runNoticeAction(notice: Notice): void {
+  if (notice.action === 'update') void swUpdate.reload();
+  else if (notice.action === 'reload') location.reload();
+}
+
+export function Settings() {
+  const [boot, setBoot] = useState<Boot>({ kind: 'starting' });
+  const [warmUp, setWarmUp] = useState<WarmUp | null>(null);
+  // Panel-only links keep the ?surface=panel hint (§7).
+  const [panelHint] = useState(
+    () => new URLSearchParams(location.search).get('surface') === 'panel',
+  );
+  // Whether a judge token is stored, read once: saving or removing one reloads the page (D-28).
+  const [judgeToken] = useState(() => hasJudgeToken());
+  const [focusRequest, setFocusRequest] = useState<{ id: NoticeId } | null>(null);
+  const onDeviceId = useId();
+  const buildId = useId();
+
+  useEffect(() => {
+    let live = true;
+    startWorkspace().then(
+      (runtime) => {
+        if (!live) return;
+        pageShell.attach(runtime);
+        setBoot({ kind: 'ready', runtime });
+        void runtime.probeAvailability();
+      },
+      (error: unknown) => {
+        console.error(`Ratchet: Settings failed to start (${errorCode(error)})`);
+        if (live) setBoot({ kind: 'failed', storage: error instanceof StorageUnavailable });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // The strip's on-device link names #on-device-ai; the browser's own jump ran before this page
+  // drew it.
+  useEffect(() => {
+    if (location.hash === '#on-device-ai')
+      document.getElementById('on-device-ai')?.scrollIntoView();
+  }, []);
+
+  useEffect(() => {
+    if (focusRequest === null) return;
+    document.querySelector<HTMLElement>(`[data-notice="${focusRequest.id}"]`)?.focus();
+  }, [focusRequest]);
+
+  const runtime = boot.kind === 'ready' ? boot.runtime : null;
+  const availability = runtime?.availability.value ?? 'checking';
+  // The last warm-up, once Nano is ready.
+  useEffect(() => {
+    if (runtime === null || availability !== 'available') return;
+    let live = true;
+    void readWarmUp(runtime).then((value) => {
+      if (live) setWarmUp(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [runtime, availability]);
+
+  const shellView = readShell(pageShell);
+  const surface = panelHint ? 'panel' : 'tab';
+  const notices = shellNotices(
+    {
+      ...shellView,
+      judgeToken,
+      updateOpened: updateOpened.value,
+      updateFailed: swUpdate.failed.value,
+      workspaceFailed: boot.kind === 'failed' && !boot.storage,
+      start: [],
+    },
+    null,
+  );
+  const state =
+    runtime === null
+      ? null
+      : onDeviceState({ ...runtime.onDevice.value, availability, now: runtime.clock.now() });
+
+  return (
+    <>
+      <TestAdapterBand adapterKind={runtime?.adapterKind ?? null} />
+      <StatusStrip
+        items={stripItems(shellView, surface)}
+        page="settings"
+        surface={surface}
+        onOpenUpdate={() => {
+          updateOpened.value = true;
+          setFocusRequest({ id: 'update' });
+        }}
+        onFocusNotice={(id) => setFocusRequest({ id })}
+      />
+      <main class="settings">
+        <h1 class="settings-title">Settings</h1>
+        <NoticeStack notices={notices} onAction={runNoticeAction} class="settings-notices" />
+        <section
+          id="on-device-ai"
+          class="card settings-section"
+          aria-labelledby={`${onDeviceId}-title`}
+        >
+          <h2 class="card-title">
+            <span id={`${onDeviceId}-title`}>On-device AI</span>
+            <TermHelp term="On-device AI" />
+          </h2>
+          <OnDeviceCard
+            id={state?.id ?? 'O1'}
+            progress={runtime?.onDevice.value.progress ?? null}
+            where="settings"
+            warmUp={warmUp}
+            // Synchronously inside the click: the download starts within the gesture (D-27).
+            onEnable={() => void runtime?.enableOnDevice()}
+          />
+          <p class="settings-actions">
+            <button
+              type="button"
+              class="text-button"
+              onClick={() => void runtime?.probeAvailability()}
+            >
+              Check availability again
+            </button>
+          </p>
+        </section>
+        <section class="card settings-section" aria-labelledby={`${buildId}-title`}>
+          <h2 id={`${buildId}-title`} class="card-title">
+            This build
+          </h2>
+          {runtime === null ? (
+            <span class="skeleton-line" aria-hidden="true" />
+          ) : (
+            <p class="settings-line">{buildLine(runtime.adapterKind)}</p>
+          )}
+          <p class="settings-actions">
+            <button type="button" class="text-button" popovertarget={SHORTCUTS_ID}>
+              Keyboard shortcuts
+            </button>
+          </p>
+        </section>
+      </main>
+      <ShortcutsPopover />
+    </>
+  );
+}

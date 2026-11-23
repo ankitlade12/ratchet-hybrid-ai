@@ -17,7 +17,11 @@ import type { WorkspaceView } from './view-model.ts';
 
 export type PracticeMeterProps = {
   view: WorkspaceView;
-  runtime: Pick<WorkspaceRuntime, 'stores' | 'versionKeys' | 'availability' | 'policy'> | null;
+  // With onDevice, this page's download shows with its percent (plan 03-08).
+  runtime:
+    | (Pick<WorkspaceRuntime, 'stores' | 'versionKeys' | 'availability' | 'policy'> &
+        Partial<Pick<WorkspaceRuntime, 'onDevice'>>)
+    | null;
   // Fixture mode (no runtime): the snapshot a live meter would read.
   snapshot?: Pick<TrustSnapshot, 'bound' | 'n' | 'agree' | 'demoted'> | null;
   interactive: boolean;
@@ -42,11 +46,16 @@ export function PracticeMeter({ view, runtime, snapshot, interactive }: Practice
   }, [runtime, changed]);
 
   const policy = recordPolicy(runtime?.policy.snapshot() ?? null);
+  // A download this page follows reads as downloading, with its percent, even before Chrome's own
+  // availability says so (§12, W10).
+  const facts = runtime?.onDevice?.value;
+  const following = facts?.startedHere === true;
   const meter = meterLines({
     view,
     snapshot: runtime === null ? (snapshot ?? null) : live,
     policy,
-    availability: runtime?.availability.value ?? null,
+    availability: following ? 'downloading' : (runtime?.availability.value ?? null),
+    download: following ? (facts?.progress ?? null) : null,
   });
   const loading = meter.lines.length === 0;
   return (

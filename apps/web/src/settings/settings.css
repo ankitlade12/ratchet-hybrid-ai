@@ -1,0 +1,50 @@
+/* Settings (UI-SPEC §13), tokens only: the h1, then one column of section cards 32px apart. In the
+   panel it keeps the Workspace's single column and 16px page padding; in a tab the column is at
+   most 720px [UIR]. Plan 03-11 adds its sections between On-device AI and This build. */
+
+.settings {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .settings {
+    max-width: 720px;
+    padding: var(--space-4);
+  }
+}
+
+.settings-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+}
+
+.settings-notices {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* A section's own parts: the title, its content 8px below, its actions 16px below that. */
+.settings-section {
+  gap: var(--space-2);
+  scroll-margin-block-start: var(--space-3);
+}
+
+.settings-line {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.settings-actions {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}

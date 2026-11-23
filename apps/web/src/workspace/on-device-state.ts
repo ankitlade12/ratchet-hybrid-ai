@@ -51,23 +51,41 @@ export const DONE_SHOWS_MS = 6_000;
 // is stale (its page closed or its download stopped), and the consent card is back.
 export const OWNER_FRESH_MS = 2 * 60_000;
 
-// Contract stub (03-08 Task 3 RED).
-export function parseOwner(_value: unknown): DownloadOwner | null {
-  return null;
+const MAX_SURFACE = 64;
+
+// download:owner as stored: another context wrote it, so only its exact shape is read, and nothing
+// else it may hold reaches the page.
+export function parseOwner(value: unknown): DownloadOwner | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { surface, at } = value as Record<string, unknown>;
+  if (typeof surface !== 'string' || surface === '' || surface.length > MAX_SURFACE) return null;
+  if (typeof at !== 'number' || !Number.isFinite(at)) return null;
+  return { surface, at };
 }
 
-// Contract stub (03-08 Task 3 RED).
-export function quarterReached(_progress: number): 0 | 25 | 50 | 75 | 100 {
-  return 0;
+const QUARTERS = [0, 25, 50, 75, 100] as const;
+
+// The last quarter the download has reached, so 25%, 50%, 75% and 100% are each said once.
+export function quarterReached(progress: number): (typeof QUARTERS)[number] {
+  if (!Number.isFinite(progress) || progress <= 0) return 0;
+  return QUARTERS[Math.min(4, Math.floor(progress * 4 + 1e-9))] ?? 0;
 }
 
 // What the polite region says as a download moves (§12, §15.4): its start, each quarter, unpacking
-// and ready, and nothing in between.
+// and ready, and nothing in between. The words are the card's and the strip's.
 export type DownloadMoment = 'start' | 25 | 50 | 75 | 100 | 'unpacking' | 'ready';
 
-// Contract stub (03-08 Task 3 RED).
-export function downloadAnnouncement(_moment: DownloadMoment): string {
-  return '';
+export function downloadAnnouncement(moment: DownloadMoment): string {
+  switch (moment) {
+    case 'start':
+      return 'Downloading on-device AI.';
+    case 'unpacking':
+      return 'Almost done. Chrome is unpacking the model.';
+    case 'ready':
+      return 'On-device AI ready. Nano starts practicing on your next ticket.';
+    default:
+      return `Downloading on-device AI: ${moment}%`;
+  }
 }
 
 // §12's last column: the states the Workspace shows a card for. O8 is one line in the empty state
@@ -86,9 +104,15 @@ const IN_WORKSPACE: Readonly<Record<OnDeviceId, boolean>> = {
   O11: true,
 };
 
+// "Keep using the cloud" hides only the offer (O4), and only in the Workspace: a removed model, a
+// download under way or a stopped one is still news there, and Settings shows every state.
 export function onDeviceState(input: OnDeviceInput): OnDeviceState {
   const id = stateId(input);
-  return { id, inWorkspace: IN_WORKSPACE[id] };
+  return { id, inWorkspace: id === 'O4' ? !input.hiddenInWorkspace : IN_WORKSPACE[id] };
+}
+
+function ownerFresh({ owner, now }: OnDeviceInput): boolean {
+  return owner !== null && now - owner.at < OWNER_FRESH_MS;
 }
 
 function stateId(input: OnDeviceInput): OnDeviceId {
@@ -103,10 +127,12 @@ function stateId(input: OnDeviceInput): OnDeviceId {
       break;
   }
   // Downloadable or downloading. This page's own download shows its progress; at 1, before Chrome
-  // reports the model available, Chrome is still unpacking it.
+  // reports the model available, Chrome is still unpacking it. Another context's download is under
+  // way when Chrome says so, or, in the moment before it does, when that context's record is fresh.
   if (input.startedHere) return input.progress !== null && input.progress >= 1 ? 'O6' : 'O5';
   if (input.availability === 'downloading') return 'O7';
   if (input.error) return 'O10';
+  if (ownerFresh(input)) return 'O7';
   return input.wasAvailable ? 'O9' : 'O4';
 }
 

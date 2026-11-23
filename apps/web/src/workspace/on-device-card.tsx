@@ -1,36 +1,99 @@
-// The OnDeviceCard (UI-SPEC §12, §9.11; ONB-01, ONB-02, D-26, D-27): on-device AI's honest state,
-// and the one click that downloads Gemini Nano. In the Workspace it is its own card above the paste
-// well or the ticket, in the states §12 shows there, its title followed by the "On-device AI" term
-// help. In Settings it fills the On-device AI section, whose title carries that help, so it adds no
-// card of its own. Every word is §12's. Fixture-safe: no data access; the page passes the state and
-// the click, and the click must start the download synchronously (D-27).
-import { useId, useRef } from 'preact/hooks';
+// The OnDeviceCard (UI-SPEC §12, §9.11; ONB-01 to ONB-03, D-26, D-27): on-device AI's honest
+// state, and the one click that downloads Gemini Nano. In the Workspace it is its own card above
+// the paste well or the ticket, in the states §12 shows there, its title followed by the
+// "On-device AI" term help, and the offer can be set aside with "Keep using the cloud". In Settings
+// it fills the On-device AI section, whose title carries the term help, so it adds no card of its
+// own, shows every state, and never offers "Keep using the cloud". Every word is §12's. Fixture-
+// safe: no data access; the page passes the state and the actions, and "Enable on-device AI" and
+// "Show progress" must start the download synchronously in their click (D-27).
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { isMac } from '../platform/keyboard.ts';
+import { formatLatency } from './format.ts';
+import { announce } from './live-regions.tsx';
 import { downloadPercent, type OnDeviceId } from './on-device-state.ts';
 import { TermHelp } from './term-help.tsx';
 import './on-device-card.css';
+
+// Web pages can't link to it, so the card offers to copy it (O8).
+export const ON_DEVICE_INTERNALS = 'chrome://on-device-internals';
+
+// The last warm-up (plan 03-10's warmup:last): the cold start and the next answer's first text.
+export type WarmUp = { coldMs: number; warmMs: number };
 
 export type OnDeviceCardProps = {
   id: OnDeviceId;
   // The monitor's 0 to 1 value while this page follows the download.
   progress: number | null;
   where: 'workspace' | 'settings';
-  // "Enable on-device AI".
+  warmUp?: WarmUp | null;
+  // "Enable on-device AI" and "Show progress".
   onEnable(): void;
+  // "Keep using the cloud", in the Workspace only.
+  onKeepCloud?(): void;
 };
 
-type Copy = { title: string; body: string | null };
+type Action = 'enable' | 'show-progress' | 'copy-address';
+type Copy = { title: string; body: readonly string[]; action: Action | null };
 
-const COPY: Partial<Record<OnDeviceId, Copy>> = {
+const MEANWHILE = 'The cloud answers every ticket meanwhile.';
+const ENABLE = 'Enable on-device AI';
+const COPIED_MS = 2_000;
+
+const COPY: Readonly<Record<Exclude<OnDeviceId, 'O1' | 'O5'>, Copy>> = {
+  O2: { title: 'On-device AI ready', body: ['Gemini Nano runs on this device.'], action: null },
+  O3: {
+    title: 'Warming up on-device AI',
+    body: ['The first answer after opening takes longer while Chrome loads the model.'],
+    action: null,
+  },
   O4: {
     title: 'Run tickets on this device',
-    body: 'Ratchet can download Gemini Nano so tickets get answered on this device, even offline. The download is about 4 GB. Chrome needs 22 GB of free disk space and an unmetered connection, not a phone hotspot or metered Wi-Fi. The cloud answers every ticket meanwhile.',
+    body: [
+      `Ratchet can download Gemini Nano so tickets get answered on this device, even offline. The download is about 4 GB. Chrome needs 22 GB of free disk space and an unmetered connection, not a phone hotspot or metered Wi-Fi. ${MEANWHILE}`,
+    ],
+    action: 'enable',
   },
-  O5: { title: 'Downloading on-device AI', body: null },
-  O6: { title: 'Unpacking on-device AI', body: 'Almost done. Chrome is unpacking the model.' },
-  O11: { title: 'On-device AI ready', body: 'Nano starts practicing on your next ticket.' },
+  O6: {
+    title: 'Unpacking on-device AI',
+    body: ['Almost done. Chrome is unpacking the model.'],
+    action: null,
+  },
+  O7: {
+    title: 'On-device AI is downloading',
+    body: ['The download started in another Ratchet tab or panel.'],
+    action: 'show-progress',
+  },
+  // The requirements in their fixed order; Requirements adds where to see why.
+  O8: {
+    title: 'On-device AI isn’t available in this browser',
+    body: [
+      'Ratchet needs desktop Chrome 148 or later with 22 GB of free disk space, and 16 GB of RAM with 4 or more CPU cores or a GPU with more than 4 GB of memory.',
+      MEANWHILE,
+    ],
+    action: 'copy-address',
+  },
+  O9: {
+    title: 'On-device AI was removed',
+    body: [
+      'The model isn’t on this device anymore. Chrome can remove it when disk space runs low. Download it again to keep answering on this device.',
+    ],
+    action: 'enable',
+  },
+  O10: {
+    title: 'The download stopped',
+    body: [
+      'Check your connection and free disk space, then try again. The cloud answers meanwhile.',
+    ],
+    action: 'enable',
+  },
+  O11: {
+    title: 'On-device AI ready',
+    body: ['Nano starts practicing on your next ticket.'],
+    action: null,
+  },
 };
 
-// §9.11: a 4 px track; determinate while downloading, a sweeping segment while Chrome unpacks.
+// §9.11: a 4px track; determinate while downloading, a sweeping segment while Chrome unpacks.
 function ProgressBar({ percent, labelledBy }: { percent: number | null; labelledBy: string }) {
   if (percent === null) {
     return (
@@ -59,22 +122,97 @@ function ProgressBar({ percent, labelledBy }: { percent: number | null; labelled
   );
 }
 
-export function OnDeviceCard({ id, progress, where, onEnable }: OnDeviceCardProps) {
+// §9.12's check, as on "Copied".
+function CheckGlyph() {
+  return (
+    <svg class="on-device-check" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path
+        d="M2 6.5 4.75 9.25 10 3.5"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.75"
+        stroke-linecap="square"
+      />
+    </svg>
+  );
+}
+
+// O8's requirements, in their fixed order, then where to see why, the address selectable whole
+// (edge ONB-01 ordering).
+function Requirements({ address }: { address: (element: HTMLElement | null) => void }) {
+  return (
+    <p class="on-device-body">
+      {COPY.O8.body[0]} To see why, open{' '}
+      <span ref={address} class="on-device-address">
+        {ON_DEVICE_INTERNALS}
+      </span>{' '}
+      in a new tab.
+    </p>
+  );
+}
+
+export function OnDeviceCard({
+  id,
+  progress,
+  where,
+  warmUp = null,
+  onEnable,
+  onKeepCloud,
+}: OnDeviceCardProps) {
   const titleId = useId();
   const root = useRef<HTMLElement | null>(null);
+  const address = useRef<HTMLElement | null>(null);
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const keep = (element: HTMLElement | null) => {
     root.current = element;
   };
-  const copy = COPY[id];
-  if (copy === undefined) return null;
-  const percent = downloadPercent(progress);
+  useEffect(() => {
+    if (copy !== 'copied') return;
+    const timer = setTimeout(() => setCopy('idle'), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copy]);
+
   const inWorkspace = where === 'workspace';
   const Title = inWorkspace ? 'h2' : 'h3';
+  if (id === 'O1') {
+    // Settings only: its rows until the first probe answers (§13 loading).
+    return inWorkspace ? null : (
+      <div class="on-device-state" aria-busy="true" data-state={id}>
+        <span class="skeleton-line" />
+        <span class="skeleton-line" />
+      </div>
+    );
+  }
+  const percent = downloadPercent(progress);
+  const text = id === 'O5' ? null : COPY[id];
+  const title = text?.title ?? 'Downloading on-device AI';
+  const action = text?.action ?? null;
+
+  // The click that starts or follows the download; the button goes with this state, so the
+  // keyboard keeps its place on the card.
+  function enable(): void {
+    onEnable();
+    root.current?.focus();
+  }
+
+  async function copyAddress(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(ON_DEVICE_INTERNALS);
+      setCopy('copied');
+      announce('Address copied.');
+    } catch {
+      // The address is selected instead, for the agent's own copy.
+      const element = address.current;
+      const selection = globalThis.getSelection?.();
+      if (element !== null && selection) selection.selectAllChildren(element);
+      setCopy('failed');
+    }
+  }
 
   const content = (
     <>
       <Title class="on-device-title">
-        <span id={titleId}>{copy.title}</span>
+        <span id={titleId}>{title}</span>
         {inWorkspace && <TermHelp term="On-device AI" />}
       </Title>
       {id === 'O5' && (
@@ -86,20 +224,63 @@ export function OnDeviceCard({ id, progress, where, onEnable }: OnDeviceCardProp
         </>
       )}
       {id === 'O6' && <ProgressBar percent={null} labelledBy={titleId} />}
-      {copy.body !== null && <p class="on-device-body">{copy.body}</p>}
-      {id === 'O4' && (
-        <div class="on-device-actions">
-          <button
-            type="button"
-            class="button button-secondary"
-            onClick={() => {
-              onEnable();
-              // The button goes with this state; the keyboard keeps its place on the card.
-              root.current?.focus();
+      {id === 'O8' ? (
+        <>
+          <Requirements
+            address={(element) => {
+              address.current = element;
             }}
-          >
-            Enable on-device AI
-          </button>
+          />
+          <p class="on-device-body">{COPY.O8.body[1]}</p>
+        </>
+      ) : (
+        text?.body.map((line) => (
+          <p key={line} class="on-device-body">
+            {line}
+          </p>
+        ))
+      )}
+      {id === 'O2' && warmUp !== null && (
+        <p class="on-device-body num">
+          Last warm-up: {formatLatency(warmUp.coldMs)} cold, {formatLatency(warmUp.warmMs)} warm.
+        </p>
+      )}
+      {copy === 'failed' && id === 'O8' && (
+        <div class="notice notice-caution on-device-note" role="status">
+          <p>
+            <strong>Couldn’t copy automatically.</strong> The address is selected: press{' '}
+            {isMac() ? '⌘C' : 'Ctrl+C'} to copy it.
+          </p>
+        </div>
+      )}
+      {(action !== null || (id === 'O4' && inWorkspace)) && (
+        <div class="on-device-actions">
+          {(action === 'enable' || action === 'show-progress') && (
+            <button type="button" class="button button-secondary" onClick={enable}>
+              {action === 'enable' ? ENABLE : 'Show progress'}
+            </button>
+          )}
+          {action === 'copy-address' && (
+            <button
+              type="button"
+              class="button button-secondary"
+              onClick={() => void copyAddress()}
+            >
+              {copy === 'copied' ? (
+                <>
+                  <CheckGlyph />
+                  Copied
+                </>
+              ) : (
+                'Copy address'
+              )}
+            </button>
+          )}
+          {id === 'O4' && inWorkspace && onKeepCloud !== undefined && (
+            <button type="button" class="text-button" onClick={onKeepCloud}>
+              Keep using the cloud
+            </button>
+          )}
         </div>
       )}
     </>

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   formatCount,
+  formatLatency,
   formatNeeded,
   formatSeconds,
   formatTime,
@@ -46,6 +47,12 @@ describe('numbers (UI-SPEC §17.4)', () => {
     expect(formatSeconds(8000)).toBe('8 s');
     expect(formatSeconds(7500)).toBe('8 s');
     expect(formatSeconds(3000)).toBe('3 s');
+  });
+
+  test('formatLatency keeps one decimal, as measured latencies read (§17.4)', () => {
+    expect(formatLatency(11_400)).toBe('11.4 s');
+    expect(formatLatency(480)).toBe('0.5 s');
+    expect(formatLatency(3_000)).toBe('3.0 s');
   });
 
   test('modelDisplayName names the pinned models and nothing else', () => {

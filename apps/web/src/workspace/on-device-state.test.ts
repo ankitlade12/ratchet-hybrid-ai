@@ -1,4 +1,7 @@
+import { h } from 'preact';
+import { renderToString } from 'preact-render-to-string';
 import { describe, expect, test } from 'vitest';
+import { OnDeviceCard } from './on-device-card.tsx';
 import {
   DONE_SHOWS_MS,
   downloadAnnouncement,
@@ -176,5 +179,40 @@ describe('the download’s milestones (§12, §15.4)', () => {
     expect(downloadAnnouncement('ready')).toBe(
       'On-device AI ready. Nano starts practicing on your next ticket.',
     );
+  });
+});
+
+describe('the card’s words (§12)', () => {
+  function card(id: Parameters<typeof OnDeviceCard>[0]['id'], where: 'workspace' | 'settings') {
+    return renderToString(
+      h(OnDeviceCard, { id, progress: null, where, onEnable: () => {}, onKeepCloud: () => {} }),
+    );
+  }
+
+  test('unavailable lists the requirements in their fixed order, then where to see why (edge ONB-01 ordering)', () => {
+    const html = card('O8', 'settings');
+    const order = [
+      'desktop Chrome 148 or later',
+      '22 GB of free disk space',
+      '16 GB of RAM with 4 or more CPU cores or a GPU with more than 4 GB of memory',
+      'chrome://on-device-internals',
+      'The cloud answers every ticket meanwhile.',
+      'Copy address',
+    ].map((part) => html.indexOf(part));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  test('the offer is a secondary button, never the brand fill, and only the Workspace can set it aside', () => {
+    const workspace = card('O4', 'workspace');
+    expect(workspace).toContain('class="button button-secondary">Enable on-device AI</button>');
+    expect(workspace).not.toContain('button-primary');
+    expect(workspace).toContain('Keep using the cloud');
+    expect(card('O4', 'settings')).not.toContain('Keep using the cloud');
+  });
+
+  test('the Workspace shows no card while checking; Settings shows its loading rows', () => {
+    expect(card('O1', 'workspace')).toBe('');
+    expect(card('O1', 'settings')).toContain('skeleton-line');
   });
 });
