@@ -386,3 +386,211 @@ test('an edited draft is kept on the ticket and comes back after a reload, marke
   await expect(again.getByText('Edited', { exact: true })).toBeVisible();
   await expect(again.getByText('Draft check: nothing to flag.', { exact: true })).toBeVisible();
 });
+
+// The charged-twice sample's answer on the device: Medium, with the urgency cue (W9).
+const STOVE = JSON.stringify({
+  category: 'billing_charge',
+  urgency: 'medium',
+  sentiment: 'negative',
+  order_id: 'NWO-30417',
+  product: 'Alder Camp Stove',
+  customer_name: 'Grace Whitfield',
+  amount: '$89.00',
+});
+const STOVE_DRAFT = [
+  'Hello Grace,',
+  '',
+  'Thanks for letting us know about the two charges on order NWO-30417. We’re looking into it now.',
+  '',
+  'Best regards,',
+  'Sam',
+].join('\n');
+
+test('a Copy within 5 s of the answer is kept on the ticket but doesn’t review it (D-19, W12)', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'available',
+    calls: [
+      { task: 'triage', tier: 'device', text: KETTLE, chunks: 2, delayMs: 20 },
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 20 },
+      { task: 'draft', tier: 'cloud', text: CLEAN_DRAFT, chunks: 2, delayMs: 20 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  await expect(card.getByRole('textbox', { name: 'Draft reply' })).toHaveValue(CLEAN_DRAFT);
+  // The draft receipt: who drafted, where its text went, and Nano's drafts so far.
+  await expect(
+    card.getByText('Scripted: drafted by Gemini in the cloud', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    card.getByText('Text sent to the cloud for the draft', { exact: true }),
+  ).toBeVisible();
+  await expect(card.getByText('Nano’s drafts: learning (n=0)', { exact: true })).toBeVisible();
+
+  await card.getByRole('button', { name: /^Copy draft/ }).click();
+  await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const record = page.getByRole('region', { name: 'Triage' });
+  await expect(record.getByText('Not reviewed', { exact: true })).toBeVisible();
+  await expect(record.getByText(/^Copied \d{1,2}:\d{2} [AP]M$/)).toBeVisible();
+  await expect(
+    record.getByText('This ticket doesn’t count yet: it was copied within 5 s of the answer.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  // Every Copy is on the ticket's row, with whether it counted.
+  expect((await storedRow(page))?.copies).toEqual([{ at: expect.any(Number), counted: false }]);
+});
+
+test('a clipboard that refuses the draft selects it, and copying all of it by hand counts as Copy (W11)', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      value: () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError')),
+    });
+  });
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 20 },
+      { task: 'draft', tier: 'cloud', text: CLEAN_DRAFT, chunks: 2, delayMs: 20 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  const editor = card.getByRole('textbox', { name: 'Draft reply' });
+  await expect(editor).toHaveValue(CLEAN_DRAFT);
+  await card.getByRole('button', { name: /^Copy draft/ }).click();
+  await expect(
+    card.getByText(
+      /^Couldn’t copy automatically\. The draft is selected: press (⌘C|Ctrl\+C) to copy it\.$/,
+    ),
+  ).toBeVisible();
+  await expect(editor).toBeFocused();
+  expect(await selectedText(page)).toBe(CLEAN_DRAFT);
+  expect((await storedRow(page))?.copies).toEqual([]);
+
+  // Part of the draft never counts.
+  await editor.evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(0, 9));
+  await page.keyboard.press('ControlOrMeta+KeyC');
+  await page.waitForTimeout(300);
+  expect((await storedRow(page))?.copies).toEqual([]);
+  await expect(card.getByRole('button', { name: 'Copied' })).toHaveCount(0);
+
+  // All of it does.
+  await editor.evaluate((area: HTMLTextAreaElement) => area.select());
+  await page.keyboard.press('ControlOrMeta+KeyC');
+  await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect.poll(async () => (await storedRow(page))?.copies).toHaveLength(1);
+  await expect(card.getByText(/^Couldn’t copy automatically/)).toHaveCount(0);
+});
+
+test('Regenerate over an edited draft asks first, and Keep my draft keeps the edit (W11)', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 20 },
+      { task: 'draft', tier: 'cloud', text: CLEAN_DRAFT, chunks: 2, delayMs: 20 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  const editor = card.getByRole('textbox', { name: 'Draft reply' });
+  await expect(editor).toHaveValue(CLEAN_DRAFT);
+  // Explain this draft gives the route and what counts toward draft trust.
+  await card.getByRole('button', { name: 'Explain this draft' }).click();
+  await expect(
+    card.getByText('Gemini drafted in the cloud because the cloud answered the triage.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(card.getByText(/^Only Nano’s drafts count toward draft trust\./)).toContainText(
+    'with at most 30% of its words changed',
+  );
+
+  const edited = `${CLEAN_DRAFT}\nP.S. Thanks for your patience.`;
+  await editor.fill(edited);
+  await card.getByRole('button', { name: 'Regenerate in cloud' }).click();
+  await expect(
+    card.getByText('Replace your edited draft with a new cloud draft?', { exact: true }),
+  ).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Keep my draft' })).toBeFocused();
+  await card.getByRole('button', { name: 'Keep my draft' }).click();
+  await expect(editor).toHaveValue(edited);
+  await expect(card.getByText('Edited', { exact: true })).toBeVisible();
+
+  await card.getByRole('button', { name: 'Regenerate in cloud' }).click();
+  await expect(card.getByRole('button', { name: 'Keep my draft' })).toBeVisible();
+  await card.getByRole('button', { name: 'Regenerate in cloud' }).click();
+  await expect(
+    card.getByText('Scripted: regenerated by Gemini in the cloud', { exact: true }),
+  ).toBeVisible();
+  await expect(editor).toHaveValue(CLEAN_DRAFT);
+  await expect(card.getByText('Edited', { exact: true })).toHaveCount(0);
+  await expect(
+    card.getByText('Text sent to the cloud for 2 drafts', { exact: true }),
+  ).toBeVisible();
+});
+
+test('offline, a draft copied before its urgency check came back reads as copied in Changed after review, after the agent moved on (D-24)', async ({
+  page,
+  context,
+}) => {
+  await script(page, {
+    availability: 'available',
+    calls: [
+      {
+        task: 'triage',
+        tier: 'device',
+        match: 'charged twice',
+        text: STOVE,
+        chunks: 3,
+        delayMs: 50,
+      },
+      { task: 'triage', tier: 'device', text: KETTLE, chunks: 2, delayMs: 50 },
+      { task: 'draft', tier: 'device', text: STOVE_DRAFT, chunks: 2, delayMs: 30 },
+      { task: 'urgency_check', tier: 'cloud', text: '{"urgency":"high"}', firstDelayMs: 300 },
+      // Each answer Nano gave offline is unverified, so it gets a cloud double-check too (D-43).
+      { task: 'triage', tier: 'cloud', match: 'charged twice', text: STOVE, firstDelayMs: 600 },
+      { task: 'triage', tier: 'cloud', text: KETTLE, firstDelayMs: 600 },
+    ],
+  });
+  await installOffline(page, context);
+  await page.getByRole('button', { name: /^Two charges on my card for one order/ }).click();
+  const record = page.getByRole('region', { name: 'Triage' });
+  await expect(
+    record.getByRole('button', { name: 'Urgency: High, unverified. Change urgency' }),
+  ).toBeVisible();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  await expect(card.getByRole('textbox', { name: 'Draft reply' })).toHaveValue(STOVE_DRAFT);
+  // Copied within 5 s of the answer: the ticket isn't reviewed, so its check still runs.
+  await card.getByRole('button', { name: /^Copy draft/ }).click();
+  await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(record.getByText('Not reviewed', { exact: true })).toBeVisible();
+
+  // The agent moves on to another ticket.
+  await page.getByRole('button', { name: /^New ticket/ }).click();
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  await expect(
+    page.getByRole('region', { name: 'Ticket' }).getByText('Kettle arrived broken'),
+  ).toBeVisible();
+
+  await context.setOffline(false);
+  const changed = page.getByRole('region', { name: /^Changed after review/ });
+  const raise = changed.locator('.changed-item').filter({ hasText: /^Urgency raised/ });
+  await expect(raise).toHaveCount(1);
+  await expect(raise).toContainText(/^Urgency raised: Medium\s*to\s*High/);
+  await expect(raise).toContainText('Billing charge · NWO-30417');
+  await expect(raise).toContainText('Draft already copied: update the priority in your help desk.');
+});

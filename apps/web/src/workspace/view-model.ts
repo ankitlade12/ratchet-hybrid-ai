@@ -552,9 +552,15 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
       const draft = view.draft ?? noDraft();
       return { ...view, draft: { ...draft, regenerations: draft.regenerations + 1 } };
     }
-    case 'draft.started':
+    case 'draft.started': {
       // A new draft: the text starts over, what failed before it no longer applies, and the
-      // agent's edits of the draft it replaces go with it.
+      // agent's edits of the draft it replaces go with it. A fallback keeps when the device draft
+      // it replaces started, for its explainer.
+      const before = view.draft;
+      const fallbackFrom =
+        event.reason === 'fallback' && before?.tier === 'device' && !before.done
+          ? before.startedAt
+          : null;
       return {
         ...view,
         draftEdit: null,
@@ -564,8 +570,10 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
           reason: event.reason,
           regenerations: view.draft?.regenerations ?? 0,
           startedAt: event.at,
+          fallbackFrom,
         },
       };
+    }
     case 'draft.delta':
       if (view.draft === null || view.draft.done) return view;
       return { ...view, draft: { ...view.draft, text: view.draft.text + event.text } };

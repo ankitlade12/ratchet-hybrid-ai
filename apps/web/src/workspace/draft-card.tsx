@@ -1,24 +1,36 @@
 // The draft card (WORK-04; UI-SPEC W11, W12, §18 loading and partial): the title "Draft reply", the
-// draft receipt's first line, then the draft itself. Skeleton lines until the first text, the
-// streaming text read-only and busy, then an editable draft with its unfilled placeholders marked,
-// the draft check 150 ms after each edit (D-12), "Copy draft" (primary, Mod+Shift+Enter) and
-// "Regenerate in cloud". Copying a flagged draft takes the one "Copy anyway" acknowledgment, which
-// holds until the flags change. The agent's edits are kept on the ticket's row, debounced (D-02). A
-// draft that couldn't run says why, with "Retry draft"; one that stopped when Ratchet closed offers
-// "Restart draft". Copy goes through the runtime, which writes the clipboard inside the click,
+// draft receipt (who drafted it, where its text went, Nano's draft trust beside a small whisker) with
+// "Explain this draft", then the draft itself. Skeleton lines until the first text, the streaming
+// text read-only and busy, then an editable draft with its unfilled placeholders marked, the draft
+// check 150 ms after each edit (D-12), "Copy draft" (primary, Mod+Shift+Enter) and "Regenerate in
+// cloud". Copying a flagged draft takes the one "Copy anyway" acknowledgment, which holds until the
+// flags change; a Regenerate over the agent's edits asks first. The agent's edits are kept on the
+// ticket's row, debounced (D-02). When the clipboard refuses the text, the draft is selected and a
+// copy of the whole of it by hand counts as Copy. A draft that couldn't run says why, with "Retry
+// draft"; one that stopped when Ratchet closed offers "Restart draft". Copy goes through the
+// runtime, which writes the clipboard inside the click, keeps the Copy on the ticket's row,
 // finalizes with D-19's strongest reason and records the draft outcome (D-11). Fixture-safe: types
 // from the router and the runtime, values only from dependency-free modules; with interactive false
 // it draws the same marks with no button, input or tabindex.
-import type { ReasonCode } from '@ratchet/router';
+import type { ReasonCode, TrustSnapshot } from '@ratchet/router';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
+import { POLICY } from '../../../../packages/router/src/policy.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { reportFailure } from '../platform/errors.ts';
 import { hasMod, isMac, shortcutHint } from '../platform/keyboard.ts';
 import { copyQuestion, type DraftFlag, draftFlags, flagLabel, flagsKey } from './draft-check.ts';
 import { DraftEditor, MarkedText } from './draft-editor.tsx';
-import { formatTime } from './format.ts';
+import { draftExplain, draftReceiptLines, draftSentence } from './draft-text.ts';
+import { recordPolicy } from './explain-text.ts';
+import { formatNeeded, formatTime } from './format.ts';
 import { InlineConfirm } from './inline-confirm.tsx';
 import { announce } from './live-regions.tsx';
+import { TermHelp } from './term-help.tsx';
+import { TrustWhisker } from './trust-whisker.tsx';
 import type { WorkspaceView } from './view-model.ts';
+
+export { type DraftLine, draftLine1 } from './draft-text.ts';
+
 import './receipt.css';
 import './draft-card.css';
 
@@ -48,11 +60,18 @@ export type DraftCardProps = {
     | 'retryDraft'
     | 'editDraft'
     | 'draftEditFailed'
+    | 'copiedByHand'
+    | 'stores'
+    | 'versionKeys'
+    | 'policy'
+    | 'availability'
   > | null;
   interactive: boolean;
   // The ticket's text was removed from this device after review (D-13).
   purged?: boolean;
   cloud?: DraftCloudState;
+  // Fixture mode (no runtime): the draft trust a live card would read (W11 line 3).
+  trust?: Pick<TrustSnapshot, 'bound' | 'n' | 'agree'> | null;
 };
 
 // The card's state (W11): before the answer, before the first text, streaming, done, a draft that
@@ -79,45 +98,6 @@ export function draftCardState(view: WorkspaceView, purged = false): DraftCardSt
   // The draft follows the answer at once (D-09): until its first text, it is starting.
   if (draft === null || draft.text === '') return { kind: 'starting' };
   return { kind: 'streaming' };
-}
-
-export type DraftLine = { dot: 'device' | 'cloud' | null; text: string };
-
-// The draft receipt's line 1 (W11): who is drafting or drafted, and why; null when there is no
-// draft to name. A scripted draft never passes as a live one (AF-17).
-export function draftLine1(view: WorkspaceView, scripted: boolean): DraftLine | null {
-  const line = liveLine1(view);
-  if (line === null || !scripted) return line;
-  return {
-    dot: line.dot,
-    text: /^(Nano|Gemini)\b/.test(line.text)
-      ? `Scripted: ${line.text}`
-      : `Scripted: ${line.text.charAt(0).toLowerCase()}${line.text.slice(1)}`,
-  };
-}
-
-function liveLine1(view: WorkspaceView): DraftLine | null {
-  const draft = view.draft;
-  const state = draftCardState(view);
-  if (state.kind !== 'starting' && state.kind !== 'streaming' && state.kind !== 'done') return null;
-  if (draft === null || draft.tier === null) return { dot: null, text: 'Starting the draft…' };
-  if (!draft.done) {
-    return draft.tier === 'device'
-      ? { dot: 'device', text: 'Nano is drafting on this device…' }
-      : { dot: 'cloud', text: 'Gemini is drafting in the cloud…' };
-  }
-  if (draft.reason === 'regenerate') {
-    return { dot: 'cloud', text: 'Regenerated by Gemini in the cloud' };
-  }
-  if (draft.reason === 'fallback') {
-    return {
-      dot: 'cloud',
-      text: 'Nano couldn’t draft this ticket, so Gemini drafted it in the cloud',
-    };
-  }
-  return draft.tier === 'device'
-    ? { dot: 'device', text: 'Drafted by Nano on this device' }
-    : { dot: 'cloud', text: 'Drafted by Gemini in the cloud' };
 }
 
 // A draft that couldn't run (W11): the notice's title and reason, and why "Retry draft" can't help
@@ -193,6 +173,9 @@ export function regenerateBlocked(
 // How long "Copied" replaces the button's label (W11).
 export const COPIED_MS = 2_000;
 
+// The heavy-edit ratio a fixture's explainer reads, with no runtime (the bundled default).
+const DRAFT_HEAVY_EDIT_RATIO = POLICY.draft_heavy_edit_ratio.default;
+
 // The draft check runs this long after the last edit (W11 [UIR]).
 export const CHECK_DELAY_MS = 150;
 
@@ -211,6 +194,24 @@ export function draftMeta(
 // E11 for the agent's edits (W11, UI-SPEC §18).
 export const UNSAVED_EDITS =
   'Your latest draft edits weren’t saved on this device. Copy the draft before closing the panel.';
+
+// W11's clipboard fallback: what the card says once the draft is selected for a copy by hand.
+export function clipboardFallback(mac = isMac()): string {
+  return `Couldn’t copy automatically. The draft is selected: press ${mac ? '⌘C' : 'Ctrl+C'} to copy it.`;
+}
+
+// A copy by hand counts only when its selection covers the whole draft, trimmed (W11).
+export function coversDraft(value: string, start: number, end: number): boolean {
+  const whole = value.trim();
+  return whole !== '' && value.slice(start, end).trim() === whole;
+}
+
+// W11's Regenerate over the agent's edits (UI-SPEC §17.1).
+export const REGENERATE_OVER_EDITS = {
+  question: 'Replace your edited draft with a new cloud draft?',
+  confirm: 'Regenerate in cloud',
+  keep: 'Keep my draft',
+} as const;
 
 function CheckGlyph() {
   return (
@@ -231,17 +232,80 @@ export function DraftCard(props: DraftCardProps) {
   return <Card key={props.view.ticketId} {...props} />;
 }
 
-function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }: DraftCardProps) {
+// Draft trust (D-11) as it stands now: read from the trust store on mount and again whenever this
+// ticket's draft trust changes, as the practice meter reads triage's.
+function useDraftTrust(view: WorkspaceView, runtime: DraftCardProps['runtime']) {
+  const [snapshot, setSnapshot] = useState<TrustSnapshot | null>(null);
+  const changed = view.trust.draft;
+  useEffect(() => {
+    if (runtime === null) return;
+    let current = true;
+    runtime.stores.trust.snapshot('draft', runtime.versionKeys.draft).then(
+      (next) => {
+        if (current) setSnapshot(next);
+      },
+      (error: unknown) => reportFailure('draft trust read', error),
+    );
+    return () => {
+      current = false;
+    };
+  }, [runtime, changed]);
+  return snapshot;
+}
+
+function Chevron() {
+  return (
+    <svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M2.75 4.5 6 7.75 9.25 4.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+    </svg>
+  );
+}
+
+function Card({
+  view,
+  runtime,
+  interactive,
+  purged = false,
+  cloud = CLOUD_OPEN,
+  trust = null,
+}: DraftCardProps) {
   const titleId = useId();
   const copyReasonId = useId();
   const regenerateReasonId = useId();
   const retryReasonId = useId();
+  const explainerId = useId();
   const card = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const live = interactive && runtime !== null;
   const draft = view.draft;
   const state = draftCardState(view, purged);
-  const line1 = draftLine1(view, runtime?.adapterKind === 'scripted');
+  // W11's draft receipt: who drafted, where the text went, and Nano's draft trust where Nano exists.
+  const liveTrust = useDraftTrust(view, runtime);
+  const policy = recordPolicy(runtime?.policy.snapshot() ?? null);
+  const availability = runtime?.availability.value ?? null;
+  const receipt = draftReceiptLines({
+    view,
+    scripted: runtime?.adapterKind === 'scripted',
+    trust: runtime === null ? trust : liveTrust,
+    policy,
+    nano:
+      availability === null
+        ? trust !== null
+        : availability !== 'unavailable' && availability !== 'checking',
+  });
+  const line1 = receipt.line1;
+  const trustWords = receipt.line3?.text ?? '';
+  const trustCut = trustWords.lastIndexOf(' ') + 1;
+  const trustHead = trustWords.slice(0, trustCut);
+  const trustTail = trustWords.slice(trustCut);
+  const explained = draftExplain(view, {
+    draftHeavyEditRatio: runtime?.policy.snapshot().draftHeavyEditRatio ?? DRAFT_HEAVY_EDIT_RATIO,
+  });
+  const [explainerOpen, setExplainerOpen] = useState(false);
+  // The clipboard refused the text: the draft is selected for a copy by hand (W11).
+  const [fallback, setFallback] = useState(false);
+  // Regenerate over the agent's edits asks first (W11 [UIR]).
+  const [replacing, setReplacing] = useState(false);
   // The agent's edits to the finished draft, null while unchanged, and when the last was made; a
   // reopened card starts from the edit its ticket's row kept (D-02).
   const [edited, setEdited] = useState<string | null>(view.draftEdit?.text ?? null);
@@ -291,6 +355,8 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
     setEdited(null);
     setEditedAt(null);
     setConfirming(false);
+    setReplacing(false);
+    setFallback(false);
   }, [startedAt]);
 
   // "Draft ready." once a draft running here finishes, and the notice's title once one can't run
@@ -342,16 +408,49 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
     void runtime
       .copyDraft(text)
       .then((copied) => {
-        if (!copied) return;
-        setCopiedUntil(runtime.clock.now() + COPIED_MS);
-        announce('Draft copied.');
+        if (copied) {
+          setFallback(false);
+          showCopied();
+          return;
+        }
+        // The clipboard refused it: the whole draft is selected for the agent to copy by hand.
+        setFallback(true);
+        const element = editor.current;
+        element?.focus();
+        element?.select();
       })
       .finally(() => setBusy(false));
   }
 
-  function regenerate() {
+  function showCopied() {
+    if (runtime === null) return;
+    setCopiedUntil(runtime.clock.now() + COPIED_MS);
+    announce('Draft copied.');
+  }
+
+  // W11's clipboard fallback: a copy event from the editor whose selection covers the whole draft
+  // counts as Copy; a partial one never does.
+  function copiedFromEditor(event: ClipboardEvent) {
+    const element = event.currentTarget as HTMLTextAreaElement | null;
+    if (runtime === null || !fallback || element === null) return;
+    if (!coversDraft(element.value, element.selectionStart, element.selectionEnd)) return;
+    setFallback(false);
+    void runtime.copiedByHand(element.value).then(showCopied);
+  }
+
+  function regenerate(confirmed = false) {
     if (runtime === null || regenerateReason !== null) return;
+    if (!confirmed && edited !== null) {
+      setReplacing(true);
+      return;
+    }
+    setReplacing(false);
     void runtime.regenerateDraft();
+  }
+
+  function keepDraft() {
+    setReplacing(false);
+    requestAnimationFrame(() => editor.current?.focus());
   }
 
   function retry() {
@@ -476,6 +575,7 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
         editorRef={editor}
         onInput={edit}
         onEscape={() => card.current?.focus()}
+        onCopy={copiedFromEditor}
       />
     );
   }
@@ -518,10 +618,54 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
       </h2>
       {line1 !== null && (
         <div class="draft-receipt">
-          <p class={`receipt-line receipt-who${line1.dot === null ? '' : ` is-${line1.dot}`}`}>
-            {line1.dot !== null && <span class="receipt-dot" aria-hidden="true" />}
+          <p class="visually-hidden">{draftSentence(receipt)}</p>
+          <p
+            class={`receipt-line receipt-who${line1.dot === null ? '' : ` is-${line1.dot}`}`}
+            aria-hidden="true"
+          >
+            {line1.dot !== null && <span class="receipt-dot" />}
             <span>{line1.text}</span>
           </p>
+          {receipt.line2 !== null && (
+            <p class="receipt-line receipt-where" aria-hidden="true">
+              {receipt.line2}
+            </p>
+          )}
+          {receipt.line3 !== null && (
+            <p class="receipt-line receipt-trust">
+              <TrustWhisker numbers={receipt.line3.whisker} tau={policy.tau} size="receipt" />
+              <span class="receipt-trust-words">
+                {/* The "?" stays on the line with the last word, never on a line of its own. */}
+                <span aria-hidden="true">{trustHead}</span>
+                <span class="receipt-keep">
+                  <span aria-hidden="true">{trustTail}</span>
+                  <TermHelp
+                    term="Trust"
+                    values={{ needed: formatNeeded(policy.tau) }}
+                    interactive={live}
+                  />
+                </span>
+              </span>
+            </p>
+          )}
+          {live && explained.route !== null && (
+            <button
+              type="button"
+              class="text-button receipt-explain"
+              aria-expanded={explainerOpen ? 'true' : 'false'}
+              aria-controls={explainerId}
+              onClick={() => setExplainerOpen((open) => !open)}
+            >
+              Explain this draft
+              <Chevron />
+            </button>
+          )}
+        </div>
+      )}
+      {explainerOpen && explained.route !== null && (
+        <div id={explainerId} class="draft-explainer">
+          <p>{explained.route}</p>
+          <p>{explained.trust}</p>
         </div>
       )}
       {body()}
@@ -530,6 +674,20 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
         <div class="notice notice-caution draft-unsaved" role="status">
           <p>{UNSAVED_EDITS}</p>
         </div>
+      )}
+      {live && fallback && (
+        <div class="notice notice-caution draft-fallback" role="status">
+          <p>{clipboardFallback()}</p>
+        </div>
+      )}
+      {live && state.kind !== 'waiting' && state.kind !== 'removed' && replacing && (
+        <InlineConfirm
+          question={REGENERATE_OVER_EDITS.question}
+          confirm={REGENERATE_OVER_EDITS.confirm}
+          keep={REGENERATE_OVER_EDITS.keep}
+          onConfirm={() => regenerate(true)}
+          onKeep={keepDraft}
+        />
       )}
       {live && state.kind !== 'waiting' && state.kind !== 'removed' && confirming && (
         <InlineConfirm
@@ -542,54 +700,58 @@ function Card({ view, runtime, interactive, purged = false, cloud = CLOUD_OPEN }
           onKeep={keepEditing}
         />
       )}
-      {live && state.kind !== 'waiting' && state.kind !== 'removed' && !confirming && (
-        <>
-          <div class="draft-actions">
-            {writing && (
+      {live &&
+        state.kind !== 'waiting' &&
+        state.kind !== 'removed' &&
+        !confirming &&
+        !replacing && (
+          <>
+            <div class="draft-actions">
+              {writing && (
+                <button
+                  type="button"
+                  class="button button-primary"
+                  aria-disabled={copyReason === null ? undefined : 'true'}
+                  aria-describedby={copyReason === null ? undefined : copyReasonId}
+                  aria-busy={busy ? 'true' : undefined}
+                  aria-keyshortcuts={isMac() ? 'Meta+Shift+Enter' : 'Control+Shift+Enter'}
+                  onClick={() => copy()}
+                >
+                  {/* Both labels share one cell, so "Copied" never changes the button's width. */}
+                  <span class="draft-copy-label">
+                    <span class={copied ? 'is-hidden' : undefined}>
+                      Copy draft <kbd>{shortcutHint('copy')}</kbd>
+                    </span>
+                    <span class={copied ? undefined : 'is-hidden'}>
+                      <CheckGlyph />
+                      Copied
+                    </span>
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
-                class="button button-primary"
-                aria-disabled={copyReason === null ? undefined : 'true'}
-                aria-describedby={copyReason === null ? undefined : copyReasonId}
-                aria-busy={busy ? 'true' : undefined}
-                aria-keyshortcuts={isMac() ? 'Meta+Shift+Enter' : 'Control+Shift+Enter'}
-                onClick={() => copy()}
+                class="button button-secondary"
+                aria-disabled={regenerateReason === null ? undefined : 'true'}
+                aria-describedby={regenerateReasonRef}
+                onClick={() => regenerate()}
               >
-                {/* Both labels share one cell, so "Copied" never changes the button's width. */}
-                <span class="draft-copy-label">
-                  <span class={copied ? 'is-hidden' : undefined}>
-                    Copy draft <kbd>{shortcutHint('copy')}</kbd>
-                  </span>
-                  <span class={copied ? undefined : 'is-hidden'}>
-                    <CheckGlyph />
-                    Copied
-                  </span>
-                </span>
+                Regenerate in cloud
               </button>
+              {writing && meta !== null && <span class="draft-meta">{meta}</span>}
+            </div>
+            {writing && copyReason !== null && (
+              <p id={copyReasonId} class="disabled-reason">
+                {copyReason}
+              </p>
             )}
-            <button
-              type="button"
-              class="button button-secondary"
-              aria-disabled={regenerateReason === null ? undefined : 'true'}
-              aria-describedby={regenerateReasonRef}
-              onClick={regenerate}
-            >
-              Regenerate in cloud
-            </button>
-            {writing && meta !== null && <span class="draft-meta">{meta}</span>}
-          </div>
-          {writing && copyReason !== null && (
-            <p id={copyReasonId} class="disabled-reason">
-              {copyReason}
-            </p>
-          )}
-          {regenerateReason !== null && regenerateReasonRef === regenerateReasonId && (
-            <p id={regenerateReasonId} class="disabled-reason">
-              {regenerateReason}
-            </p>
-          )}
-        </>
-      )}
+            {regenerateReason !== null && regenerateReasonRef === regenerateReasonId && (
+              <p id={regenerateReasonId} class="disabled-reason">
+                {regenerateReason}
+              </p>
+            )}
+          </>
+        )}
     </section>
   );
 }

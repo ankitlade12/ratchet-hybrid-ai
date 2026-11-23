@@ -2,10 +2,13 @@
 import type { TicketEventBody } from '@ratchet/router';
 import { describe, expect, test } from 'vitest';
 import {
+  clipboardFallback,
   copyBlocked,
+  coversDraft,
   type DraftCloudState,
   draftCardState,
   draftLine1,
+  draftMeta,
   regenerateBlocked,
   unavailableText,
 } from './draft-card.tsx';
@@ -125,5 +128,36 @@ describe('the states and what blocks Copy and Regenerate (W11)', () => {
       'Wait for the draft to finish.',
     );
     expect(regenerateBlocked(view, doneState, OPEN)).toBeNull();
+  });
+});
+
+describe('Copy history, the clipboard fallback and the meta (plan 03-13; W11, W12)', () => {
+  test('a copy by hand counts only when its selection covers the whole draft, trimmed', () => {
+    const draft = 'Hi Grace,\n\nThanks for writing in.\n\nSam\n';
+    expect(coversDraft(draft, 0, draft.length)).toBe(true);
+    // Leading and trailing white space aside, it is the whole draft.
+    expect(coversDraft(draft, 0, draft.length - 1)).toBe(true);
+    expect(coversDraft(draft, 0, 9)).toBe(false);
+    expect(coversDraft(draft, 2, draft.length)).toBe(false);
+    expect(coversDraft('   ', 0, 3)).toBe(false);
+  });
+
+  test('the fallback names the copy keys for the platform', () => {
+    expect(clipboardFallback(true)).toBe(
+      'Couldn’t copy automatically. The draft is selected: press ⌘C to copy it.',
+    );
+    expect(clipboardFallback(false)).toBe(
+      'Couldn’t copy automatically. The draft is selected: press Ctrl+C to copy it.',
+    );
+  });
+
+  test('the meta reads Edited after the last Copy, else the last Copy’s time', () => {
+    const now = new Date(2026, 10, 23, 10, 42).getTime();
+    const copy = { at: now - 60_000 };
+    expect(draftMeta([], null, now)).toBeNull();
+    expect(draftMeta([], now - 5_000, now)).toBe('Edited');
+    expect(draftMeta([copy], null, now)).toBe('Copied 10:41 AM');
+    expect(draftMeta([copy], now - 120_000, now)).toBe('Copied 10:41 AM');
+    expect(draftMeta([copy], now - 1_000, now)).toBe('Edited');
   });
 });

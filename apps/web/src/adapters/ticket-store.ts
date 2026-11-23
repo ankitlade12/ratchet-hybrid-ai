@@ -50,10 +50,12 @@ export type IdbTicketStore = TicketStore & {
   // The newest rows first, by createdAt, at most `limit`, without the given IDs.
   recent(limit: number, exceptIds: readonly string[]): Promise<TicketRow[]>;
   // Text retention (plan 03-10, D-13): blanks the ticket's text, the snapshot's routing and cleaned
-  // text and its device prompt, and sets purged, only when the row is finalized, has no jobs row
-  // and is current on no surface, all checked in the one transaction that blanks it. True when
-  // this call removed text; false, with nothing changed, otherwise. The log, the ledger, the labels
-  // and Changed after review's items stay (D-24).
+  // text and its device prompt, and (plan 03-13) the draft's text: the agent's edit, the text of
+  // every draft.delta and draft.done in the log and the snapshot's draft. It sets purged, only when
+  // the row is finalized, has no jobs row and is current on no surface, all checked in the one
+  // transaction that blanks it. True when this call removed text; false, with nothing changed,
+  // otherwise. The log's events, who drafted and when, the ledger, the labels and Changed after
+  // review's items stay (D-24).
   purge(ticketId: string): Promise<boolean>;
   // The finalized tickets whose text is still on this device, for the sweep at boot.
   retained(): Promise<string[]>;
@@ -269,8 +271,10 @@ export function createIdbTicketStore(
       await tx.done;
       return removed;
     },
-    async recordCopy() {
-      // Contract stub (plan 03-13 Task 2 RED): nothing is kept yet.
+    async recordCopy(ticketId, copy) {
+      await change(ticketId, (row) => {
+        row.copies = [...(row.copies ?? []), { at: copy.at, counted: copy.counted }];
+      });
     },
     async saveDraftEdit(ticketId, text, at) {
       await change(ticketId, (row) => {
@@ -294,24 +298,35 @@ async function currentIds(tx: RetentionTx): Promise<Set<string>> {
   return ids;
 }
 
-// Whether the row still holds ticket text, or text made from it (D-13).
+// Whether the row still holds ticket text, or text made from it (D-13): the draft and the agent's
+// edit of it included (plan 03-13), so a row an earlier purge left with its draft text is swept too.
 function keepsText(row: TicketRow): boolean {
   const routing = row.routing;
   return (
     row.text !== '' ||
+    (typeof row.draftEdit === 'string' && row.draftEdit !== '') ||
+    row.events.some((event) => draftText(event) !== null && draftText(event) !== '') ||
     (routing !== null &&
       (routing.input.text !== '' ||
         routing.cleaned !== '' ||
-        (routing.devicePrompt !== undefined && routing.devicePrompt !== '')))
+        (routing.devicePrompt !== undefined && routing.devicePrompt !== '') ||
+        (routing.draft !== undefined && routing.draft.text !== '')))
   );
 }
 
-// The row without the ticket's text and the text made from it; its labels, log and ledger stay.
+// The draft text an event carries, or null for an event that carries none.
+function draftText(event: TicketEvent): string | null {
+  return event.type === 'draft.delta' || event.type === 'draft.done' ? event.text : null;
+}
+
+// The row without the ticket's text and the text made from it, the draft's included; its labels,
+// log, ledger and who drafted it, why and when stay.
 function blanked(row: TicketRow): TicketRow {
   const { routing } = row;
   return {
     ...row,
     text: '',
+    events: row.events.map((event) => (draftText(event) === null ? event : { ...event, text: '' })),
     routing:
       routing === null
         ? null
@@ -320,7 +335,10 @@ function blanked(row: TicketRow): TicketRow {
             input: { ...routing.input, text: '' },
             cleaned: '',
             ...(routing.devicePrompt === undefined ? {} : { devicePrompt: '' }),
+            ...(routing.draft === undefined ? {} : { draft: { ...routing.draft, text: '' } }),
           },
+    draftEdit: null,
+    draftEditAt: null,
     purged: true,
   };
 }

@@ -13,6 +13,22 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+/* W11's draft explainer: the route sentence, then the trust sentence, under a hairline as the
+   triage explainer sits under the receipt. */
+.draft-explainer {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-top: var(--rule-hair);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.draft-explainer p {
+  margin: 0;
+  max-width: 72ch;
+}
+
 .draft-editor,
 .draft-skeleton {
   box-sizing: border-box;

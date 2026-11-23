@@ -257,7 +257,11 @@ export function restoredView(row: TicketRow, live = false): WorkspaceView {
     view = reduce(view, { kind: 'trust-at-routing', snapshot: trustAtRouting });
   for (const event of row.events) view = reduce(view, event);
   view = reduce(view, { kind: 'ledger', entries: row.sends });
-  // The agent's edit of the draft, which the reducer keeps only for the draft it was made on.
+  // Every Copy of its draft (plan 03-13), and the agent's edit of the draft, which the reducer
+  // keeps only for the draft it was made on.
+  for (const copy of row.copies ?? []) {
+    view = reduce(view, { kind: 'copy', at: copy.at, counted: copy.counted });
+  }
   if (typeof row.draftEdit === 'string') {
     view = reduce(view, { kind: 'draft-edit', text: row.draftEdit, at: row.draftEditAt ?? 0 });
   }
@@ -627,7 +631,17 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     const shown = view.value;
     const decision =
       shown !== null && shown.ticketId === ticketId ? copyDecision(shown, at, MIN_DWELL_MS) : null;
-    dispatch(ticketId, { kind: 'copy', at, counted: decision !== null });
+    const counted = decision !== null;
+    dispatch(ticketId, { kind: 'copy', at, counted });
+    // Every Copy joins the ticket's row before the Copy resolves (plan 03-13): Changed after review
+    // reads whether the draft was copied from there, whichever page or ticket is on screen when a
+    // check comes back (D-24, WORK-09).
+    try {
+      await write(() => tickets.recordCopy(ticketId, { at, counted }));
+      post({ type: 'ticket-changed', id: ticketId });
+    } catch (error) {
+      report('copy save', error);
+    }
     if (decision !== null) await finalizeTicket(ticketId, decision);
     try {
       await busy(ticketId, () =>
@@ -1184,8 +1198,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     },
     editDraft,
     draftEditFailed,
-    async copiedByHand() {
-      // Contract stub (plan 03-13 Task 2 RED).
+    async copiedByHand(text) {
+      // The browser already put the selection on the clipboard: it counts as Copy (W11).
+      if (current !== null) await afterCopy(current.id, text, parts.clock.now());
     },
   };
 }
