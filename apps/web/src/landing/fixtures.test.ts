@@ -5,6 +5,8 @@
 import type { TicketEvent, TicketEventBody } from '@ratchet/router';
 import { describe, expect, test } from 'vitest';
 import { lowerBound } from '../../../../packages/router/src/core/trust.ts';
+import { draftFlags } from '../workspace/draft-check.ts';
+import { draftReceiptLines } from '../workspace/draft-text.ts';
 import { recordPolicy } from '../workspace/explain-text.ts';
 import { meterLines } from '../workspace/meter-text.ts';
 import { line3Text, receiptLines, trustText } from '../workspace/receipt-text.ts';
@@ -16,8 +18,12 @@ import {
   ANSWER_AT,
   CLOUD_LATENCY_MS,
   DEVICE_DONE,
+  DRAFT_DONE_AT,
+  DRAFT_LATENCY_MS,
+  DRAFT_STARTED_AT,
   EXAMPLE_ANSWER,
   EXAMPLE_AT,
+  EXAMPLE_DRAFT,
   EXAMPLE_ID,
   EXAMPLE_IDS,
   LANDING_FIXTURES,
@@ -43,6 +49,13 @@ function receipt(view: WorkspaceView) {
 
 type Step = TicketEventBody | Exclude<ViewInput, TicketEvent>;
 
+// The events whose time the page's views carry: the answer and Nano's draft.
+const TIMED: Partial<Record<TicketEventBody['type'], number>> = {
+  answer: ANSWER_AT,
+  'draft.started': DRAFT_STARTED_AT,
+  'draft.done': DRAFT_DONE_AT,
+};
+
 // Sample 4's view from these steps, folded through the Workspace's reducer as the runtime does.
 function fold(steps: readonly Step[]): WorkspaceView {
   let view = initView({
@@ -54,7 +67,7 @@ function fold(steps: readonly Step[]): WorkspaceView {
   });
   let seq = 0;
   for (const step of steps) {
-    const at = 'type' in step && step.type === 'answer' ? ANSWER_AT : EXAMPLE_AT + 100 * (seq + 1);
+    const at = ('type' in step ? TIMED[step.type] : undefined) ?? EXAMPLE_AT + 100 * (seq + 1);
     view = reduce(
       view,
       'type' in step
@@ -165,6 +178,24 @@ describe('the words the page prints, from the Workspace’s builders', () => {
     ]);
   });
 
+  test('the docked panel’s draft: drafted by Nano here, its text stayed here, drafts learning', () => {
+    const lines = draftReceiptLines({
+      view: views.panel,
+      scripted: false,
+      trust: trustSnapshot(trust.drafts),
+      policy: POLICY,
+      nano: true,
+    });
+    expect([lines.line1?.text, lines.line2, lines.line3?.text]).toEqual([
+      'Drafted by Nano on this device',
+      'Text stayed on this device',
+      'Nano’s drafts: learning (n=4)',
+    ]);
+    expect(trustNumbers(trustSnapshot(trust.drafts), POLICY.tau, POLICY.window).trusted).toBe(
+      false,
+    );
+  });
+
   test('the strips: Nano ready, then offline with two checks waiting', () => {
     expect(stripItems(shells.panel, 'panel').map((item) => item.text)).toEqual([
       'On-device AI ready',
@@ -177,8 +208,39 @@ describe('the words the page prints, from the Workspace’s builders', () => {
   });
 });
 
+describe('Nano’s draft keeps the draft prompt’s house rules (D-10)', () => {
+  const paragraphs = EXAMPLE_DRAFT.split('\n\n');
+
+  test('a greeting by the customer’s name, and the agent’s name left as a placeholder', () => {
+    expect(paragraphs[0]).toBe(`Hi ${EXAMPLE_ANSWER.customer_name.split(' ')[0]},`);
+    expect(EXAMPLE_DRAFT.endsWith('\n[your name]')).toBe(true);
+  });
+
+  test('it asks before anything happens, and promises no replacement, refund or date', () => {
+    expect(EXAMPLE_DRAFT).toMatch(/\?/);
+    for (const promise of [
+      /we(’|')ll (send|ship|replace|refund)/i,
+      /\bwill (send|ship|replace|refund)/i,
+      /\brefund\b/i,
+      /\bby (monday|tuesday|wednesday|thursday|friday|tomorrow)\b/i,
+    ]) {
+      expect(EXAMPLE_DRAFT, String(promise)).not.toMatch(promise);
+    }
+  });
+
+  test('only the ticket’s facts: the one thing to fill in is the agent’s name', () => {
+    expect(draftFlags(EXAMPLE_DRAFT, sample.text).map((flag) => flag.text)).toEqual([
+      '[your name]',
+    ]);
+    for (const fact of [EXAMPLE_ANSWER.order_id, EXAMPLE_ANSWER.product]) {
+      expect(EXAMPLE_DRAFT).toContain(fact);
+      expect(sample.text).toContain(fact);
+    }
+  });
+});
+
 describe('each view is one the reducer reaches (honest fixtures)', () => {
-  test('R1: every test passed and Nano answered on this device', () => {
+  test('R1: every test passed and Nano answered on this device, then drafted the reply there', () => {
     expect(
       fold([
         { kind: 'trust-at-routing', snapshot: trustSnapshot(trust.trusted) },
@@ -194,6 +256,11 @@ describe('each view is one the reducer reaches (honest fixtures)', () => {
           answer: EXAMPLE_ANSWER,
           urgencyState: 'as_answered',
         },
+        // The draft follows the device answer on the device (D-09).
+        { type: 'draft.started', tier: 'device', reason: 'auto', promptHash: 'h-draft' },
+        { type: 'draft.delta', text: EXAMPLE_DRAFT.slice(0, 40) },
+        { type: 'draft.delta', text: EXAMPLE_DRAFT.slice(40) },
+        { type: 'draft.done', tier: 'device', text: EXAMPLE_DRAFT, latencyMs: DRAFT_LATENCY_MS },
       ]),
     ).toEqual(views.panel);
   });

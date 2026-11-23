@@ -1,6 +1,7 @@
 // The front door's fixtures (D-36; UI-SPEC §24): sample 4, "Marlow Canvas Duffel arrived torn
 // (order NWO-58210)", in the states the page shows it, and the status strip around them:
-// - panel: the docked panel's final on-device answer, receipt R1, trusted;
+// - panel: the docked panel's final on-device answer, receipt R1, trusted, and Nano's finished
+//   draft, whose top the panel's edge cuts (§24.1 item 5);
 // - cloud: the cloud's answer while Nano practices, receipt R3;
 // - offline: Nano's answer with Wi-Fi off, receipt R7, its double-check waiting for connection.
 // Each view is written out by hand as the view model folds that state's events, so the page pulls
@@ -31,6 +32,8 @@ const SAMPLE = exampleSample();
 // Nano still practicing (the first test sends the ticket to the cloud), and trusted enough.
 const PRACTICING: TrustCount = { agree: 13, n: 13 };
 const TRUSTED: TrustCount = { agree: 177, n: 180 };
+// Nano's drafts, a separate record (D-11): only its copied drafts count, so it is still learning.
+const DRAFTS: TrustCount = { agree: 4, n: 4 };
 
 // A count as the trust store's snapshot: the bound is the router's 10th-percentile low end.
 export function trustSnapshot({ agree, n }: TrustCount): TrustSnapshot {
@@ -72,6 +75,22 @@ export const VOTE: Category = 'damaged_item';
 // Nano's call and the cloud's, as the router reports them; the page never prints them.
 export const DEVICE_DONE = { latencyMs: 6_200, firstTextMs: 900, categoryMs: 2_600 } as const;
 export const CLOUD_LATENCY_MS = 1_700;
+// Nano's draft starts right after the answer (D-09) and finishes on this device.
+export const DRAFT_STARTED_AT = ANSWER_AT + 100;
+export const DRAFT_LATENCY_MS = 8_400;
+export const DRAFT_DONE_AT = DRAFT_STARTED_AT + DRAFT_LATENCY_MS;
+
+// Nano's draft of sample 4, written to the draft prompt's house rules (D-10): a greeting, only the
+// ticket's facts, a question for what the team needs before anything is promised, no replacement
+// promised, and the agent's name left as a placeholder.
+export const EXAMPLE_DRAFT = [
+  'Hi Marisol,',
+  '',
+  'I’m sorry your Marlow Canvas Duffel arrived with a torn shoulder strap and a split seam. Could you send a few photos of the damage? Once we’ve seen them, we’ll get back to you about a replacement for order NWO-58210.',
+  '',
+  'Best regards,',
+  '[your name]',
+].join('\n');
 
 const PASSED: GateView = { pass: true, reasons: [] };
 const PRACTICE: GateView = { pass: false, reasons: ['trust_low'] };
@@ -136,8 +155,19 @@ const panel: WorkspaceView = {
   localOnlySince: null,
   copies: [],
   status: 'answered',
-  // The front door draws no draft card yet (plan 03-14 adds its top).
-  draft: null,
+  draft: {
+    tier: 'device',
+    reason: 'auto',
+    text: EXAMPLE_DRAFT,
+    done: true,
+    latencyMs: DRAFT_LATENCY_MS,
+    unavailable: null,
+    regenerations: 0,
+    startedAt: DRAFT_STARTED_AT,
+    doneAt: DRAFT_DONE_AT,
+    interrupted: false,
+    fallbackFrom: null,
+  },
   draftEdit: null,
 };
 
@@ -161,6 +191,8 @@ const cloud: WorkspaceView = {
   },
   ledger: [{ ticketId: EXAMPLE_ID, kind: 'triage', at: TRIAGE_SENT_AT, promptHash: 'example' }],
   trustAtRouting: trustView(PRACTICING),
+  // Entry 1 shows the receipt alone, so its view stops at the answer.
+  draft: null,
 };
 
 // R7: offline, Nano answered on this device, unverified, and its double-check waits for the
@@ -175,6 +207,8 @@ const offline: WorkspaceView = {
     shadow: { state: 'queued', reason: null, result: null, answer: null, urgency: null },
   },
   trustAtRouting: trustView(PRACTICING),
+  // Entry 3 shows the strip and the receipt, so its view stops at the queued double-check.
+  draft: null,
 };
 
 // The docked panel's strip: Nano ready, online, nothing waiting.
@@ -198,7 +232,7 @@ const offlineShell: ShellView = {
 
 export const LANDING_FIXTURES = {
   sample: SAMPLE,
-  trust: { practicing: PRACTICING, trusted: TRUSTED },
+  trust: { practicing: PRACTICING, trusted: TRUSTED, drafts: DRAFTS },
   views: { panel, cloud, offline },
   shells: { panel: panelShell, offline: offlineShell },
 } as const;

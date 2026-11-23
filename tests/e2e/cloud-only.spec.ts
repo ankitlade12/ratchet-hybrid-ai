@@ -1,0 +1,135 @@
+import { expect, script, test } from './fixtures.ts';
+
+// A browser without Gemini Nano gets every Workspace feature from the cloud, in one pass (ONB-03,
+// D-28): the answer says why the cloud answered, the practice meter says Nano can't practice here,
+// the draft comes from the cloud, Copy and Regenerate work, Local only is off with its reason, and
+// Settings says what on-device AI needs. The fixture's fake LanguageModel reports unavailable and
+// the labeled scripted adapter stands in for Gemini (D-30): no Firebase, and no model call. The
+// ticket is the missing-order sample, the one the deployed cloud-only pass triages for real.
+const TENT = JSON.stringify({
+  category: 'shipping_delay',
+  urgency: 'medium',
+  sentiment: 'negative',
+  order_id: '',
+  product: 'Bramble 2-Person Tent',
+  customer_name: 'Theo Lindgren',
+  amount: '',
+});
+// A draft written to the draft prompt's rules (D-10): it asks for the missing order number,
+// promises nothing, and leaves the agent's name to fill in.
+const TENT_DRAFT = [
+  'Hi Theo,',
+  '',
+  'I’m sorry your Bramble 2-Person Tent hasn’t arrived yet. Could you send me your order number, or the email address you ordered with, so I can look it up?',
+  '',
+  'Best regards,',
+  '[your name]',
+].join('\n');
+const NO_LOCAL_ONLY = 'Local only needs on-device AI, which this browser can’t run.';
+
+test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+test('without Nano, the cloud answers, drafts, copies and regenerates; Local only is off with its reason; Settings says what on-device AI needs', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: TENT, chunks: 3, delayMs: 50 },
+      { task: 'draft', tier: 'cloud', text: TENT_DRAFT, chunks: 3, delayMs: 100 },
+    ],
+  });
+  await page.goto('/app');
+
+  // Before a ticket: the strip, the one cloud-only line, and Local only disabled with its reason.
+  await expect(
+    page.getByRole('link', { name: 'On-device AI not available here. Open on-device AI settings' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('This browser can’t run on-device AI, so the cloud answers every ticket.'),
+  ).toBeVisible();
+  const toggle = page.getByRole('switch', { name: 'Local only' });
+  await expect(toggle).toHaveAttribute('aria-disabled', 'true');
+  await expect(toggle).toHaveAccessibleDescription(NO_LOCAL_ONLY);
+  await toggle.click({ force: true });
+  await expect(toggle).not.toBeChecked();
+
+  // Triage in the cloud: R14, the fields, and the order number the ticket doesn't have.
+  await page.getByRole('button', { name: /^Still waiting on my tent/ }).click();
+  const record = page.getByRole('region', { name: 'Triage' });
+  await expect(
+    record.getByText('Scripted: answered by Gemini in the cloud', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    record.getByText('Why the cloud: Nano isn’t available in this browser', { exact: true }),
+  ).toBeVisible();
+  await expect(record.getByRole('button', { name: /^Order ID: Not in ticket\./ })).toBeVisible();
+  await expect(record.getByRole('button', { name: /^Customer: Theo Lindgren\./ })).toBeVisible();
+
+  // The practice meter's no-Nano line, with no whisker.
+  const meter = record.getByRole('region', { name: 'Nano practiced on this device' });
+  await expect(
+    meter.getByText(
+      'Nano isn’t available in this browser, so it can’t practice here. The cloud answers every ticket.',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(meter.locator('svg.whisker')).toHaveCount(0);
+
+  // The draft streams from the cloud, with no draft trust line where Nano can't draft.
+  const draft = page.getByRole('region', { name: 'Draft reply' });
+  await expect(
+    draft.getByText('Scripted: drafted by Gemini in the cloud', { exact: true }),
+  ).toBeVisible();
+  const editor = draft.getByRole('textbox', { name: 'Draft reply' });
+  await expect(editor).toHaveValue(TENT_DRAFT);
+  await expect(draft.locator('.receipt-trust')).toHaveCount(0);
+  await expect(
+    record.getByText('Text sent to the cloud for triage and the draft', { exact: true }),
+  ).toBeVisible();
+
+  // Copy: the unfilled [your name] asks for the one "Copy anyway", then the clipboard holds it.
+  await draft.getByRole('button', { name: /^Copy draft/ }).click();
+  const anyway = draft.getByRole('button', { name: 'Copy anyway' });
+  await expect(anyway).toBeFocused();
+  await anyway.click();
+  await expect(draft.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(TENT_DRAFT);
+
+  // Regenerate goes to the cloud again, and the receipt counts both drafts.
+  const regenerate = draft.getByRole('button', { name: 'Regenerate in cloud' });
+  await expect(regenerate).not.toHaveAttribute('aria-disabled', 'true');
+  await regenerate.click();
+  await expect(
+    draft.getByText('Scripted: regenerated by Gemini in the cloud', { exact: true }),
+  ).toBeVisible();
+  await expect(editor).toHaveValue(TENT_DRAFT);
+  await expect(
+    record.getByText('Text sent to the cloud for triage and 2 drafts', { exact: true }),
+  ).toBeVisible();
+
+  // The ticket view's Local only stays off with the same reason.
+  await expect(toggle).toHaveAttribute('aria-disabled', 'true');
+  await expect(toggle).toHaveAccessibleDescription(NO_LOCAL_ONLY);
+
+  // Settings' On-device AI card: unavailable, the requirements in order, and the cloud meanwhile.
+  await page
+    .getByRole('link', { name: 'On-device AI not available here. Open on-device AI settings' })
+    .click();
+  await expect(page).toHaveURL(/\/app\/settings#on-device-ai$/);
+  const section = page.getByRole('region', { name: 'On-device AI' });
+  await expect(
+    section.getByText('On-device AI isn’t available in this browser', { exact: true }),
+  ).toBeVisible();
+  const text = (await section.textContent()) ?? '';
+  const order = [
+    'desktop Chrome 148 or later',
+    '22 GB of free disk space',
+    'chrome://on-device-internals',
+    'The cloud answers every ticket meanwhile.',
+  ].map((part) => text.indexOf(part));
+  expect(order.every((at) => at >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+  await expect(section.getByRole('button', { name: 'Copy address' })).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Enable on-device AI' })).toHaveCount(0);
+});

@@ -170,6 +170,21 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
     await expect(card.locator('.receipt-where')).toHaveText('Text stayed on this device');
     await expect(card.locator('.receipt-trust')).toContainText('trusted 96% (n=180) · verified');
     await expect(card.locator('.receipt-trust svg.whisker')).toBeVisible();
+
+    // Then the top of Nano's draft, which the panel's bottom edge cuts (§24.1 item 5).
+    const draft = panel.locator('.draft-card');
+    // The frame is hidden from assistive technology, so the title is found by its class.
+    await expect(draft.locator('.card-title')).toHaveText('Draft reply');
+    await expect(draft.locator('.receipt-who')).toHaveText('Drafted by Nano on this device');
+    await expect(draft.locator('.receipt-where')).toHaveText('Text stayed on this device');
+    await expect(draft.locator('.receipt-trust')).toContainText('Nano’s drafts: learning (n=4)');
+    await expect(draft.locator('.draft-text')).toContainText('Hi Marisol,');
+    const edge = (await panel.boundingBox()) ?? { y: 0, height: 0 };
+    const top = (await draft.boundingBox()) ?? { y: 0, height: 0 };
+    const recordBox = (await card.boundingBox()) ?? { y: 0, height: 0 };
+    expect(top.y).toBeGreaterThan(recordBox.y + recordBox.height);
+    expect(top.y + 120).toBeLessThan(edge.y + edge.height);
+    expect(top.y + top.height).toBeGreaterThan(edge.y + edge.height);
   });
 });
 
@@ -366,6 +381,12 @@ test.describe('at 360 × 800 (SS45)', () => {
       expect((await chip.boundingBox())?.width).toBe(column?.width);
     }
     expect(await panel.evaluate((element) => getComputedStyle(element).position)).toBe('static');
+    // The stacked card keeps the record card whole and ends at the draft's top, cut by its edge.
+    const draftTop = panel.locator('.docked-panel-draft');
+    await expect(draftTop.locator('.card-title')).toHaveText('Draft reply');
+    expect(await draftTop.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+      true,
+    );
 
     // The entry numbers sit above their claims.
     const entry = page.locator('#where-text-goes');

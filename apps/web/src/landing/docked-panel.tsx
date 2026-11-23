@@ -1,10 +1,12 @@
 // The front door's docked example panel (UI-SPEC §24.1; 03-DESIGN.md §9): Ratchet's side panel at
 // its true width, docked at the desk's right edge, drawn by the Workspace's own components in
 // fixture mode from sample 4's final on-device answer. Top to bottom: the "Example" band, the
-// panel's status strip, the ticket cut at four lines, and the record card with receipt R1 and its
-// whisker. It is an aside whose visual content is hidden from assistive technology behind one
-// visually hidden summary, and it holds no focusable control. The summary's numbers come from the
-// same fixture through trust.ts. Fixture-safe: no Firebase or router runtime.
+// panel's status strip, the ticket cut at four lines, the record card with receipt R1 and its
+// whisker, and the top of Nano's draft, which the panel's edge cuts. It is an aside whose visual
+// content is hidden from assistive technology behind one visually hidden summary, and it holds no
+// focusable control. The summary's numbers come from the same fixture through trust.ts.
+// Fixture-safe: no Firebase or router runtime.
+import { DraftCard } from '../workspace/draft-card.tsx';
 import { recordPolicy } from '../workspace/explain-text.ts';
 import { formatCount } from '../workspace/format.ts';
 import { RecordCard } from '../workspace/record-card.tsx';
@@ -45,6 +47,14 @@ export function DockedPanel() {
         <div class="docked-panel-body">
           <TicketView view={panel} now={panel.createdAt} purged={false} interactive={false} />
           <RecordCard view={panel} runtime={null} interactive={false} />
+          <div class="docked-panel-draft">
+            <DraftCard
+              view={panel}
+              runtime={null}
+              interactive={false}
+              trust={trustSnapshot(LANDING_FIXTURES.trust.drafts)}
+            />
+          </div>
         </div>
       </div>
     </aside>

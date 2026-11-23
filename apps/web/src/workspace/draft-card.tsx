@@ -66,7 +66,9 @@ export type DraftCardProps = {
     | 'policy'
     | 'availability'
   > | null;
-  interactive: boolean;
+  // Fixture mode is interactive false: the same card with no focusable control, and nothing read
+  // from the runtime's stores (the front door's docked panel, plan 03-14). Defaults to true.
+  interactive?: boolean;
   // The ticket's text was removed from this device after review (D-13).
   purged?: boolean;
   cloud?: DraftCloudState;
@@ -264,7 +266,7 @@ function Chevron() {
 function Card({
   view,
   runtime,
-  interactive,
+  interactive = true,
   purged = false,
   cloud = CLOUD_OPEN,
   trust = null,
@@ -280,13 +282,14 @@ function Card({
   const draft = view.draft;
   const state = draftCardState(view, purged);
   // W11's draft receipt: who drafted, where the text went, and Nano's draft trust where Nano exists.
-  const liveTrust = useDraftTrust(view, runtime);
+  // A fixture reads nothing: its line 3 comes from the trust it is given.
+  const liveTrust = useDraftTrust(view, live ? runtime : null);
   const policy = recordPolicy(runtime?.policy.snapshot() ?? null);
-  const availability = runtime?.availability.value ?? null;
+  const availability = live ? (runtime?.availability.value ?? null) : null;
   const receipt = draftReceiptLines({
     view,
     scripted: runtime?.adapterKind === 'scripted',
-    trust: runtime === null ? trust : liveTrust,
+    trust: live ? liveTrust : trust,
     policy,
     nano:
       availability === null

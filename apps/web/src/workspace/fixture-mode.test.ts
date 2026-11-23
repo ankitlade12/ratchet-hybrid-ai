@@ -176,6 +176,53 @@ describe('fixture renders hold no focusable control', () => {
     expect(html).not.toMatch(FOCUSABLE);
   });
 
+  test('the docked panel ends with the top of Nano’s draft, after the record card (§24.1)', () => {
+    const html = renderToString(h(DockedPanel, {}));
+    const record = html.indexOf('class="card record-card');
+    const draft = html.indexOf('class="docked-panel-draft"');
+    expect(record).toBeGreaterThan(-1);
+    expect(draft).toBeGreaterThan(record);
+    const top = html.slice(draft);
+    for (const words of [
+      'Draft reply',
+      'Drafted by Nano on this device',
+      'Text stayed on this device',
+      // The trust line's words, and their sentence form (its "?" stays with "(n=4)").
+      'Nano’s drafts: learning </span>',
+      '(n=4)',
+      'Nano’s drafts: learning from 4 drafts.',
+      'Hi Marisol,',
+    ]) {
+      expect(top).toContain(words);
+    }
+    expect(top).toContain('class="draft-text"');
+    expect(top).not.toMatch(FOCUSABLE);
+  });
+
+  test('a draft card with a runtime but interactive false draws no control; interactive is the default', () => {
+    const runtime = {
+      adapterKind: 'live',
+      clock: { now: () => 0 },
+      availability: { value: 'available' },
+      draftEditFailed: { value: null },
+      policy: { snapshot: () => ({ draftHeavyEditRatio: 0.3 }) },
+      versionKeys: { draft: 'k' },
+      stores: { trust: { snapshot: () => Promise.resolve(null) } },
+    } as unknown as Parameters<typeof DraftCard>[0]['runtime'];
+    const done = deviceVerified(undefined, [
+      { type: 'draft.started', tier: 'device', reason: 'auto', promptHash: 'h-draft' },
+      { type: 'draft.done', tier: 'device', text: 'Hi there,\n\n[your name]', latencyMs: 9000 },
+    ]);
+    const fixture = renderToString(h(DraftCard, { view: done, runtime, interactive: false }));
+    expect(fixture).toContain('Drafted by Nano on this device');
+    expect(fixture).not.toMatch(FOCUSABLE);
+    // Interactive is the default: the same card with its runtime gets Copy and Regenerate.
+    const live = renderToString(h(DraftCard, { view: done, runtime }));
+    expect(live).toContain('Copy draft');
+    expect(live).toContain('Regenerate in cloud');
+    expect(live).toMatch(FOCUSABLE);
+  });
+
   test('the front door’s record entries: only their numbers are links', () => {
     const html = renderToString(h(RecordEntries, {}));
     for (const anchor of ['where-text-goes', 'nano-earns-it', 'offline']) {
