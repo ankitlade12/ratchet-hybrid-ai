@@ -627,3 +627,32 @@ describe('the draft (plan 03-12; D-09, UI-SPEC W11)', () => {
     expect(again.draft).toBeNull();
   });
 });
+
+// An input this build doesn't know (version skew: a newer page wrote it) fails loudly, naming only
+// its type or kind, never its contents, which can carry ticket or draft text into the console
+// (code review B IN-14; errors are reported by name, never their message).
+describe('an input the view model doesn’t know', () => {
+  test('throws a TypeError naming its type or kind, with none of its text', () => {
+    const view = initView({
+      id: 't-1',
+      text: 'Kettle arrived cracked',
+      source: { kind: 'paste' },
+      localOnly: false,
+      createdAt: 1,
+    });
+    const event = {
+      v: 1,
+      ticketId: 't-1',
+      seq: 0,
+      at: 1,
+      type: 'draft.rewritten',
+      text: 'Hi Grace, your kettle order NW-20417',
+    } as unknown as ViewInput;
+    expect(() => reduce(view, event)).toThrow(
+      new TypeError('view model: unhandled input draft.rewritten'),
+    );
+    expect(() =>
+      reduce(view, { kind: 'unknown', note: 'NW-20417' } as unknown as ViewInput),
+    ).toThrow(new TypeError('view model: unhandled input unknown'));
+  });
+});

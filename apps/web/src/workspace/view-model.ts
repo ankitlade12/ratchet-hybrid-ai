@@ -604,8 +604,11 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
 }
 
 // Compile-time exhaustiveness: a new event variant or input fails tsc here until it has a meaning.
+// At run time (version skew: a newer page wrote it) the error names only the input's type or kind,
+// never its contents, which can carry ticket or draft text (code review B IN-14).
 function unhandled(input: never): never {
-  throw new TypeError(`view model: unhandled input ${JSON.stringify(input)}`);
+  const { type, kind } = input as { type?: unknown; kind?: unknown };
+  throw new TypeError(`view model: unhandled input ${String(type ?? kind)}`);
 }
 
 export function reduce(view: WorkspaceView, input: ViewInput): WorkspaceView {
