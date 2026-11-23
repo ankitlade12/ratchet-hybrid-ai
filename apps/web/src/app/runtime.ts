@@ -53,7 +53,9 @@ export type HintMessage =
   | { type: 'bank-cleared' }
   | { type: 'jobs-changed' }
   // A Changed after review item was stored or dismissed: re-read the list.
-  | { type: 'reviews-changed' };
+  | { type: 'reviews-changed' }
+  // A preference changed (pref:localOnly): re-read it before the next ticket.
+  | { type: 'prefs-changed' };
 
 // The BroadcastChannel surface the runtime uses; tests pass a channel of their own.
 export type HintChannel = Pick<
@@ -155,7 +157,7 @@ const report = reportFailure;
 
 type CurrentTicket = { id: string; text: string; localOnly: boolean };
 
-// A hint as received: only the five types, with a bounded ID, re-built from the data (T-03-15). A
+// A hint as received: only the known types, with a bounded ID, re-built from the data (T-03-15). A
 // receiver re-reads IndexedDB and never trusts the message for anything more.
 const MAX_HINT_ID = 128;
 const isHintId = (value: unknown): value is string =>
@@ -175,6 +177,8 @@ export function parseHint(data: unknown): HintMessage | null {
       return { type: 'jobs-changed' };
     case 'reviews-changed':
       return { type: 'reviews-changed' };
+    case 'prefs-changed':
+      return { type: 'prefs-changed' };
     default:
       return null;
   }

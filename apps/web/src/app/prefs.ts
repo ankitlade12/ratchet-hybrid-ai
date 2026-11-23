@@ -9,10 +9,12 @@ export type PrefKey = typeof PREF_LOCAL_ONLY;
 
 type MetaDb = Pick<IDBPDatabase<RatchetDB>, 'get' | 'put'>;
 
-// Contract stub (03-08 Task 2 RED).
-export async function readPref(_db: MetaDb, _key: PrefKey): Promise<boolean> {
-  return false;
+// On only for the stored boolean true: an absent key, or anything else a store could hold, is off
+// (T-03-46).
+export async function readPref(db: MetaDb, key: PrefKey): Promise<boolean> {
+  return (await db.get('meta', key))?.value === true;
 }
 
-// Contract stub (03-08 Task 2 RED).
-export async function writePref(_db: MetaDb, _key: PrefKey, _value: boolean): Promise<void> {}
+export async function writePref(db: MetaDb, key: PrefKey, value: boolean): Promise<void> {
+  await db.put('meta', { key, value });
+}

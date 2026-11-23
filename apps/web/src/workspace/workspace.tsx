@@ -9,7 +9,8 @@ import { MAX_HANDOFF_TEXT } from '@ratchet/bridge';
 import { createRealClock } from '@ratchet/router';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
-import type { TicketSource, WorkspaceRuntime } from '../app/runtime.ts';
+import { PREF_LOCAL_ONLY, readPref, writePref } from '../app/prefs.ts';
+import { parseHint, type TicketSource, type WorkspaceRuntime } from '../app/runtime.ts';
 import { type ShellBridge, startShellBridge } from '../app/shell-bridge.ts';
 import { bootFacts, createShellState, readShell } from '../app/shell-state.ts';
 import { online } from '../platform/connectivity.ts';
@@ -18,6 +19,7 @@ import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { swUpdate } from '../platform/sw-update.ts';
 import { formatCount } from './format.ts';
+import { LocalOnlySwitch } from './local-only-switch.tsx';
 import { NoticeStack } from './notice-stack.tsx';
 import { type Notice, type NoticeId, type StartNotice, shellNotices } from './notices.ts';
 import { OnDeviceCard } from './on-device-card.tsx';
@@ -47,11 +49,47 @@ const shell = createShellState({
 // The agent opened the update notice from the strip's "Update ready" (E6).
 const updateOpened = signal(false);
 
+// The Local only switch's stored value (pref:localOnly, D-23): null until it has loaded. No entry
+// point creates a ticket before then; each copies the value into its new ticket when it creates it,
+// and the ticket keeps it from its first event. It is only a default: it never decides a send.
+const localOnly = signal<boolean | null>(null);
+let localOnlyRead: Promise<void> | null = null;
+
 // The new ticket's Local only flag, the one place every entry point reads it (paste, sample,
-// /app?sample= and the shell bridge; D-23). It is off until plan 03-08 points it at the persisted
-// switch, so no entry point keeps a preference of its own.
+// /app?sample= and the shell bridge; D-23).
 export function newTicketLocalOnly(): boolean {
-  return false;
+  return localOnly.value === true;
+}
+
+// Reads the stored value once per page; `fresh` reads it again (another page changed it). A store
+// that can't be read can't save a ticket either, so the read failing leaves the switch off.
+function loadLocalOnly(runtime: WorkspaceRuntime, fresh = false): Promise<void> {
+  if (localOnlyRead === null || fresh) {
+    localOnlyRead = readPref(runtime.db, PREF_LOCAL_ONLY).then(
+      (on) => {
+        localOnly.value = on;
+      },
+      (error: unknown) => {
+        console.error(`Ratchet: Local only failed to load (${errorCode(error)})`);
+        localOnly.value ??= false;
+      },
+    );
+  }
+  return localOnlyRead;
+}
+
+// The agent's choice holds at once, for the next ticket from any entry point, and other open pages
+// re-read it before their next ticket; a write that fails puts the switch back.
+async function setLocalOnly(runtime: WorkspaceRuntime, on: boolean): Promise<void> {
+  const before = localOnly.peek();
+  localOnly.value = on;
+  try {
+    await writePref(runtime.db, PREF_LOCAL_ONLY, on);
+    runtime.channel.post({ type: 'prefs-changed' });
+  } catch (error) {
+    console.error(`Ratchet: Local only failed to save (${errorCode(error)})`);
+    localOnly.value = before;
+  }
 }
 
 // The paste well's limit, the same as the bridge's (W4); the counter shows from 15,000.
@@ -104,10 +142,11 @@ function takeSampleParam(): string | null {
   return id;
 }
 
+// A paste or a sample becomes a ticket once Local only has loaded (D-23).
 function startFrom(runtime: WorkspaceRuntime, text: string, source: TicketSource): void {
   clearStartNotices();
-  runtime
-    .startTicket({ text, source, localOnly: newTicketLocalOnly() })
+  loadLocalOnly(runtime)
+    .then(() => runtime.startTicket({ text, source, localOnly: newTicketLocalOnly() }))
     .catch((error: unknown) =>
       console.error(`Ratchet: triage failed to start (${errorCode(error)})`),
     );
@@ -137,31 +176,45 @@ export default function Workspace() {
 
   useEffect(() => {
     let live = true;
+    let prefs: BroadcastChannel | null = null;
     startWorkspace().then(
       (runtime) => {
         if (!live) return;
         shell.attach(runtime);
-        const bridge = startShellBridge(window, runtime, {
-          newTicketLocalOnly,
-          onTicket: (replaced) => {
-            clearStartNotices();
-            if (replaced) showNotice('handoff');
-          },
-          onEmpty: () => showNotice('empty-handoff'),
-        });
-        setBoot({ kind: 'ready', runtime, bridge });
         void runtime.probeAvailability();
-        const id = takeSampleParam();
-        if (id === null) return;
-        const sample = sampleById(id);
-        if (sample !== undefined) {
-          startFrom(runtime, sample.text, { kind: 'sample', id: sample.id });
-          return;
+        // Another tab or panel changed Local only: this page's next ticket follows it.
+        if (typeof BroadcastChannel !== 'undefined') {
+          prefs = new BroadcastChannel('ratchet');
+          prefs.addEventListener('message', (event) => {
+            if (parseHint(event.data)?.type === 'prefs-changed') void loadLocalOnly(runtime, true);
+          });
         }
-        // The notice says "Pick one below", so it shows over the empty Workspace and its samples;
-        // a current ticket stays in Recent, as a sample that starts would leave it (W3, D-02).
-        if (runtime.view.value !== null) runtime.newTicket();
-        showNotice('unknown-sample');
+        // Local only is known before any entry point can create a ticket (D-23): the switch, the
+        // shell bridge and /app?sample= wait for it, and a paste or a sample waits in startFrom.
+        void loadLocalOnly(runtime, true).then(() => {
+          if (!live) return;
+          const bridge = startShellBridge(window, runtime, {
+            newTicketLocalOnly,
+            onTicket: (replaced) => {
+              clearStartNotices();
+              if (replaced) showNotice('handoff');
+            },
+            onEmpty: () => showNotice('empty-handoff'),
+          });
+          setBoot({ kind: 'ready', runtime, bridge });
+          const id = takeSampleParam();
+          if (id === null) return;
+          const sample = sampleById(id);
+          if (sample !== undefined) {
+            startFrom(runtime, sample.text, { kind: 'sample', id: sample.id });
+            return;
+          }
+          // The notice says "Pick one below", so it shows over the empty Workspace and its
+          // samples; a current ticket stays in Recent, as a sample that starts would leave it (W3,
+          // D-02).
+          if (runtime.view.value !== null) runtime.newTicket();
+          showNotice('unknown-sample');
+        });
       },
       (error: unknown) => {
         console.error(`Ratchet: the Workspace failed to start (${errorCode(error)})`);
@@ -170,6 +223,7 @@ export default function Workspace() {
     );
     return () => {
       live = false;
+      prefs?.close();
     };
   }, []);
 
@@ -335,6 +389,13 @@ export default function Workspace() {
                   </p>
                 )}
                 <div class="paste-actions">
+                  {runtime !== null && localOnly.value !== null && (
+                    <LocalOnlySwitch
+                      on={localOnly.value}
+                      availability={runtime.availability.value}
+                      onChange={(on) => void setLocalOnly(runtime, on)}
+                    />
+                  )}
                   <button
                     type="button"
                     class="button button-primary"

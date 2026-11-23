@@ -98,10 +98,13 @@
   color: var(--color-critical-ink);
 }
 
+/* W4's footer row: the Local only switch on the left (its own stylesheet pushes Triage right), its
+   helper under it, and "Triage ticket" on the right, centred on the switch's line; it wraps. */
 .paste-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: flex-start;
   gap: var(--space-2);
 }
 

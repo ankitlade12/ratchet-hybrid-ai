@@ -1,0 +1,99 @@
+/* The Local only switch (UI-SPEC §9.10, W14), tokens only. It leads the paste well's footer row,
+   with "Triage ticket" pushed to the right; the row wraps on narrow widths. The control row is as
+   tall as the button beside it, so the two centre on one line, and the helper sits under it. */
+
+/* It takes the room beside "Triage ticket", its helper wrapping inside it, and moves above the
+   button only when that room is under 14rem. */
+.local-only {
+  flex: 1 1 14rem;
+  display: grid;
+  gap: var(--space-1);
+  margin-inline-end: auto;
+}
+
+.local-only-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+
+@media (min-width: 900px) {
+  .local-only-control {
+    min-height: 36px;
+  }
+}
+
+.local-only-term {
+  display: inline-flex;
+  align-items: center;
+}
+
+.local-only-label {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.local-only-helper {
+  margin: 0;
+  max-width: 44ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+/* §9.10: a 32 × 18px track and a 14px thumb, square corners. Off: an outlined surface track with
+   the thumb left in rule-strong; on: an ink track with a surface thumb on the right. Disabled: the
+   track's outline turns dashed. */
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  background: var(--color-surface);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--color-rule-strong);
+  transition:
+    transform var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.switch:checked {
+  background: var(--color-ink);
+  border-color: var(--color-ink);
+}
+
+.switch:checked::before {
+  transform: translateX(14px);
+  background: var(--color-surface);
+}
+
+.switch[aria-disabled="true"] {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.switch[aria-disabled="true"] + .local-only-term .local-only-label {
+  color: var(--color-ink-secondary);
+  cursor: not-allowed;
+}
