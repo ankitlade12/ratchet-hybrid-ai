@@ -25,9 +25,17 @@ export type PracticeMeterProps = {
   // Fixture mode (no runtime): the snapshot a live meter would read.
   snapshot?: Pick<TrustSnapshot, 'bound' | 'n' | 'agree' | 'demoted'> | null;
   interactive: boolean;
+  // Why triage trust last restarted, in W18's short form, for the n=0 line (W10).
+  resetCause?: string | null;
 };
 
-export function PracticeMeter({ view, runtime, snapshot, interactive }: PracticeMeterProps) {
+export function PracticeMeter({
+  view,
+  runtime,
+  snapshot,
+  interactive,
+  resetCause = null,
+}: PracticeMeterProps) {
   const titleId = useId();
   const [live, setLive] = useState<TrustSnapshot | null>(null);
   const changed = view.trust.triage;
@@ -56,6 +64,7 @@ export function PracticeMeter({ view, runtime, snapshot, interactive }: Practice
     policy,
     availability: following ? 'downloading' : (runtime?.availability.value ?? null),
     download: following ? (facts?.progress ?? null) : null,
+    resetCause,
   });
   const loading = meter.lines.length === 0;
   return (

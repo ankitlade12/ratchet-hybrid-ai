@@ -19,6 +19,7 @@ import { openRatchetDb } from '../adapters/idb-schema.ts';
 import { createLiveModelAdapter } from '../adapters/live-model.ts';
 import { watchAppCheckAfterOfflineBoot } from '../platform/appcheck-health.ts';
 import { isOnline } from '../platform/connectivity.ts';
+import { reportFailure } from '../platform/errors.ts';
 import { getCore } from '../platform/firebase.ts';
 import {
   bundledPolicy,
@@ -28,6 +29,7 @@ import {
 import { browserParts, bundledVersionKeys } from '../platform/version-keys.ts';
 import { createWorkspaceRuntime, type RuntimeParts, type WorkspaceRuntime } from './runtime.ts';
 import { bootFacts } from './shell-state.ts';
+import { loadTrustNotices, watchTrustNotices } from './trust-notices.ts';
 
 // The Workspace's one composition root (D-04, Pattern 2), memoized per page. Firebase starts in the
 // order D-04 and D-28 fix: the app and App Check first, because AI captures App Check when getAI
@@ -137,8 +139,9 @@ async function bootLive(): Promise<WorkspaceRuntime> {
 }
 
 // The parts both boots share: the real clock, Web Crypto's rng and hasher, and version keys from
-// the committed lock, the policy's teacher model and this browser.
-function assemble(
+// the committed lock, the policy's teacher model and this browser. The re-proving notices this
+// device keeps (W18) show from the first frame, and follow every other context's bank clears.
+async function assemble(
   adapter: ModelAdapter,
   policy: ClampedPolicySource,
   db: RuntimeParts['db'],
@@ -147,6 +150,8 @@ function assemble(
   const browser = browserParts(navigator);
   const teacherModelId = policy.snapshot().cloudModelId;
   const { promptVersion, versionKeys } = bundledVersionKeys({ teacherModelId, ...browser });
+  await loadTrustNotices(db).catch((error: unknown) => reportFailure('trust notices read', error));
+  watchTrustNotices(db);
   return createWorkspaceRuntime({
     db,
     adapter,

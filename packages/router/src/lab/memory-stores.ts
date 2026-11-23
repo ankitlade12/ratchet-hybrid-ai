@@ -39,7 +39,7 @@ export function createMemoryExampleStore(): MemoryExampleStore {
   // The text each indexed entry was added with: MiniSearch removes a document by tokenizing
   // exactly the text it indexed.
   const indexed = new Map<string, string>();
-  const index = createIndex();
+  let index = createIndex();
 
   function reindex(entry: BankEntry): void {
     const text = indexed.get(entry.ticketId);
@@ -129,9 +129,14 @@ export function createMemoryExampleStore(): MemoryExampleStore {
       else contributions.set(consumerTicketId, next);
       return changed;
     },
+    // No await inside: the entries, the ledgers and the index go as one operation.
     async clear() {
-      // Contract stub (03-11 Task 1 RED).
-      return 0;
+      const count = entries.size;
+      entries.clear();
+      contributions.clear();
+      indexed.clear();
+      index = createIndex();
+      return count;
     },
     async exclude() {
       // Contract stub (03-11 Task 2 RED).
@@ -187,8 +192,8 @@ export function createMemoryTrustStore({ window }: { window: number }): MemoryTr
       states.set(id, next);
       return trustSnapshot(next, window);
     },
-    async reset() {
-      // Contract stub (03-11 Task 1 RED).
+    async reset(group, version) {
+      states.delete(key(group, version));
     },
   };
 }

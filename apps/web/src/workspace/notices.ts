@@ -8,6 +8,7 @@
 import type { FieldGroup } from '@ratchet/router';
 import type { ShellView } from '../app/shell-state.ts';
 import type { TrustNotice } from '../app/trust-notices.ts';
+import { plural } from './format.ts';
 import type { GlossaryTerm } from './glossary.ts';
 
 export type NoticeTone = 'critical' | 'caution' | 'neutral';
@@ -76,16 +77,58 @@ export const REPROVING_REST = 'Until trust is back, the cloud answers and Nano p
 // W18: the notices past the first two collapse into "{n} more notices".
 export const REPROVING_SHOWN = 2;
 
-function reprovingNotices(_state: NoticeState): Notice[] {
-  // Contract stub (03-11 Task 1 RED).
-  return [];
+const CLEARED = 'You cleared the example bank, so Ratchet is re-proving Nano on this device (n=0).';
+
+// W18's first sentence for one reset.
+export function reprovingSentence(notice: TrustNotice): string {
+  if (notice.cause === 'bank-cleared') return CLEARED;
+  return 'Ratchet is re-proving Nano on this device (n=0).';
+}
+
+function newestFirst(notices: readonly TrustNotice[]): TrustNotice[] {
+  return [...notices].sort((a, b) => b.at - a.at);
+}
+
+function reprovingNotice(notice: TrustNotice): Notice {
+  return {
+    id: notice.id as `notice:${string}`,
+    tone: 'neutral',
+    first: reprovingSentence(notice),
+    rest: REPROVING_REST,
+    note: null,
+    action: 'dismiss',
+    // A version change is news when the page opens; a clear says its own status (§15.4).
+    announce: notice.cause === 'version' ? 'polite' : null,
+    help: 'Re-proving trust',
+  };
+}
+
+// W18 in the stack: newest first, two at most, then "{n} more notices" until the agent asks for all.
+function reprovingNotices(state: NoticeState): Notice[] {
+  const kept = newestFirst(state.reproving ?? []);
+  const shown = state.allReproving === true ? kept : kept.slice(0, REPROVING_SHOWN);
+  const notices = shown.map(reprovingNotice);
+  const more = kept.length - shown.length;
+  if (more > 0) {
+    notices.push({
+      id: 'reproving-more',
+      tone: 'neutral',
+      first: plural(more, 'more notice', 'more notices'),
+      rest: null,
+      note: null,
+      action: 'expand',
+      announce: null,
+    });
+  }
+  return notices;
 }
 
 // W10's {cause}: why the group's trust last restarted, in W18's short form ("the example bank was
 // cleared"), from the newest notice that names the group; null with none.
-export function resetCause(_notices: readonly TrustNotice[], _group: FieldGroup): string | null {
-  // Contract stub (03-11 Task 1 RED).
-  return null;
+export function resetCause(notices: readonly TrustNotice[], group: FieldGroup): string | null {
+  const latest = newestFirst(notices).find((notice) => notice.groups.includes(group));
+  if (latest === undefined) return null;
+  return latest.cause === 'bank-cleared' ? 'the example bank was cleared' : null;
 }
 
 const START_COPY: Readonly<Record<StartNotice, { first: string; rest: string; dismiss: boolean }>> =

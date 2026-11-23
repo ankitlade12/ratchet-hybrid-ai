@@ -54,6 +54,8 @@ export type RecordCardProps = {
     | 'availability'
   > | null;
   interactive: boolean;
+  // Why triage trust last restarted, for the practice meter's n=0 line (W10, W18).
+  resetCause?: string | null;
 };
 
 const FIELD_ORDER = ['order_id', 'product', 'customer_name', 'amount'] as const;
@@ -229,7 +231,7 @@ export function RecordCard(props: RecordCardProps) {
   return <Card key={props.view.ticketId} {...props} />;
 }
 
-function Card({ view, runtime, interactive }: RecordCardProps) {
+function Card({ view, runtime, interactive, resetCause = null }: RecordCardProps) {
   const headingId = useId();
   const reasonId = useId();
   const confirmHintId = useId();
@@ -686,6 +688,7 @@ function Card({ view, runtime, interactive }: RecordCardProps) {
         explainerOpen={explainerOpen}
         onToggleExplainer={() => setExplainerOpen((open) => !open)}
         interactive={interactive}
+        resetCause={resetCause}
       />
       {live && view.finalized === null && block === null && (
         <div class="confirm-row">

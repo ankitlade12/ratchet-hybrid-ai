@@ -36,6 +36,8 @@ export type ReceiptProps = {
   // The practice meter follows a cloud answer; the front door's receipt-only example leaves it
   // out (UI-SPEC §24.2). Defaults to true.
   meter?: boolean;
+  // Why triage trust last restarted, for the meter's n=0 line (W10, W18).
+  resetCause?: string | null;
 };
 
 // A run of a line's visible text: plain ink, a calm tag or a caution tag.
@@ -107,6 +109,7 @@ export function Receipt({
   onToggleExplainer,
   interactive,
   meter = true,
+  resetCause = null,
 }: ReceiptProps) {
   const live = interactive && runtime !== null;
   const explainerId = useId();
@@ -243,6 +246,7 @@ export function Receipt({
           runtime={runtime}
           snapshot={view.trust.triage ?? view.trustAtRouting}
           interactive={interactive}
+          resetCause={resetCause}
         />
       )}
     </>

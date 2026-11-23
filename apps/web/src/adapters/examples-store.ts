@@ -65,6 +65,7 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleSt
             })
           : entry;
         await store.put(next);
+        await bump(tx.objectStore('meta'));
         await tx.done;
         return previous;
       } catch (error) {
@@ -108,6 +109,7 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleSt
         }
         if (next.size) await meta.put({ key, value: [...next] });
         else await meta.delete(key);
+        await bump(meta);
         await tx.done;
         return changed;
       } catch (error) {
@@ -119,19 +121,62 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleSt
         throw error;
       }
     },
-    async clear() {
-      // Contract stub (03-11 Task 1 RED).
-      return 0;
+    async clear({ versionKeys, notice }) {
+      const tx = db.transaction(['examples', 'meta', 'trust'], 'readwrite');
+      void tx.done.catch(() => {});
+      try {
+        const examples = tx.objectStore('examples');
+        const meta = tx.objectStore('meta');
+        const trust = tx.objectStore('trust');
+        const count = await examples.count();
+        await examples.clear();
+        await meta.delete(prefixed(BANK_USE_PREFIX));
+        for (const group of GROUPS) await trust.delete([group, versionKeys[group]]);
+        await bump(meta);
+        await meta.put(notice);
+        await tx.done;
+        return count;
+      } catch (error) {
+        try {
+          tx.abort();
+        } catch {
+          /* Already aborted or complete. */
+        }
+        throw error;
+      }
     },
     async exclude() {
       // Contract stub (03-11 Task 2 RED).
       return 'missing';
     },
     async revision() {
-      // Contract stub (03-11 Task 1 RED).
-      return 0;
+      return revisionOf((await db.get('meta', BANK_REVISION_KEY))?.value);
     },
   };
+}
+
+const GROUPS = ['triage', 'urgency', 'draft'] as const satisfies readonly FieldGroup[];
+
+// Every meta key that starts with the prefix.
+function prefixed(prefix: string): IDBKeyRange {
+  return IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+}
+
+// A stored bankRevision, or 0 when there is none yet (or it isn't a count).
+function revisionOf(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+// The meta store as a bank transaction holds it.
+type MetaWrites = {
+  get(key: string): Promise<{ key: string; value: unknown } | undefined>;
+  put(row: { key: string; value: unknown }): Promise<unknown>;
+};
+
+// bankRevision moves on inside the transaction that changed the bank.
+async function bump(meta: MetaWrites): Promise<void> {
+  const current = revisionOf((await meta.get(BANK_REVISION_KEY))?.value);
+  await meta.put({ key: BANK_REVISION_KEY, value: current + 1 });
 }
 
 function contribution(value: unknown): Map<string, boolean> {

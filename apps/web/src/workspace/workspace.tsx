@@ -13,14 +13,21 @@ import { PREF_LOCAL_ONLY, readPref, writePref } from '../app/prefs.ts';
 import { parseHint, type TicketSource, type WorkspaceRuntime } from '../app/runtime.ts';
 import { type ShellBridge, startShellBridge } from '../app/shell-bridge.ts';
 import { readShell } from '../app/shell-state.ts';
-import { errorCode } from '../platform/errors.ts';
+import { dismissTrustNotice, NOTICE_PREFIX, trustNotices } from '../app/trust-notices.ts';
+import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { swUpdate } from '../platform/sw-update.ts';
 import { formatCount } from './format.ts';
 import { LocalOnlySwitch } from './local-only-switch.tsx';
 import { NoticeStack } from './notice-stack.tsx';
-import { type Notice, type NoticeId, type StartNotice, shellNotices } from './notices.ts';
+import {
+  type Notice,
+  type NoticeId,
+  resetCause,
+  type StartNotice,
+  shellNotices,
+} from './notices.ts';
 import { OnDeviceCard } from './on-device-card.tsx';
 import { onDeviceState } from './on-device-state.ts';
 import { RecordCard } from './record-card.tsx';
@@ -106,14 +113,25 @@ function clearStartNotices(): void {
 }
 
 // A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
-// waiting version, another "Reload Ratchet" reloads the page, and "Dismiss notice" dismisses.
-function runNoticeAction(notice: Notice): void {
+// waiting version, another "Reload Ratchet" reloads the page, "Dismiss notice" dismisses (a
+// re-proving notice for good, W18), and "{n} more notices" shows every re-proving notice.
+function runNoticeAction(
+  notice: Notice,
+  runtime: WorkspaceRuntime | null,
+  showAllReproving: () => void,
+): void {
   if (notice.action === 'update') {
     void swUpdate.reload();
   } else if (notice.action === 'reload') {
     location.reload();
+  } else if (notice.action === 'expand') {
+    showAllReproving();
   } else if (notice.id === 'unknown-sample' || notice.id === 'empty-handoff') {
     dismissNotice(notice.id);
+  } else if (notice.id.startsWith(NOTICE_PREFIX) && runtime !== null) {
+    void dismissTrustNotice(runtime.db, notice.id).catch((error: unknown) =>
+      reportFailure('notice dismissal', error),
+    );
   }
 }
 
@@ -222,6 +240,8 @@ export default function Workspace() {
   // "Cloud blocked" and "Update ready" move focus to their notice once it is on screen; each click
   // is a new request, so a second click focuses it again.
   const [focusRequest, setFocusRequest] = useState<{ id: NoticeId } | null>(null);
+  // "{n} more notices" asked to show every re-proving notice (W18).
+  const [allReproving, setAllReproving] = useState(false);
   useEffect(() => {
     if (focusRequest === null) return;
     document.querySelector<HTMLElement>(`[data-notice="${focusRequest.id}"]`)?.focus();
@@ -307,6 +327,8 @@ export default function Workspace() {
       updateFailed: swUpdate.failed.value,
       workspaceFailed: boot.kind === 'failed' && !boot.storage,
       start: startNotices.value,
+      reproving: trustNotices.value,
+      allReproving,
     },
     view === null ? null : view.finalized !== null,
   );
@@ -326,7 +348,11 @@ export default function Workspace() {
       />
       <main class="workspace">
         <h1 class="visually-hidden">Ratchet Workspace</h1>
-        <NoticeStack notices={notices} onAction={runNoticeAction} class="workspace-notices" />
+        <NoticeStack
+          notices={notices}
+          onAction={(notice) => runNoticeAction(notice, runtime, () => setAllReproving(true))}
+          class="workspace-notices"
+        />
         <div class="workspace-ticket">
           {runtime !== null && onDevice?.inWorkspace === true && (
             <OnDeviceCard
@@ -443,7 +469,12 @@ export default function Workspace() {
         </div>
         <div class="workspace-record">
           {view !== null ? (
-            <RecordCard view={view} runtime={runtime} interactive />
+            <RecordCard
+              view={view}
+              runtime={runtime}
+              interactive
+              resetCause={resetCause(trustNotices.value, 'triage')}
+            />
           ) : (
             <div class="card teaching-card">
               <p>

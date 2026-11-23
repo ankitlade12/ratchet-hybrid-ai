@@ -1,14 +1,15 @@
 // Settings (/app/settings; UI-SPEC §13): the page's status strip, whose text button reads
-// "Workspace" here, then the h1 "Settings" and one column of section cards. This plan builds S1, On-
-// device AI (the OnDeviceCard in every §12 state, without "Keep using the cloud", and "Check
-// availability again"), and S6, This build (W19's line and "Keyboard shortcuts"); plan 03-11 adds S2
-// to S5 between them. The page boots the same runtime and shell as the Workspace, so a ticket open
-// there is untouched, and the strip's link lands on #on-device-ai.
+// "Workspace" here, then the h1 "Settings" and one column of section cards: S1, On-device AI (the
+// OnDeviceCard in every §12 state, without "Keep using the cloud", and "Check availability again"),
+// then the example bank (S3), and S6, This build (W19's line and "Keyboard shortcuts"). The page
+// boots the same runtime and shell as the Workspace, so a ticket open there is untouched, and the
+// strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18).
 import { useEffect, useId, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import { pageShell, updateOpened } from '../app/page-shell.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { readShell } from '../app/shell-state.ts';
+import { dismissTrustNotice, NOTICE_PREFIX, trustNotices } from '../app/trust-notices.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { swUpdate } from '../platform/sw-update.ts';
@@ -21,6 +22,7 @@ import { StatusStrip } from '../workspace/status-strip.tsx';
 import { stripItems } from '../workspace/strip-items.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
+import { BankSection } from './bank-section.tsx';
 import './settings.css';
 
 type Boot =
@@ -54,13 +56,6 @@ async function readWarmUp(runtime: WorkspaceRuntime): Promise<WarmUp | null> {
   }
 }
 
-// A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
-// waiting version, and any other "Reload Ratchet" reloads the page.
-function runNoticeAction(notice: Notice): void {
-  if (notice.action === 'update') void swUpdate.reload();
-  else if (notice.action === 'reload') location.reload();
-}
-
 export function Settings() {
   const [boot, setBoot] = useState<Boot>({ kind: 'starting' });
   const [warmUp, setWarmUp] = useState<WarmUp | null>(null);
@@ -71,6 +66,8 @@ export function Settings() {
   // Whether a judge token is stored, read once: saving or removing one reloads the page (D-28).
   const [judgeToken] = useState(() => hasJudgeToken());
   const [focusRequest, setFocusRequest] = useState<{ id: NoticeId } | null>(null);
+  // "{n} more notices" asked to show every re-proving notice (W18).
+  const [allReproving, setAllReproving] = useState(false);
   const onDeviceId = useId();
   const buildId = useId();
 
@@ -107,6 +104,20 @@ export function Settings() {
 
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const availability = runtime?.availability.value ?? 'checking';
+
+  // A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
+  // waiting version, any other "Reload Ratchet" reloads the page, "Dismiss notice" forgets a
+  // re-proving notice, and "{n} more notices" shows them all.
+  function runNoticeAction(notice: Notice): void {
+    if (notice.action === 'update') void swUpdate.reload();
+    else if (notice.action === 'reload') location.reload();
+    else if (notice.action === 'expand') setAllReproving(true);
+    else if (notice.id.startsWith(NOTICE_PREFIX) && runtime !== null) {
+      void dismissTrustNotice(runtime.db, notice.id).catch((error: unknown) =>
+        reportFailure('notice dismissal', error),
+      );
+    }
+  }
   // The last warm-up, once Nano is ready.
   useEffect(() => {
     if (runtime === null || availability !== 'available') return;
@@ -129,6 +140,8 @@ export function Settings() {
       updateFailed: swUpdate.failed.value,
       workspaceFailed: boot.kind === 'failed' && !boot.storage,
       start: [],
+      reproving: trustNotices.value,
+      allReproving,
     },
     null,
   );
@@ -180,6 +193,7 @@ export function Settings() {
             </button>
           </p>
         </section>
+        <BankSection runtime={runtime} />
         <section class="card settings-section" aria-labelledby={`${buildId}-title`}>
           <h2 id={`${buildId}-title`} class="card-title">
             This build

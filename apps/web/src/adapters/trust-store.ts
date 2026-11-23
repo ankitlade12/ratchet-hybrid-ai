@@ -45,8 +45,11 @@ export function createIdbTrustStore(
         throw error;
       }
     },
-    async reset() {
-      // Contract stub (03-11 Task 1 RED).
+    async reset(group, versionKey) {
+      const tx = db.transaction('trust', 'readwrite');
+      void tx.done.catch(() => {});
+      await tx.store.delete([group, versionKey]);
+      await tx.done;
     },
   };
 }

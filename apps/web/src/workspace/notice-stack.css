@@ -20,3 +20,15 @@
 .notice .is-static {
   cursor: default;
 }
+
+/* W18: the "Re-proving trust" help stays on the first sentence's last line, 4px from its word. */
+.notice-keep {
+  white-space: nowrap;
+}
+
+/* "{n} more notices": the disclosure under the re-proving notices, at the notices' text size. */
+.notice-more {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}

@@ -1,6 +1,7 @@
 /* Settings (UI-SPEC §13), tokens only: the h1, then one column of section cards 32px apart. In the
    panel it keeps the Workspace's single column and 16px page padding; in a tab the column is at
-   most 720px [UIR]. Plan 03-11 adds its sections between On-device AI and This build. */
+   most 720px [UIR]. On-device AI, then trust, the example bank, judge access and the policy, then
+   This build. */
 
 .settings {
   display: grid;
@@ -47,4 +48,78 @@
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
+}
+
+.settings-line.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+/* Three skeleton rows while a card's store hasn't answered (§13 loading). */
+.settings-skeleton {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* S3: the bank's count line at the body size, its figures tabular. */
+.bank-count {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* §9.9: the one dialog, "Clear the example bank?". */
+.clear-dialog {
+  box-sizing: border-box;
+  width: min(420px, 100vw - 2 * var(--space-3));
+  max-width: none;
+  margin: auto;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-overlay);
+}
+
+.clear-dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.clear-dialog-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  text-wrap: balance;
+}
+
+.clear-dialog-body {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.clear-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* §9.1 destructive: the dialog's "Clear the example bank" only. */
+.button-destructive {
+  background: var(--color-critical-field);
+  border: 1px solid var(--color-critical-mark);
+  color: var(--color-critical-ink);
+}
+
+.button-destructive:hover,
+.button-destructive:active {
+  background: var(--color-critical-hover);
+}
+
+.button-destructive:active {
+  box-shadow: inset 0 0 0 1px var(--color-critical-mark);
 }
