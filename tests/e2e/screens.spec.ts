@@ -650,7 +650,7 @@ test.describe('streaming and final answers (SS07 to SS16, SS43, SS49)', () => {
         'trusted 96% (n=180) · verified',
       );
       await shot(page, 'SS10', v, { focus: record(page) });
-      if (v.key === '360-light' || v.key === '1280-light') {
+      if (v.key !== '320-light') {
         // The packet's named Workspace captures: the receipt and whisker with the draft card.
         await shot(page, 'SS10', v, {
           suffix: 'receipt',
