@@ -1720,6 +1720,9 @@ export function createRouter(deps: RouterDeps): Router {
     }
     // Never a call to a model that isn't here: on a downloadable one it would start a download.
     if (availability !== 'available') return failed(probeError);
+    // A call ahead may have turned zombie during the probe (code review IN-03): nothing was waiting
+    // then to be refused, so the draft never queues behind its unbounded settle.
+    if (lane.zombie()) return failed(null);
     const release = await lane.acquire('draft');
     // The call ahead turned zombie while this waited (plan 03-10): a draft never waits on its
     // unbounded settle.

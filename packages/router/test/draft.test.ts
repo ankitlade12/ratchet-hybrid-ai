@@ -86,6 +86,9 @@ type RigOptions = {
   deviceMs?: number;
   draftDevice?: DraftCall;
   draftCloud?: DraftCall;
+  // Code review IN-03: the availability probe waits for this first, so something can happen
+  // between the router's zombie check and its lane request.
+  probeGate?: () => Promise<void>;
 };
 
 const POLICY: EffectivePolicy = {
@@ -160,7 +163,10 @@ function draftRig(options: RigOptions = {}) {
 
   const adapter: ModelAdapter = {
     kind: 'recorded',
-    availability: async () => settings.availability ?? 'available',
+    availability: async () => {
+      await settings.probeGate?.();
+      return settings.availability ?? 'available';
+    },
     async generate(request, io) {
       requests.push(request);
       const log = { ticketId: request.ticketId, task: request.task, tier: request.tier };
@@ -650,6 +656,29 @@ describe('a device draft that fails (D-09)', () => {
       'draft:cloud',
     ]);
     expect(r.of('draft.started')).toMatchObject([{ tier: 'cloud', reason: 'fallback' }]);
+  });
+
+  // Code review IN-03: a triage's call ahead turns zombie while the draft probes Nano. The draft
+  // never queues behind that call's unbounded settle: the cloud drafts it at once.
+  test('a zombie marked while the draft probes Nano sends the draft to the cloud, not behind it', async () => {
+    const r = draftRig({ draftDevice: { text: DRAFT }, draftCloud: { text: CLOUD_DRAFT } });
+    const a = r.router();
+    await r.triage(a);
+    // Ticket U's device call holds the lane and will outlive its 20 s watchdog.
+    r.settings.deviceMs = 25_000;
+    const u = a.triage(
+      r.input({ ticketId: 'U', text: 'Where is my parcel? It is a week late.' }),
+      r.sink,
+    );
+    await r.clock.runUntil(r.clock.sleep(19_998));
+    // The draft's probe takes 5 ms, and U's watchdog fires during it.
+    r.settings.probeGate = () => r.clock.sleep(5);
+    const from = r.events.length;
+    await r.clock.runUntil(Promise.all([u, a.draft('T', { reason: 'auto' }, r.sink)]));
+    expect(r.of('draft.started', 'T', from)).toMatchObject([{ tier: 'cloud', reason: 'fallback' }]);
+    expect(r.calls.filter((call) => call.ticketId === 'T' && call.task === 'draft')).toEqual([
+      { ticketId: 'T', task: 'draft', tier: 'cloud' },
+    ]);
   });
 
   test('a device draft that never settles is abandoned 45 s after it got the lane, held as a zombie, and the cloud drafts it', async () => {
