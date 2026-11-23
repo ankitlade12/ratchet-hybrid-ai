@@ -590,14 +590,7 @@ export function createRouter(deps: RouterDeps): Router {
           },
         }),
       );
-      void call.then((result) => {
-        if (abandoned && !result.ok)
-          classifyError(captureError('device', result.error), {
-            superseded: true,
-            forCheck: false,
-          });
-        release();
-      });
+      void call.then(release);
       const outcome = await (timeout === null ? call : Promise.race([timeout, call]));
       timer.abort();
       if (outcome === null) {
@@ -1001,10 +994,6 @@ export function createRouter(deps: RouterDeps): Router {
         },
       }),
     );
-    void call.then((result) => {
-      if (timedOut && !result.ok)
-        classifyError(captureError('cloud', result.error), { superseded: true, forCheck });
-    });
     const outcome = await Promise.race([timeout, call]);
     timer.abort();
     if (!active()) return unavailable;
