@@ -32,6 +32,7 @@ import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { RECENT_LIMIT, type RecentRow, recentRows } from '../workspace/recent.ts';
+import type { ReviewItem } from '../workspace/review-items.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 import { type JobRunner, type LockManagerLike, startJobRunner } from './job-runner.ts';
 
@@ -114,6 +115,9 @@ export type WorkspaceRuntime = {
   jobs: IdbJobQueue;
   // This page's JobRunner: it drains the queue whenever the page is visible and can run the work.
   runner: JobRunner;
+  // RED stubs (plan 03-06 Task 3): Changed after review.
+  reviewItems: Signal<ReviewItem[]>;
+  dismissReview(key: string): Promise<boolean>;
 };
 
 const report = reportFailure;
@@ -521,6 +525,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     eventsSettled: () => tail.then(() => undefined),
     jobs,
     runner,
+    reviewItems: signal<ReviewItem[]>([]),
+    dismissReview: async () => true,
   };
 }
 

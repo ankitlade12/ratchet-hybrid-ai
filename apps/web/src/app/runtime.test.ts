@@ -17,12 +17,18 @@ import type { Surface } from '../platform/embed.ts';
 import { bundledPolicy } from '../platform/policy-source.ts';
 import { bundledVersionKeys } from '../platform/version-keys.ts';
 import type { ChipState, WorkspaceView } from '../workspace/view-model.ts';
+import { loadReviewItems } from './review-capture.ts';
 import { createWorkspaceRuntime, parseHint, type WorkspaceRuntime } from './runtime.ts';
 
 const connections: IDBPDatabase<RatchetDB>[] = [];
 const names = new Set<string>();
 const channels: BroadcastChannel[] = [];
+const runtimes: WorkspaceRuntime[] = [];
 afterEach(async () => {
+  for (const runtime of runtimes.splice(0)) {
+    runtime.runner.stop();
+    await runtime.runner.idle();
+  }
   for (const channel of channels.splice(0)) channel.close();
   for (const db of connections.splice(0)) db.close();
   for (const name of names) await deleteDB(name);
@@ -117,6 +123,12 @@ type RuntimeOptions = {
   reopen?: string;
   surface?: Surface;
   hangCloud?: boolean;
+  // Another model in place of the streaming one.
+  adapter?: ModelAdapter;
+  // Connectivity and visibility as this page sees them; online and visible by default.
+  online?: { value: boolean };
+  visible?: { value: boolean };
+  announce?: (message: string) => void;
 };
 
 async function runtimeWith(availability: Availability, options: RuntimeOptions = {}) {
@@ -137,7 +149,9 @@ async function runtimeWith(availability: Availability, options: RuntimeOptions =
       );
     }
   }
-  const { adapter, calls } = streamingAdapter(availability, options);
+  const streaming = streamingAdapter(availability, options);
+  const adapter = options.adapter ?? streaming.adapter;
+  const { calls } = streaming;
   const policy = bundledPolicy();
   const browser = { chromeMajor: '157', browserBrand: 'Google Chrome' };
   const teacherModelId = policy.snapshot().cloudModelId;
@@ -152,11 +166,14 @@ async function runtimeWith(availability: Availability, options: RuntimeOptions =
     hash: sha256Hex,
     versionKeys,
     versionParts: { teacherModelId, ...browser, promptVersion },
-    online: () => true,
+    online: () => options.online?.value ?? true,
     adapterKind: 'live',
     surface: options.surface ?? 'tab',
     channel: hints(db.name),
+    isVisible: () => options.visible?.value ?? true,
+    ...(options.announce === undefined ? {} : { announce: options.announce }),
   });
+  runtimes.push(runtime);
   return { runtime, calls, db };
 }
 
@@ -465,5 +482,147 @@ describe('a received hint (T-03-15)', () => {
     ]) {
       expect(parseHint(data)).toBeNull();
     }
+  });
+});
+
+// A charged-twice ticket Nano answers medium (its fields are in the text); the kettle ticket gets
+// DEVICE. The cloud's urgency check says high, and its triage agrees with Nano, so only the urgency
+// check comes back changed.
+const STOVE =
+  'Two charges for one stove\nHello, my card was charged twice for order NWO-30417 ($89.00). Please refund one charge.';
+const BILLING: TriageAnswer = {
+  category: 'billing_charge',
+  urgency: 'medium',
+  sentiment: 'negative',
+  order_id: 'NWO-30417',
+  product: '',
+  customer_name: '',
+  amount: '$89.00',
+};
+function cueAdapter(): ModelAdapter {
+  return {
+    kind: 'live',
+    availability: async () => 'available',
+    async generate(request, io) {
+      if (request.tier === 'cloud' && io.permit?.ticketId !== request.ticketId) {
+        throw new ModelCallError({
+          tier: 'cloud',
+          name: 'CloudPermitMissing',
+          message: 'Cloud call requires a permit for this ticket',
+        });
+      }
+      const stove = request.prompt.includes('charged twice');
+      const text =
+        request.task === 'urgency_check'
+          ? '{"urgency":"high"}'
+          : JSON.stringify(stove ? BILLING : DEVICE);
+      return {
+        text,
+        source: request.tier === 'device' ? 'on_device' : 'in_cloud',
+        latencyMs: 1,
+        firstTextMs: 1,
+        finishReason: 'STOP',
+        usage: null,
+      };
+    },
+  };
+}
+
+describe('Changed after review across tickets and pages (WORK-09, D-24, D-14)', () => {
+  test.each([['this page'], ['another page, where A was never on screen']])(
+    'A’s urgency raise lands after the agent moved on to B, through %s, and describes A',
+    async (through) => {
+      const online = { value: false };
+      const visible = { value: true };
+      const heard: string[] = [];
+      const { runtime: first, db } = await runtimeWith('available', {
+        adapter: cueAdapter(),
+        online,
+        visible,
+        announce: (message) => heard.push(message),
+      });
+      const a = await first.startTicket({
+        text: STOVE,
+        source: { kind: 'paste' },
+        localOnly: false,
+      });
+      expect(shown(first).urgencyState).toBe('high_unverified');
+      await first.eventsSettled();
+      // A was copied before its check came back (plan 03-13 persists the copies).
+      const row = await db.get('tickets', a);
+      if (row === undefined) throw new Error('expected A’s row');
+      await db.put('tickets', { ...row, copies: [{ at: first.clock.now(), counted: true }] });
+      const b = await first.startTicket({
+        text: TICKET,
+        source: { kind: 'paste' },
+        localOnly: false,
+      });
+      expect(shown(first).ticketId).toBe(b);
+
+      online.value = true;
+      if (through === 'this page') {
+        first.runner.wake();
+      } else {
+        // This page is hidden now, so another tab drains the queue.
+        visible.value = false;
+        await runtimeWith('available', {
+          reopen: db.name,
+          adapter: cueAdapter(),
+          online,
+          announce: (message) => heard.push(message),
+        });
+      }
+      await vi.waitFor(async () => expect(await loadReviewItems(db)).toHaveLength(1), {
+        timeout: 3_000,
+      });
+      const [item] = await loadReviewItems(db);
+      expect(item).toMatchObject({
+        ticketId: a,
+        kind: 'urgency_raise',
+        identifier: 'Billing charge · NWO-30417',
+        oldValues: { urgency: 'medium' },
+        newValues: { urgency: 'high' },
+        cue: 'charged twice',
+        copied: true,
+        dismissed: false,
+      });
+      expect(JSON.stringify(item)).not.toContain('kettle');
+      // The page where A is no longer on screen lists it once the item lands.
+      await vi.waitFor(() =>
+        expect(first.reviewItems.value.map((shownItem) => shownItem.ticketId)).toEqual([a]),
+      );
+      expect(heard).toContain(
+        'Urgency raised after a check: Billing charge · NWO-30417, Medium to High.',
+      );
+      // B stays on screen, untouched by A's late result.
+      expect(shown(first).ticketId).toBe(b);
+      expect(shown(first).urgencyState).toBe('as_answered');
+    },
+  );
+
+  test('Dismiss change persists, and a failed dismissal keeps the item', async () => {
+    const online = { value: false };
+    const { runtime, db } = await runtimeWith('available', { adapter: cueAdapter(), online });
+    await runtime.startTicket({ text: STOVE, source: { kind: 'paste' }, localOnly: false });
+    online.value = true;
+    runtime.runner.wake();
+    await vi.waitFor(() => expect(runtime.reviewItems.value).toHaveLength(1));
+    const [item] = runtime.reviewItems.value;
+    if (item === undefined) throw new Error('expected the raise');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    db.close();
+    expect(await runtime.dismissReview(`review:${item.ticketId}:${item.seq}`)).toBe(false);
+    expect(runtime.reviewItems.value).toHaveLength(1);
+    expect(logged.mock.calls.map((call) => call.join(' '))).toContain(
+      'Ratchet: dismiss review item failed (InvalidStateError)',
+    );
+    const { runtime: reopened } = await runtimeWith('available', { reopen: db.name });
+    await vi.waitFor(() => expect(reopened.reviewItems.value).toHaveLength(1));
+    expect(await reopened.dismissReview(`review:${item.ticketId}:${item.seq}`)).toBe(true);
+    expect(reopened.reviewItems.value).toEqual([]);
+    // A page opened later loads the items at boot: the dismissed one is gone.
+    const { runtime: again } = await runtimeWith('available', { reopen: db.name });
+    expect(again.reviewItems.value).toEqual([]);
+    expect(await loadReviewItems(again.db)).toEqual([]);
   });
 });

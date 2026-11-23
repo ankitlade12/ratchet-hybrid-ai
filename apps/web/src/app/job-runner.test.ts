@@ -124,7 +124,12 @@ type Page = {
 function page(
   db: IDBPDatabase<RatchetDB>,
   clock: ReturnType<typeof manualClock>,
-  options: { online?: boolean; visible?: boolean; owner?: string } = {},
+  options: {
+    online?: boolean;
+    visible?: boolean;
+    owner?: string;
+    settled?: (ticketId: string) => Promise<void>;
+  } = {},
 ): Page {
   const queue = createIdbJobQueue(db, { clock, rng: { next: () => 0.5 } });
   const state: Omit<Page, 'runner'> = {
@@ -157,6 +162,7 @@ function page(
     locks: navigator.locks,
     clock,
     ...(options.owner === undefined ? {} : { owner: options.owner }),
+    ...(options.settled === undefined ? {} : { settled: options.settled }),
     events: { window: state.win, document: state.doc },
   });
   runners.push(runner);
@@ -342,5 +348,30 @@ describe('two pages (D-14, D-18)', () => {
     await settle(a, b);
     // Page B's commit deleted the row; page A's stale fence put nothing back.
     expect(await a.queue.counts(clock.now())).toEqual({ waiting: 0, retryWaiting: 0, running: 0 });
+  });
+});
+
+describe('commits wait for the writes a job caused (D-14, D-13)', () => {
+  test('a job’s fenced commit waits for settled(ticketId), so a slow capture lands before the row goes', async () => {
+    const db = await database();
+    await ticket(db, 'T');
+    const clock = manualClock();
+    const writes = Promise.withResolvers<void>();
+    const asked: string[] = [];
+    const p = page(db, clock, {
+      settled: (ticketId) => {
+        asked.push(ticketId);
+        return writes.promise;
+      },
+    });
+    await p.queue.enqueue(job('T'));
+    p.runner.wake();
+    await vi.waitFor(() => expect(asked).toEqual(['T']));
+    expect(p.ran).toEqual(['T']);
+    // The run is over, but its writes have not landed: the job is still leased.
+    expect(await p.queue.counts(clock.now())).toEqual({ waiting: 0, retryWaiting: 0, running: 1 });
+    writes.resolve();
+    await settle(p);
+    expect(await p.queue.counts(clock.now())).toEqual({ waiting: 0, retryWaiting: 0, running: 0 });
   });
 });
