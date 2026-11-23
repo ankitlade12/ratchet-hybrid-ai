@@ -292,7 +292,7 @@ export default function Workspace() {
       : text.trim() === ''
         ? 'Paste a ticket first.'
         : tooLong
-          ? 'Too long: Ratchet takes up to 20,000 characters. Trim the quoted history and try again.'
+          ? `Too long: Ratchet takes up to ${formatCount(MAX_TEXT)} characters. Trim the quoted history and try again.`
           : null;
   const describedBy = [
     text.length >= COUNT_FROM ? countId : null,
