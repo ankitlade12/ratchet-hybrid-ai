@@ -146,9 +146,10 @@ test.describe('the first viewport at 1440 × 900 (SS44)', () => {
     expect(await panel.boundingBox()).toEqual({ x: 1040, y: 56, width: 400, height: 843 });
     expect(await panel.evaluate((element) => getComputedStyle(element).overflowY)).toBe('clip');
 
-    // Its visual content is hidden from assistive technology behind one summary.
+    // Its visual content is hidden from assistive technology behind one summary, the draft
+    // included (amendment A13).
     await expect(panel.locator('.docked-panel-summary')).toHaveText(
-      'Example: a damaged-item ticket answered by Nano on this device. The text stayed on this device. Trusted 96 percent from 180 tickets.',
+      'Example: a damaged-item ticket answered by Nano on this device. The text stayed on this device. Trusted 96 percent from 180 tickets. Its reply was drafted by Nano on this device.',
     );
     await expect(panel.locator('.docked-panel-frame')).toHaveAttribute('aria-hidden', 'true');
     await expect(

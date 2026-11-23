@@ -173,6 +173,10 @@ describe('fixture renders hold no focusable control', () => {
     expect(html).toContain('class="docked-panel-frame" aria-hidden="true"');
     expect(html).toContain('Illustrative example. No model runs on this page.');
     expect(html).toContain('trusted 96% (n=180)');
+    // Its hidden summary names the draft too (amendment A13).
+    expect(html).toContain(
+      'Trusted 96 percent from 180 tickets. Its reply was drafted by Nano on this device.</p>',
+    );
     expect(html).not.toMatch(FOCUSABLE);
   });
 
