@@ -1803,11 +1803,14 @@ export function createRouter(deps: RouterDeps): Router {
       });
       return unavailable('cloud_timeout');
     }
-    // A draft cut off at the output cap, or one with no text, is no draft either.
+    // A draft cut off at the output cap, or one with no text, is no draft either. It says nothing
+    // about the cloud's health, though, so only a call that failed opens a backoff (code review
+    // WR-05): a cut-off draft the adapter threw is the same CloudOutputError as one returned.
     const failure: unknown = outcome.ok ? draftOutputError(outcome.value) : outcome.error;
     if (!outcome.ok || failure !== null) {
       const captured = captureError('cloud', failure);
-      rememberFailure(classifyError(captured, { superseded: false, forCheck: false }));
+      if (captured.name !== 'CloudOutputError')
+        rememberFailure(classifyError(captured, { superseded: false, forCheck: false }));
       emit(failureEvent('cloud', failure, 'draft'));
       return unavailable('cloud_unavailable', captured);
     }

@@ -703,6 +703,62 @@ describe('cloud draft deadlines (D-42)', () => {
     expect((await r.tickets.sends('T')).map((entry) => entry.kind)).toEqual(['triage', 'draft']);
   });
 
+  // Code review WR-05: a draft that came back cut off at the output cap, or empty, says nothing
+  // about the cloud's health, so it opens no backoff: the next ticket still reaches the cloud. A
+  // call that failed to get a draft at all still does.
+  test.each([
+    ['cut off at the output cap', { text: CLOUD_DRAFT, finishReason: 'MAX_TOKENS' }],
+    ['that came back empty', { text: '  ' }],
+    [
+      'cut off as the live adapter throws it',
+      {
+        text: '',
+        error: {
+          tier: 'cloud',
+          name: 'CloudOutputError',
+          code: 'max-tokens',
+          message: 'The draft reached its output limit',
+        },
+      },
+    ],
+  ] as const)(
+    'a draft %s is unavailable, and opens no cloud backoff',
+    async (_name, draftCloud) => {
+      const r = draftRig({ trustGate: true, draftCloud });
+      const a = r.router();
+      await r.triage(a);
+      const from = r.events.length;
+      await r.draft(a);
+      expect(r.of('draft.unavailable', 'T', from)).toMatchObject([{ reason: 'cloud_unavailable' }]);
+      expect(a.health().blockedUntil).toBeLessThanOrEqual(r.clock.now());
+      await r.triage(a, { ticketId: 'U', text: 'Where is my parcel? It is a week late.' });
+      expect(r.calls.filter((call) => call.ticketId === 'U' && call.tier === 'cloud')).toHaveLength(
+        1,
+      );
+      expect(r.of('cloud.unavailable', 'U')).toEqual([]);
+    },
+  );
+
+  test('a draft call that failed to reach the cloud still opens the backoff', async () => {
+    const r = draftRig({
+      trustGate: true,
+      draftCloud: {
+        text: '',
+        error: {
+          tier: 'cloud',
+          name: 'FirebaseError',
+          code: 'fetch-error',
+          status: 503,
+          message: 'unavailable',
+        },
+      },
+    });
+    const a = r.router();
+    await r.triage(a);
+    await r.draft(a);
+    expect(a.health().blockedUntil).toBeGreaterThan(r.clock.now());
+  });
+
   test('text by 10 s but not done by 30 s is a cloud timeout too', async () => {
     const r = draftRig({
       trustGate: true,
