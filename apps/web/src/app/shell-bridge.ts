@@ -4,7 +4,9 @@
 // ready means listening. Never on the front door. Each handoff becomes a new ticket with the text
 // exactly as the page sent it, labeled "From a page", and triages at once: the agent's gesture on
 // the page already asked for it. Only listenToShell's parse delivers a handoff (EXTENSION_ORIGIN,
-// the parent window, MAX_HANDOFF_TEXT), and each id becomes one ticket at most (T-03-14).
+// the parent window, MAX_HANDOFF_TEXT), and each id becomes one ticket at most (T-03-14). A handoff
+// is the agent's own gesture on the page, so it brings the Workspace forward when the panel shows
+// Settings, where the bridge still listens (code review B WR-11).
 import { type Signal, signal } from '@preact/signals';
 import type { HandoffMessage } from '@ratchet/bridge';
 import {
@@ -17,6 +19,22 @@ import { reportFailure } from '../platform/errors.ts';
 import type { WorkspaceRuntime } from './runtime.ts';
 
 export type ShellBridgeRuntime = Pick<WorkspaceRuntime, 'view' | 'startTicket'>;
+
+// The route the page shows and how it moves, the parts of window a handoff reads to bring the
+// Workspace forward; a test passes a stand-in.
+export type WorkspaceWindow = {
+  location: { pathname: string; search: string };
+  history: Pick<History, 'pushState'>;
+  dispatchEvent(event: Event): boolean;
+};
+
+// The Workspace, with the page's query (the panel's hint) kept. preact-iso keeps one document for
+// the Workspace and Settings and reads the location again on popstate.
+function showWorkspace(win: WorkspaceWindow): void {
+  if (win.location.pathname === '/app') return;
+  win.history.pushState(null, '', `/app${win.location.search}`);
+  win.dispatchEvent(new Event('popstate'));
+}
 
 export type ShellBridgeOptions = {
   // The new ticket's Local only flag: the Workspace's one function for every entry point (D-23).
@@ -36,7 +54,7 @@ export type ShellBridge = {
 const started = new WeakMap<object, ShellBridge>();
 
 export function startShellBridge(
-  win: ListeningWindow,
+  win: ListeningWindow & WorkspaceWindow,
   runtime: ShellBridgeRuntime,
   options: ShellBridgeOptions,
 ): ShellBridge {
@@ -50,6 +68,7 @@ export function startShellBridge(
     // A reopened panel already shows this handoff's ticket: the shell sends a handoff again until
     // it sees the ack, and a new page's listener has never delivered it.
     if (current?.source.kind === 'handoff' && current.source.id === message.id) return;
+    showWorkspace(win);
     if (message.text.trim() === '') {
       options.onEmpty?.();
       return;

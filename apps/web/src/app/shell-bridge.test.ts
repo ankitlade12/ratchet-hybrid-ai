@@ -8,24 +8,45 @@ import {
 import { describe, expect, test, vi } from 'vitest';
 import type { ListeningWindow, MessageEventLike } from '../platform/embed.ts';
 import type { WorkspaceView } from '../workspace/view-model.ts';
-import { type ShellBridgeRuntime, startShellBridge } from './shell-bridge.ts';
+import { type ShellBridgeRuntime, startShellBridge, type WorkspaceWindow } from './shell-bridge.ts';
 
 // A stand-in for window (the embed.test.ts pattern): top-level or framed by the extension, with
-// its message listeners and a parent that records every postMessage.
-function fakeWindow(isTop: boolean, ancestorOrigins: readonly string[]) {
+// its message listeners, a parent that records every postMessage, and the route it shows, which a
+// pushState moves and whose popstate events it records.
+function fakeWindow(
+  isTop: boolean,
+  ancestorOrigins: readonly string[],
+  route = '/app?surface=panel',
+) {
   const posts: { message: unknown; targetOrigin: string }[] = [];
   const listeners = new Set<(event: MessageEventLike) => void>();
+  const pushed: string[] = [];
+  const popped: string[] = [];
   const self = {};
   const parent = {
     postMessage(message: unknown, targetOrigin: string) {
       posts.push({ message, targetOrigin });
     },
   };
-  const win: ListeningWindow = {
+  const at = new URL(route, 'https://ratchet.example');
+  const location = { ancestorOrigins, pathname: at.pathname, search: at.search };
+  const win: ListeningWindow & WorkspaceWindow = {
     self,
     top: isTop ? self : {},
     parent,
-    location: { ancestorOrigins },
+    location,
+    history: {
+      pushState(_data, _unused, url) {
+        const next = new URL(String(url), 'https://ratchet.example');
+        pushed.push(String(url));
+        location.pathname = next.pathname;
+        location.search = next.search;
+      },
+    },
+    dispatchEvent(event) {
+      popped.push(`${event.type} ${location.pathname}${location.search}`);
+      return true;
+    },
     addEventListener: (_type, listener) => {
       listeners.add(listener);
     },
@@ -36,7 +57,7 @@ function fakeWindow(isTop: boolean, ancestorOrigins: readonly string[]) {
   const fromShell = (data: unknown) => {
     for (const listener of listeners) listener({ origin: EXTENSION_ORIGIN, source: parent, data });
   };
-  return { win, posts, listeners, fromShell };
+  return { win, posts, listeners, fromShell, pushed, popped };
 }
 
 const panelWindow = () => fakeWindow(false, [EXTENSION_ORIGIN]);
@@ -136,6 +157,27 @@ describe('the side panel handoff (W17, WORK-01)', () => {
     page.fromShell(handoff('h1', 'First ticket'));
     page.fromShell(handoff('h2', 'Second ticket'));
     expect(onTicket.mock.calls).toEqual([[false], [true]]);
+  });
+
+  // preact-iso keeps the panel's one document for Settings too, where the bridge still listens: a
+  // handoff is the agent's own gesture on the page, so the Workspace comes forward to show its
+  // ticket, or its empty-handoff notice, with the panel's hint kept (code review B WR-11).
+  test('a handoff or an empty one that arrives on Settings brings the Workspace forward', () => {
+    for (const text of ['Order late', '  ']) {
+      const page = fakeWindow(false, [EXTENSION_ORIGIN], '/app/settings?surface=panel');
+      startShellBridge(page.win, fakeRuntime().runtime, { newTicketLocalOnly: () => false });
+      page.fromShell(handoff('h1', text));
+      expect(page.pushed).toEqual(['/app?surface=panel']);
+      expect(page.popped).toEqual(['popstate /app?surface=panel']);
+    }
+  });
+
+  test('on the Workspace a handoff stays where it is', () => {
+    const page = panelWindow();
+    startShellBridge(page.win, fakeRuntime().runtime, { newTicketLocalOnly: () => false });
+    page.fromShell(handoff('h1', 'Order late'));
+    expect(page.pushed).toEqual([]);
+    expect(page.popped).toEqual([]);
   });
 
   test('the shell’s shortcut is kept for the panel’s hint line', () => {
