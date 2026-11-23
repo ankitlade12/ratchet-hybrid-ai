@@ -2,6 +2,8 @@
 // touches arrives through these: the model adapter, the retriever and stores, the policy, the clock,
 // the rng and the hasher. No Firebase, Preact or DOM type crosses this line, so one router runs in
 // the Workspace, the recording harness and the Node replay. Plans 02-08 to 02-19 build on these names.
+import type { FinalizeInput } from './core/finalize.ts';
+import type { Gate2Result, Gate3Result, GateResult } from './core/gates.ts';
 import type { UrgencyState } from './events.ts';
 import type { Category, TriageAnswer } from './prompts/taxonomy.ts';
 import type { CapturedError } from './recording.ts';
@@ -124,10 +126,47 @@ export interface TrustStore {
 
 export type SendLogEntry = { ticketId: string; kind: SendKind; at: number; promptHash: string };
 
-// The write-ahead send log (Pattern 3): "where the text went" reads it, never inferenceSource.
+// A ticket's routing state as plain data (D-13), so a router instance that never triaged the ticket
+// (another tab, the reopened panel) can finalize it, and later run its jobs and drafts. The router
+// saves one only at quiescent points and reads one only when it holds no state for the ticket. It
+// becomes on-device data that later phases read, so fields are only ever added under stateVersion 1,
+// never renamed (reversibility: costly).
+export type TicketSnapshot = {
+  stateVersion: 1;
+  ticketId: string;
+  // 1 for the first triage, then one more for each re-triage, in whichever instance runs it.
+  revision: number;
+  input: TriageInput;
+  cleaned: string;
+  flagged: boolean;
+  exampleIds: string[];
+  vote: Category | null;
+  gate1: GateResult | null;
+  gate2: Gate2Result | null;
+  gate3: Gate3Result | null;
+  deviceAnswer: TriageAnswer | null;
+  sampleStatus: FinalizeInput['sampleStatus'];
+  deviceCategory: Category | null;
+  answerAt: number | null;
+  source: TriageResult['source'];
+  policy: EffectivePolicy;
+  shown: TriageAnswer | null;
+  urgencyState: UrgencyState;
+  finalized: boolean;
+  // The trust snapshot the first test read, so a reopened receipt shows the trust its route was
+  // decided on (UI-SPEC §20 item 4).
+  trustAtRouting: TrustSnapshot | null;
+  // Plan 03-06: an offline cue check queued for reconnect instead of skipped.
+  cueDeferred?: boolean;
+};
+
+// The write-ahead send log (Pattern 3): "where the text went" reads it, never inferenceSource. It
+// also keeps each ticket's routing snapshot (D-13).
 export interface TicketStore {
   appendSend(entry: SendLogEntry): Promise<void>;
   sends(ticketId: string): Promise<SendLogEntry[]>;
+  saveState(snapshot: TicketSnapshot): Promise<void>;
+  loadState(ticketId: string): Promise<TicketSnapshot | undefined>;
 }
 
 // device_sample is ROUTE-06's retry of a device sample from the queue. Phase 2 never enqueues it:

@@ -33,6 +33,7 @@ import {
   SYSTEM_PROMPT_TRIAGE,
   sha256Hex,
   type TicketEvent,
+  type TicketSnapshot,
   type TicketStore,
   type Tier,
   type TriageAnswer,
@@ -163,12 +164,19 @@ function rig(
       }),
   };
   const sendLog: SendLogEntry[] = [];
+  const snapshots = new Map<string, TicketSnapshot>();
   const tickets: TicketStore = {
     async appendSend(entry) {
       sendLog.push({ ...entry });
     },
     async sends(ticketId) {
       return sendLog.filter((entry) => entry.ticketId === ticketId);
+    },
+    async saveState(snapshot) {
+      snapshots.set(snapshot.ticketId, structuredClone(snapshot));
+    },
+    async loadState(ticketId) {
+      return snapshots.get(ticketId);
     },
   };
   const bank = new Map((options.bank ?? []).map((entry) => [entry.ticketId, entry]));

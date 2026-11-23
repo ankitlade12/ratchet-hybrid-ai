@@ -9,9 +9,11 @@ import {
   type TriageAnswer,
 } from '@ratchet/router';
 import { deleteDB, type IDBPDatabase } from 'idb';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
+import { createIdbTicketStore } from '../adapters/ticket-store.ts';
+import type { Surface } from '../platform/embed.ts';
 import { bundledPolicy } from '../platform/policy-source.ts';
 import { bundledVersionKeys } from '../platform/version-keys.ts';
 import type { ChipState, WorkspaceView } from '../workspace/view-model.ts';
@@ -26,8 +28,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function database() {
-  const name = `runtime-${crypto.randomUUID()}`;
+// A new connection, to a new database unless a name is given: two connections to one name are two
+// browsing contexts on one storage partition (D-18).
+async function database(name = `runtime-${crypto.randomUUID()}`) {
   names.add(name);
   const db = await openRatchetDb(name);
   connections.push(db);
@@ -62,7 +65,8 @@ const CLOUD: TriageAnswer = { ...DAMAGED, order_id: 'NW-20417', product: 'kettle
 
 // A model adapter that streams each tier's answer in pieces, a macrotask apart, so field events
 // land before the answer; a cloud call without a permit for its ticket throws, as the live adapter's.
-function streamingAdapter(availability: Availability) {
+// With `hangCloud`, a cloud call never answers: the page closes while the cloud is still working.
+function streamingAdapter(availability: Availability, options: { hangCloud?: boolean } = {}) {
   const calls: ModelRequest[] = [];
   const adapter: ModelAdapter = {
     kind: 'live',
@@ -78,6 +82,7 @@ function streamingAdapter(availability: Availability) {
           message: 'Cloud call requires a permit for this ticket',
         });
       }
+      if (request.tier === 'cloud' && options.hangCloud) return new Promise(() => {});
       const text = JSON.stringify(request.tier === 'device' ? DEVICE : CLOUD);
       const pieces = text.match(/.{1,10}/gs) ?? [text];
       for (const [index, piece] of pieces.entries()) {
@@ -97,23 +102,32 @@ function streamingAdapter(availability: Availability) {
   return { adapter, calls };
 }
 
-async function runtimeWith(availability: Availability, seeds = SEEDS.length) {
-  const db = await database();
-  const examples = createIdbExampleStore(db);
-  for (const [ticketId, cleaned] of SEEDS.slice(0, seeds)) {
-    await examples.upsert(
-      bankEntryFor({
-        ticketId,
-        cleaned,
-        label: DAMAGED,
-        source: 'agent',
-        version: 'seed',
-        flagged: false,
-        at: 1,
-      }),
-    );
+type RuntimeOptions = {
+  // Reopens an existing database on a new connection instead of seeding a new one.
+  reopen?: string;
+  surface?: Surface;
+  hangCloud?: boolean;
+};
+
+async function runtimeWith(availability: Availability, options: RuntimeOptions = {}) {
+  const db = await database(options.reopen);
+  if (options.reopen === undefined) {
+    const examples = createIdbExampleStore(db);
+    for (const [ticketId, cleaned] of SEEDS) {
+      await examples.upsert(
+        bankEntryFor({
+          ticketId,
+          cleaned,
+          label: DAMAGED,
+          source: 'agent',
+          version: 'seed',
+          flagged: false,
+          at: 1,
+        }),
+      );
+    }
   }
-  const { adapter, calls } = streamingAdapter(availability);
+  const { adapter, calls } = streamingAdapter(availability, options);
   const policy = bundledPolicy();
   const browser = { chromeMajor: '157', browserBrand: 'Google Chrome' };
   const teacherModelId = policy.snapshot().cloudModelId;
@@ -130,6 +144,7 @@ async function runtimeWith(availability: Availability, seeds = SEEDS.length) {
     versionParts: { teacherModelId, ...browser, promptVersion },
     online: () => true,
     adapterKind: 'live',
+    surface: options.surface ?? 'tab',
   });
   return { runtime, calls, db };
 }
@@ -242,4 +257,74 @@ test('a new ticket replaces the view, and the earlier ticket never changes it ag
   expect(second).not.toBe(first);
   expect(shown(runtime).ticketId).toBe(second);
   expect(shown(runtime).source).toEqual({ kind: 'sample', id: 'kettle' });
+});
+
+describe('a ticket outlives its page (WORK-11, D-02, D-13)', () => {
+  test('a reopened page restores the surface’s current ticket exactly as shown, and Confirm there teaches', async () => {
+    const { runtime: first, db } = await runtimeWith('available');
+    await first.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await vi.waitFor(() =>
+      expect(shown(first).ledger.map((entry) => entry.kind)).toEqual(['triage']),
+    );
+    await first.eventsSettled();
+    const before = shown(first);
+
+    // The panel closes and reopens: a new runtime on a new connection to the same database.
+    const { runtime: second } = await runtimeWith('available', { reopen: db.name });
+    expect(second.view.value).toEqual(before);
+    expect(second.surface).toBe('tab');
+
+    await confirm(second);
+    expect(shown(second).finalized?.reason).toBe('confirmed');
+    expect(await second.stores.examples.size()).toBe(4);
+    const trust = await second.stores.trust.snapshot('triage', second.versionKeys.triage);
+    expect(trust.n).toBe(1);
+  });
+
+  test('every event is in the ticket’s log with one contiguous seq, and the row holds the ledger', async () => {
+    const { runtime, db } = await runtimeWith('available');
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await runtime.eventsSettled();
+    const row = await createIdbTicketStore(db, runtime.clock).ticket(id);
+    expect(row?.text).toBe(TICKET);
+    expect(row?.source).toEqual({ kind: 'paste' });
+    expect(row?.events.map((event) => event.seq)).toEqual(row?.events.map((_, i) => i));
+    expect(row?.events.map((event) => event.type)).toContain('answer');
+    expect(row?.sends.map((entry) => entry.kind)).toEqual(['triage']);
+    expect(row?.routing?.ticketId).toBe(id);
+  });
+
+  test('a ticket reopened mid-triage, with nothing still working on it, shows as interrupted', async () => {
+    const { runtime: first, db } = await runtimeWith('available', { hangCloud: true });
+    void first.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    const store = createIdbTicketStore(db, first.clock);
+    await vi.waitFor(async () => {
+      const id = await store.current('tab');
+      expect((await store.events(id ?? '')).map((event) => event.type)).toContain('cloud.send');
+    });
+    const { runtime: second } = await runtimeWith('available', { reopen: db.name });
+    const view = shown(second);
+    expect(view.status).toBe('interrupted');
+    expect(view.answer).toBeNull();
+  });
+
+  test('each surface restores its own current ticket, and New ticket clears it', async () => {
+    const { runtime: tab, db } = await runtimeWith('available');
+    await tab.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await tab.eventsSettled();
+    const { runtime: panel } = await runtimeWith('available', {
+      reopen: db.name,
+      surface: 'panel',
+    });
+    expect(panel.view.value).toBeNull();
+
+    tab.newTicket();
+    await tab.eventsSettled();
+    const { runtime: reopened } = await runtimeWith('available', { reopen: db.name });
+    expect(reopened.view.value).toBeNull();
+  });
 });

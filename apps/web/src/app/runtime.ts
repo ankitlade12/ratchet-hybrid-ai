@@ -25,6 +25,7 @@ import { type BankIndex, createBankIndex } from '../adapters/bank-index.ts';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
+import type { Surface } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 
@@ -49,6 +50,9 @@ export type RuntimeParts = {
   };
   online(): boolean;
   adapterKind: 'live' | 'scripted';
+  // Where this page runs; each surface keeps its own current ticket. Tests pass it; the page reads
+  // the frame tree (surfaceOf).
+  surface?: Surface;
 };
 
 export type WorkspaceRuntime = {
@@ -72,6 +76,9 @@ export type WorkspaceRuntime = {
   clock: Clock;
   db: IDBPDatabase<RatchetDB>;
   adapterKind: 'live' | 'scripted';
+  surface: Surface;
+  // Resolves once every event and ticket write made so far has landed in IndexedDB.
+  eventsSettled(): Promise<void>;
 };
 
 const report = reportFailure;
@@ -227,5 +234,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     clock: parts.clock,
     db: parts.db,
     adapterKind: parts.adapterKind,
+    surface: parts.surface ?? 'tab',
+    // RED stub (plan 03-05 Task 1).
+    async eventsSettled() {},
   };
 }

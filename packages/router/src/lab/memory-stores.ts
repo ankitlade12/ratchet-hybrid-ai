@@ -130,6 +130,11 @@ export function createMemoryTicketStore(): TicketStore {
     async sends(ticketId) {
       return log.filter((entry) => entry.ticketId === ticketId).map((entry) => ({ ...entry }));
     },
+    // RED stub (plan 03-05 Task 1): holds no snapshot yet.
+    async saveState() {},
+    async loadState() {
+      return undefined;
+    },
   };
 }
 

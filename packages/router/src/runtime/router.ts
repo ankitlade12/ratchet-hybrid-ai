@@ -96,6 +96,9 @@ export type Router = {
   laneIdle(): Promise<void>;
   triage(input: TriageInput, sink: EventSink): Promise<TriageResult>;
   finalize(ticketId: string, decision: FinalizeDecision, sink: EventSink): Promise<void>;
+  // Drops this instance's state for a ticket, so its next finalize reads the saved snapshot. Keeps
+  // it, and returns false, while this instance is triaging or finalizing the ticket.
+  evict(ticketId: string): boolean;
 };
 
 // The lab's recorded adapter rejects a request it holds no recording for with an error of this name
@@ -874,7 +877,9 @@ export function createRouter(deps: RouterDeps): Router {
       }).at;
     }
   }
-  return { triage, finalize, laneIdle, runJob };
+  // RED stub (plan 03-05 Task 1).
+  const evict = (_ticketId: string) => false;
+  return { triage, finalize, laneIdle, runJob, evict };
 }
 
 export async function cueCheckRequest(
