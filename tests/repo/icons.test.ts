@@ -332,7 +332,7 @@ describe('every icon carries its provenance inside the file (finish review U2)',
     '%s names its generator, its source, its mark and that no image model drew it',
     (path, icon) => {
       const bytes = png(path);
-      expect(provenance(bytes)).toEqual([provenanceFor(icon, MARK_VARIANT)]);
+      expect(provenance(bytes)).toEqual([provenanceFor(icon, MARK_VARIANT, 'chrome')]);
       const [text = ''] = provenance(bytes);
       for (const words of [
         'scripts/gen-icons.ts',

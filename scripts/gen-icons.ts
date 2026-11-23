@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
-import { chromium } from '@playwright/test';
+import { type Browser, chromium } from '@playwright/test';
 import {
   MARK_LIGHT,
   MARK_TILE_RX,
@@ -14,12 +14,14 @@ import {
   markSvg,
 } from '../apps/web/src/brand/mark.ts';
 
-// One mark, every icon (D-29a; UI-SPEC §23; 03-DESIGN.md §8). It writes the favicon SVG from
-// brand/mark.ts, then rasterizes every PNG the web app and the extension ship from that same SVG
-// in the installed Chrome, headless, in a throwaway profile; never a hosted converter. If Chrome
-// won't launch, it falls back to macOS qlmanage and says so. It also draws a comparison sheet of
-// the three marks at 16, 32 and 180 px on light and dark grounds, for the user's choice at plan
-// 03-14's checkpoint, into the git-ignored .work/ui/brand/marks.png; the sheet never ships.
+// One mark, every icon (D-29a; UI-SPEC §23; 03-DESIGN.md §8). It rasterizes every PNG the web app
+// and the extension ship from brand/mark.ts's SVG in the installed Chrome, headless, in a throwaway
+// profile; never a hosted converter. If Chrome won't start, and only then, it falls back to macOS
+// qlmanage and says so (code review B WR-15). It also draws a comparison sheet of the three marks
+// at 16, 32 and 180 px on light and dark grounds, for the user's choice at plan 03-14's checkpoint,
+// into the git-ignored .work/ui/brand/marks.png; the sheet never ships. Every raster is drawn
+// before any file is written, and the favicon SVG last, so a run that fails leaves the set as it
+// was.
 //
 //   node scripts/gen-icons.ts [--variant teeth|whisker|monogram]     (npm run gen:icons)
 //
@@ -27,8 +29,8 @@ import {
 // MARK_VARIANT in brand/mark.ts and reruns this script, so the lockup and the icons stay one mark.
 // Every PNG it writes carries its provenance inside the file (Impeccable's FINISH: every shipping
 // raster carries its provenance; finish review U2): a tEXt chunk under the key Impeccable's
-// embed-prompt reads, naming this script, the mark's source and variant, and that no image model
-// was used, so `impeccable embed-prompt --scan` finds none missing.
+// embed-prompt reads, naming this script, the mark's source and variant, the renderer that drew it,
+// and that no image model was used, so `impeccable embed-prompt --scan` finds none missing.
 // Exit codes: 0 done, 1 failed, 2 usage.
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -53,11 +55,19 @@ export const ICONS: readonly Icon[] = [
 
 type Job = { path: string; size: number; svg: string; provenance: string };
 
+// What drew a raster: the installed Chrome, or macOS Quick Look when Chrome won't start.
+export type Renderer = 'chrome' | 'qlmanage';
+
+const DRAWN_BY: Readonly<Record<Renderer, string>> = {
+  chrome: 'in headless Chrome by Playwright',
+  qlmanage: 'by macOS Quick Look (qlmanage), on an opaque white ground',
+};
+
 // The PNG text key Impeccable's embed-prompt writes and reads (`--read`, `--scan`).
 export const PROVENANCE_KEY = 'impeccable:prompt';
 
 // What an icon is and where it came from, in plain ASCII (a tEXt chunk is Latin-1).
-export function provenanceFor(icon: Icon, variant: MarkVariant): string {
+export function provenanceFor(icon: Icon, variant: MarkVariant, renderer: Renderer): string {
   const form = icon.padded
     ? 'the maskable form: the tile square to the edge, the glyph in the central 80% safe zone'
     : icon.rx === 0
@@ -66,7 +76,7 @@ export function provenanceFor(icon: Icon, variant: MarkVariant): string {
   return [
     `Origin: drawn by scripts/gen-icons.ts from the mark's one source, apps/web/src/brand/mark.ts`,
     `(the ${variant} mark in the light pair, tile ${MARK_LIGHT.tile} and glyph ${MARK_LIGHT.teeth}; ${form}),`,
-    `rasterized at ${icon.size} x ${icon.size} px from that SVG in headless Chrome by Playwright.`,
+    `rasterized at ${icon.size} x ${icon.size} px from that SVG ${DRAWN_BY[renderer]}.`,
     'Deterministic: rerunning the script redraws it. No image model was used.',
   ].join(' ');
 }
@@ -101,10 +111,6 @@ export function withProvenance(png: Buffer, text: string): Buffer {
   return Buffer.concat([png.subarray(0, 8), ...chunks]);
 }
 
-function stamp(job: Job): void {
-  writeFileSync(job.path, withProvenance(readFileSync(job.path), job.provenance));
-}
-
 const page = (body: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}svg{display:block}</style></head><body>${body}</body></html>`;
 
@@ -117,12 +123,12 @@ function variantFrom(args: readonly string[]): MarkVariant | null {
   return known === undefined || extra ? null : known;
 }
 
-function jobsFor(variant: MarkVariant): Job[] {
+function jobsFor(variant: MarkVariant, renderer: Renderer): Job[] {
   return ICONS.map((icon) => ({
     path: join(ROOT, icon.path),
     size: icon.size,
     svg: markSvg({ variant, ...MARK_LIGHT, rx: icon.rx, padded: icon.padded, size: icon.size }),
-    provenance: provenanceFor(icon, variant),
+    provenance: provenanceFor(icon, variant, renderer),
   }));
 }
 
@@ -138,8 +144,33 @@ function sheet(): string {
   return `<table id="sheet" style="border-collapse:collapse;background:#FFFFFF">${head}${rows}</table>`;
 }
 
-async function withChrome(jobs: readonly Job[], variant: MarkVariant): Promise<void> {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+// A file to write: its path and its bytes.
+type Drawn = readonly [path: string, data: string | Buffer];
+
+// What main() draws and writes with; the defaults are the real ones, and a test passes stand-ins.
+export type Drawing = {
+  // The installed Chrome, headless; it rejects when Chrome won't start, the one case for qlmanage.
+  launch(): Promise<Pick<Browser, 'newPage' | 'close'>>;
+  // Each job's PNG, drawn by qlmanage and stamped, without writing it.
+  quickLook(jobs: readonly Job[]): Drawn[];
+  write(path: string, data: string | Buffer): void;
+};
+
+const DRAWING: Drawing = {
+  launch: () => chromium.launch({ channel: 'chrome', headless: true }),
+  quickLook: (jobs) => withQuickLook(jobs),
+  write: (path, data) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, data);
+  },
+};
+
+// Each job's PNG, stamped, then the comparison sheet, drawn in the Chrome that started.
+async function withChrome(
+  browser: Pick<Browser, 'newPage' | 'close'>,
+  jobs: readonly Job[],
+): Promise<Drawn[]> {
+  const drawn: Drawn[] = [];
   try {
     const tab = await browser.newPage({
       viewport: { width: 1200, height: 900 },
@@ -151,59 +182,71 @@ async function withChrome(jobs: readonly Job[], variant: MarkVariant): Promise<v
         omitBackground: true,
         clip: { x: 0, y: 0, width: job.size, height: job.size },
       });
-      mkdirSync(dirname(job.path), { recursive: true });
-      writeFileSync(job.path, withProvenance(png, job.provenance));
+      drawn.push([job.path, withProvenance(png, job.provenance)]);
     }
     await tab.setContent(page(sheet()));
-    mkdirSync(dirname(join(ROOT, SHEET)), { recursive: true });
-    await tab.locator('#sheet').screenshot({ path: join(ROOT, SHEET) });
-    console.log(`gen-icons: ${jobs.length} icons drawn with the ${variant} mark in Chrome`);
-    console.log(`gen-icons: comparison sheet at ${SHEET} (not shipped)`);
+    drawn.push([join(ROOT, SHEET), await tab.locator('#sheet').screenshot()]);
   } finally {
     await browser.close();
   }
+  return drawn;
 }
 
 // macOS Quick Look draws each SVG on an opaque white ground with its own padding: a last resort.
-function withQuickLook(jobs: readonly Job[]): void {
+function withQuickLook(jobs: readonly Job[]): Drawn[] {
   const work = mkdtempSync(join(tmpdir(), 'gen-icons-'));
   try {
-    for (const job of jobs) {
+    return jobs.map((job) => {
       const svg = join(work, `${job.size}-${basename(job.path, '.png')}.svg`);
       writeFileSync(svg, job.svg);
       execFileSync('qlmanage', ['-t', '-s', String(job.size), '-o', work, svg], {
         stdio: 'ignore',
       });
-      mkdirSync(dirname(job.path), { recursive: true });
-      copyFileSync(`${svg}.png`, job.path);
-      stamp(job);
-    }
+      return [job.path, withProvenance(readFileSync(`${svg}.png`), job.provenance)] as const;
+    });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  console.log(`gen-icons: ${jobs.length} icons drawn with qlmanage; no comparison sheet`);
 }
 
-export async function main(args: readonly string[]): Promise<number> {
+const errorName = (error: unknown) => (error instanceof Error ? error.name : 'unknown');
+
+export async function main(args: readonly string[], drawing: Drawing = DRAWING): Promise<number> {
   const variant = variantFrom(args);
   if (variant === null) {
     console.error(`usage: node scripts/gen-icons.ts [--variant ${MARK_VARIANTS.join('|')}]`);
     return 2;
   }
-  writeFileSync(
+  let browser: Pick<Browser, 'newPage' | 'close'> | null = null;
+  try {
+    browser = await drawing.launch();
+  } catch (error) {
+    console.error(
+      `gen-icons: Chrome did not start (${errorName(error)}); falling back to qlmanage, whose icons sit on an opaque white ground`,
+    );
+  }
+  // A failure once Chrome has started is a failed run, never a reason to fall back.
+  let drawn: Drawn[];
+  try {
+    drawn =
+      browser === null
+        ? drawing.quickLook(jobsFor(variant, 'qlmanage'))
+        : await withChrome(browser, jobsFor(variant, 'chrome'));
+  } catch (error) {
+    console.error(`gen-icons: the icons were not drawn (${errorName(error)}); no file was written`);
+    return 1;
+  }
+  for (const [path, data] of drawn) drawing.write(path, data);
+  // The favicon last, so it never runs ahead of the PNGs drawn from the same mark.
+  drawing.write(
     join(ROOT, 'apps/web/public/favicon.svg'),
     `${markSvg({ variant, ...MARK_LIGHT })}\n`,
   );
-  const jobs = jobsFor(variant);
-  try {
-    await withChrome(jobs, variant);
-  } catch (error) {
-    const name = error instanceof Error ? error.name : 'unknown';
-    console.error(
-      `gen-icons: Chrome did not draw the icons (${name}); falling back to qlmanage, whose icons sit on an opaque white ground`,
-    );
-    withQuickLook(jobs);
-  }
+  console.log(
+    browser === null
+      ? `gen-icons: ${ICONS.length} icons drawn with qlmanage; no comparison sheet`
+      : `gen-icons: ${ICONS.length} icons drawn with the ${variant} mark in Chrome; comparison sheet at ${SHEET} (not shipped)`,
+  );
   if (variant !== MARK_VARIANT) {
     console.error(
       `gen-icons: drew ${variant}, but the lockup draws ${MARK_VARIANT}; set MARK_VARIANT in apps/web/src/brand/mark.ts to ship it`,
