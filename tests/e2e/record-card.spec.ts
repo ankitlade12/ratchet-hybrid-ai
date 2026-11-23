@@ -426,7 +426,9 @@ test('a device answer escalated to the cloud strikes its provisional chips throu
   await seedTrusted(page, 'damaged_item', DAMAGED_SEEDS);
   const card = await triage(page, KETTLE);
 
-  await expect(card.getByText('Scripted: Gemini is answering in the cloud…', { exact: true })).toBeVisible();
+  await expect(
+    card.getByText('Scripted: Gemini is answering in the cloud…', { exact: true }),
+  ).toBeVisible();
   await expect(
     card.getByRole('button', { name: 'Category: Damaged item. Change category' }),
   ).toBeVisible();
