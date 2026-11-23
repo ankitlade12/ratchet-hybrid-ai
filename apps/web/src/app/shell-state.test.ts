@@ -211,6 +211,21 @@ describe('pending checks: the queue’s own count (D-25)', () => {
     await vi.waitFor(() => expect(shell.pending.value).toEqual({ queued: 4, retryWaiting: 3 }));
   });
 
+  test('a queued device sample is no check: offline it never reads as waiting for connection', async () => {
+    const { db, runtime, shell } = await rig();
+    await seed(db, [
+      job('a', 'queued', NOW),
+      {
+        ...job('b', 'queued', NOW + 30_000),
+        id: 'b:device_sample',
+        kind: 'device_sample',
+        lane: 'device',
+      },
+    ]);
+    shell.attach(runtime);
+    await vi.waitFor(() => expect(shell.pending.value).toEqual({ queued: 1, retryWaiting: 0 }));
+  });
+
   test('nothing is pending before a runtime attaches', async () => {
     const { db, shell } = await rig();
     await seed(db, [job('a', 'queued', NOW)]);

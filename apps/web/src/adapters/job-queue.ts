@@ -50,7 +50,9 @@ export type IdbJobQueue = JobQueue & {
   // Applies a run's disposition under the claim's fence; false when the claim is no longer the
   // job's current lease (it expired and another page took the job, or the job was replaced).
   commit(job: JobRecord, disposition: JobDisposition): Promise<boolean>;
-  counts(now: number): Promise<JobCounts>;
+  // Every lane's rows, or one lane's: the strip's checks are the cloud lane's, since a queued
+  // device_sample runs offline and is no check (plan 03-14, WINDOWS entry 22).
+  counts(now: number, lane?: JobLane): Promise<JobCounts>;
   // The earliest time a queued job falls due or a lease runs out, of one lane or of any, or null
   // with no such row.
   earliestNotBefore(lane?: JobLane): Promise<number | null>;
@@ -234,10 +236,29 @@ export function createIdbJobQueue(
       await tx.done;
       return true;
     },
-    async counts(now) {
+    async counts(now, lane) {
       const tx = db.transaction('jobs', 'readonly');
       void tx.done.catch(() => {});
       const index = tx.store.index('state_notBefore');
+      if (lane !== undefined) {
+        // The index holds no lane, so one lane's rows are counted row by row (the queue is capped).
+        const counts: JobCounts = { waiting: 0, retryWaiting: 0, running: 0 };
+        for (const state of [QUEUED, LEASED] as const) {
+          let cursor = await index.openCursor(stateRange(state));
+          while (cursor !== null) {
+            const job = asJob(cursor.value);
+            if (job !== undefined && (job.lane ?? 'cloud') === lane) {
+              if (state === LEASED) counts.running += 1;
+              else {
+                counts.waiting += 1;
+                if (job.notBefore > now) counts.retryWaiting += 1;
+              }
+            }
+            cursor = await cursor.continue();
+          }
+        }
+        return counts;
+      }
       const waiting = await index.count(stateRange(QUEUED));
       const retryWaiting = await index.count(
         IDBKeyRange.bound([QUEUED, now], [QUEUED, Number.POSITIVE_INFINITY], true, false),

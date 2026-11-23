@@ -226,6 +226,30 @@ describe('enqueue and commit', () => {
     await queue.enqueue(job('later', { notBefore: now.value + 60_000 }));
     expect(await queue.counts(now.value)).toEqual({ waiting: 2, retryWaiting: 1, running: 1 });
   });
+
+  test('counts by lane: a queued device sample is no cloud check, and the cloud’s rows are', async () => {
+    const db = await database();
+    for (const id of ['cue', 'sample', 'leased']) await ticket(db, id);
+    const now = { value: 1_000 };
+    const queue = queueOn(db, now);
+    await queue.enqueue(job('leased', { notBefore: 0 }));
+    expect(await queue.claimNext('page', 'cloud', now.value)).toMatchObject({ ticketId: 'leased' });
+    await queue.enqueue(job('cue', { notBefore: now.value + 60_000 }));
+    await queue.enqueue(
+      job('sample', { kind: 'device_sample', lane: 'device', notBefore: now.value + 30_000 }),
+    );
+    expect(await queue.counts(now.value, 'cloud')).toEqual({
+      waiting: 1,
+      retryWaiting: 1,
+      running: 1,
+    });
+    expect(await queue.counts(now.value, 'device')).toEqual({
+      waiting: 1,
+      retryWaiting: 1,
+      running: 0,
+    });
+    expect(await queue.counts(now.value)).toEqual({ waiting: 2, retryWaiting: 2, running: 1 });
+  });
 });
 
 describe('backoff (research A2)', () => {

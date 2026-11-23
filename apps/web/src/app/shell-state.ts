@@ -192,7 +192,8 @@ export function createShellState(deps: ShellDeps): ShellState {
     do {
       again = false;
       try {
-        const counts = await attached.jobs.counts(attached.clock.now());
+        // The cloud lane's: a queued device_sample runs offline and is no check (WINDOWS entry 22).
+        const counts = await attached.jobs.counts(attached.clock.now(), 'cloud');
         pending.value = { queued: counts.waiting, retryWaiting: counts.retryWaiting };
       } catch (error) {
         report('pending checks count', error);
