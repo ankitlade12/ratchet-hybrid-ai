@@ -240,3 +240,55 @@ describe('backoff (research A2)', () => {
     expect(backoffMs(1, at(0.999))).toBeCloseTo(44_970, 0);
   });
 });
+
+describe('shedding (D-14, research P3)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  test('a claim drops double-checks queued more than 24 h ago, and never an urgency check or a deferred triage', async () => {
+    const db = await database();
+    for (const id of ['old-shadow', 'old-cue', 'old-triage', 'new-shadow']) await ticket(db, id);
+    const now = { value: 0 };
+    const queue = queueOn(db, now);
+    await queue.enqueue(job('old-shadow', { kind: 'shadow' }));
+    await queue.enqueue(job('old-cue', { kind: 'cue' }));
+    await queue.enqueue(job('old-triage', { kind: 'cloud_triage' }));
+    now.value = DAY;
+    await queue.enqueue(job('new-shadow', { kind: 'shadow' }));
+    now.value = DAY + 1;
+    const claimed: string[] = [];
+    for (;;) {
+      const next = await queue.claimNext('page', 'cloud', now.value);
+      if (next === null) break;
+      claimed.push(next.id);
+    }
+    expect(claimed.sort()).toEqual(['new-shadow:shadow', 'old-cue:cue', 'old-triage:cloud_triage']);
+  });
+
+  test('above 50 queued double-checks a claim drops the oldest until 50 remain', async () => {
+    const db = await database();
+    const now = { value: 0 };
+    const queue = queueOn(db, now);
+    for (let i = 0; i < 53; i += 1) {
+      const id = `S${String(i).padStart(2, '0')}`;
+      await ticket(db, id);
+      now.value = i;
+      await queue.enqueue(job(id, { kind: 'shadow', notBefore: 100 - i }));
+    }
+    await ticket(db, 'cue');
+    await queue.enqueue(job('cue', { kind: 'cue', notBefore: 1_000 }));
+    now.value = 1_000;
+    const first = claimed(await queue.claimNext('page', 'cloud', now.value));
+    // The three oldest double-checks are gone; the rest, and the urgency check, stay.
+    expect(['S00', 'S01', 'S02']).not.toContain(first.ticketId);
+    expect(await queue.counts(now.value)).toEqual({ waiting: 50, retryWaiting: 0, running: 1 });
+    const left: string[] = [];
+    for (;;) {
+      const next = await queue.claimNext('page', 'cloud', now.value);
+      if (next === null) break;
+      left.push(next.ticketId);
+    }
+    expect([first.ticketId, ...left].sort()).toEqual(
+      [...Array.from({ length: 50 }, (_, i) => `S${String(i + 3).padStart(2, '0')}`), 'cue'].sort(),
+    );
+  });
+});

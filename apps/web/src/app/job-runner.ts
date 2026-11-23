@@ -20,7 +20,7 @@ type Listenable = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 
 export type JobRunnerOptions = {
   queue: Pick<IdbJobQueue, 'claimNext' | 'commit' | 'earliestNotBefore'>;
-  router: Pick<Router, 'runJob'>;
+  router: Pick<Router, 'runJob' | 'laneIdle'>;
   sink: EventSink;
   isOnline(): boolean;
   isVisible(): boolean;
@@ -40,6 +40,8 @@ export type JobRunner = {
   wake(): void;
   // Resolves once no drain is running.
   idle(): Promise<void>;
+  // RED stub (plan 03-06 Task 2): the end of a foreground device call.
+  afterForeground(): void;
   stop(): void;
 };
 
@@ -137,6 +139,7 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     idle: async () => {
       while (draining !== null) await draining;
     },
+    afterForeground() {},
     stop() {
       stopped = true;
       win?.removeEventListener('online', wake);

@@ -10,7 +10,9 @@ import { createVirtualClock } from '../src/lab/virtual-clock.ts';
 import {
   type Availability,
   type CapturedError,
+  type CloudPermit,
   type EffectivePolicy,
+  type JobDisposition,
   type JobQueue,
   type JobSpec,
   type ModelAdapter,
@@ -43,6 +45,9 @@ export type DurableQueue = JobQueue & {
   // Hands over every queued job, oldest first, and empties the queue.
   take(): JobSpec[];
   rows(): JobSpec[];
+  // A run's disposition committed as the IndexedDB queue does: a finished or cancelled job's row
+  // goes, unless a newer revision has taken the slot since.
+  settle(job: JobSpec, disposition: JobDisposition): void;
 };
 
 export function createDurableMemoryQueue(): DurableQueue {
@@ -61,6 +66,11 @@ export function createDurableMemoryQueue(): DurableQueue {
       return all;
     },
     rows: () => [...rows.values()].map((job) => ({ ...job })),
+    settle(job, disposition) {
+      const row = rows.get(job.id);
+      if (disposition.kind !== 'done' && disposition.kind !== 'cancelled') return;
+      if (row !== undefined && row.revision === job.revision) rows.delete(job.id);
+    },
   };
 }
 
@@ -75,6 +85,7 @@ export type DurableOptions = {
   cloudUrgency?: Urgency;
   cloudError?: CapturedError;
   cloudMs?: number;
+  deviceError?: CapturedError;
   draw?: () => number;
   shadow?: boolean;
   // The trust gate on: with an empty trust store every online ticket goes to the cloud.
@@ -89,6 +100,8 @@ export function durableRig(options: DurableOptions = {}) {
   const jobs = createDurableMemoryQueue();
   const events: TicketEvent[] = [];
   const requests: ModelRequest[] = [];
+  // Every permit any adapter call carried, whatever its tier.
+  const permits: CloudPermit[] = [];
   const settings = { ...options, online: options.online ?? true };
   const policy: EffectivePolicy = {
     tau: 0.9,
@@ -108,6 +121,9 @@ export function durableRig(options: DurableOptions = {}) {
     availability: async () => settings.availability ?? 'available',
     async generate(request, io) {
       requests.push(request);
+      if (io.permit !== undefined) permits.push(io.permit);
+      if (request.tier === 'device' && settings.deviceError !== undefined)
+        throw new ModelCallError(settings.deviceError);
       if (request.tier === 'cloud') {
         // Every cloud call carries its own ticket's permit, after the write-ahead ledger entry.
         expect(io.permit?.ticketId).toBe(request.ticketId);
@@ -185,6 +201,7 @@ export function durableRig(options: DurableOptions = {}) {
     jobs,
     events,
     requests,
+    permits,
     settings,
     policy,
     hash,

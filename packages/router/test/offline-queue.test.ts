@@ -3,7 +3,7 @@ import type { TicketEvent } from '../src/events.ts';
 import type { JobSpec } from '../src/ports.ts';
 import { CLOUD_SHORT_BACKOFF_MS } from '../src/runtime/router.ts';
 import { checkRig } from './check-rig.ts';
-import { CUE_TEXT, durableRig } from './durable-rig.ts';
+import { CUE_TEXT, durableRig, MEDIUM } from './durable-rig.ts';
 
 // D-14 and D-15 under the durable queue (plan 03-06): connectivity is read when work runs, a check
 // that cannot run yet waits in the queue instead of being skipped, and any router instance on the
@@ -231,5 +231,152 @@ describe('cloud backoffs under the durable queue', () => {
       shedShadowUntil: 0,
       deviceZombie: false,
     });
+  });
+});
+
+// No urgency cue, so a ticket queues no urgency check.
+const PLAIN = 'Refund please for my coat';
+
+describe('double-checks offline (D-43, research A8)', () => {
+  test('offline, an unverified device answer that is not Local only queues a double-check for reconnect', async () => {
+    // The trust gate holds an empty bank and no outcomes, so Nano's answer stays unverified.
+    const r = durableRig({ online: false, shadow: true, trustGate: true });
+    const shown = await r.triage(r.router(), { text: PLAIN });
+    expect(shown).toMatchObject({ route: 'local', source: 'on_device', verified: false });
+    expect(r.events.filter((event) => event.type === 'check.queued')).toMatchObject([
+      { kind: 'shadow' },
+    ]);
+    expect(r.jobs.rows()).toMatchObject([{ id: 'T:shadow', kind: 'shadow', revision: 1 }]);
+    expect(r.cloudSends()).toEqual([]);
+  });
+
+  test.each([
+    [0.1, true],
+    [0.5, false],
+  ])(
+    'offline, a verified device answer drawn at %s is double-checked: %s',
+    async (draw, checked) => {
+      const r = durableRig({ online: false, shadow: true, draw: () => draw });
+      const shown = await r.triage(r.router(), { text: PLAIN });
+      expect(shown).toMatchObject({ route: 'local', source: 'on_device', verified: true });
+      expect(r.jobs.rows().map((job) => job.kind)).toEqual(checked ? ['shadow'] : []);
+    },
+  );
+
+  test('on reconnect the double-check runs and reports a difference without changing the answer', async () => {
+    const r = durableRig({
+      online: false,
+      shadow: true,
+      trustGate: true,
+      cloudAnswer: { ...MEDIUM, category: 'shipping_delay' },
+    });
+    const a = r.router();
+    await r.triage(a, { text: PLAIN });
+    const job = only(r.jobs.take());
+    r.setOnline(true);
+    const from = r.events.length;
+    expect(await r.run(a, job)).toEqual({ kind: 'done' });
+    const run = r.events.slice(from);
+    expect(run.map((event) => event.type)).toEqual(['cloud.send', 'cloud.done', 'check.done']);
+    expect(run.at(-1)).toMatchObject({ kind: 'shadow', result: 'changed' });
+    expect(run.some((event) => event.type === 'answer' || event.type === 'urgency.state')).toBe(
+      false,
+    );
+  });
+});
+
+describe('deferred cloud triage offline (D-15)', () => {
+  test('offline with Nano unavailable, a ticket routes deferred (offline), queues cloud triage, and the cloud answers it on reconnect', async () => {
+    const r = durableRig({ online: false, availability: 'unavailable' });
+    const a = r.router();
+    const shown = await r.triage(a, { text: PLAIN });
+    expect(shown).toMatchObject({ route: 'deferred', source: 'none', answer: null });
+    expect(r.events.filter((event) => event.type === 'routed').at(-1)).toMatchObject({
+      route: 'deferred',
+      reasons: ['offline'],
+    });
+    expect(r.events.filter((event) => event.type === 'check.queued')).toMatchObject([
+      { kind: 'cloud_triage' },
+    ]);
+    const job = only(r.jobs.take());
+    expect(job).toMatchObject({ kind: 'cloud_triage', lane: 'cloud', revision: 1 });
+    expect(await r.run(a, job)).toEqual({ kind: 'blocked', reason: 'offline' });
+
+    r.setOnline(true);
+    expect(await r.run(r.router(), job)).toEqual({ kind: 'done' });
+    expect(r.events.filter((event) => event.type === 'answer').at(-1)).toMatchObject({
+      source: 'in_cloud',
+      verified: true,
+      route: 'cloud',
+      answer: MEDIUM,
+    });
+    expect((await r.tickets.loadState('T'))?.source).toBe('in_cloud');
+  });
+
+  test('offline with Nano failing, a ticket that is not Local only is deferred too', async () => {
+    const r = durableRig({
+      online: false,
+      deviceError: { tier: 'device', name: 'OperationError', message: 'failed' },
+    });
+    const shown = await r.triage(r.router(), { text: PLAIN });
+    expect(shown.route).toBe('deferred');
+    expect(r.jobs.rows().map((job) => job.kind)).toEqual(['cloud_triage']);
+  });
+});
+
+describe('Local only under the durable queue (D-23)', () => {
+  test('offline, a Local only cue ticket skips its check with local_only, shows High, unverified, and queues nothing', async () => {
+    const r = durableRig({ online: false });
+    const shown = await r.triage(r.router(), { localOnly: true });
+    expect(shown.urgencyState).toBe('high_unverified');
+    expect(r.events.filter((event) => event.type === 'check.skipped')).toMatchObject([
+      { kind: 'cue', reason: 'local_only' },
+    ]);
+    expect(r.types()).not.toContain('check.queued');
+    expect(r.jobs.rows()).toEqual([]);
+  });
+
+  test('offline with Nano unavailable, a Local only ticket keeps the local_only route with no answer and queues nothing', async () => {
+    const r = durableRig({ online: false, availability: 'unavailable' });
+    const shown = await r.triage(r.router(), { text: PLAIN, localOnly: true });
+    expect(shown).toMatchObject({ route: 'local', source: 'none', answer: null });
+    const routed = r.events.filter((event) => event.type === 'routed');
+    expect(routed).toHaveLength(1);
+    expect(routed[0]).toMatchObject({ route: 'local', reasons: ['local_only', 'offline'] });
+    expect(r.types()).not.toContain('check.queued');
+    expect(r.jobs.rows()).toEqual([]);
+  });
+
+  test('an unverified offline Local only answer queues no double-check', async () => {
+    const r = durableRig({ online: false, shadow: true, trustGate: true });
+    await r.triage(r.router(), { text: PLAIN, localOnly: true });
+    expect(r.jobs.rows()).toEqual([]);
+    expect(r.types()).not.toContain('check.queued');
+  });
+});
+
+describe('failed checks under the durable queue', () => {
+  test('a cloud the router can’t reach again in its lifetime (402) ends the check instead of retrying it', async () => {
+    const r = durableRig({
+      cloudError: { ...SERVER_ERROR, status: 402, message: 'cap' },
+    });
+    const a = r.router();
+    await r.triage(a);
+    expect(await r.run(a, only(r.jobs.take()))).toEqual({ kind: 'done' });
+    expect(r.events.filter((event) => event.type === 'check.failed')).toMatchObject([
+      { kind: 'cue', reason: 'cloud_unavailable' },
+    ]);
+    expect(r.events.at(-1)).toMatchObject({ type: 'urgency.state', state: 'high_unverified' });
+    expect(a.health()).toMatchObject({ retry: false, blockedUntil: Number.POSITIVE_INFINITY });
+  });
+
+  test('a timed-out check is due again at once, for the queue to back off', async () => {
+    const r = durableRig({ cloudMs: 9000 });
+    const a = r.router();
+    await r.triage(a);
+    expect(await r.run(a, only(r.jobs.take()))).toEqual({ kind: 'retry', notBefore: 8000 });
+    expect(r.events.filter((event) => event.type === 'check.failed')).toMatchObject([
+      { kind: 'cue', reason: 'cloud_timeout' },
+    ]);
   });
 });
