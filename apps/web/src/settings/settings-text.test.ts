@@ -1,5 +1,6 @@
-import { bankEntryFor } from '@ratchet/router';
+import { bankEntryFor, type PolicyKey } from '@ratchet/router';
 import { describe, expect, test } from 'vitest';
+import { bundledPolicy, resolvePolicy } from '../platform/policy-source.ts';
 import { trustNumbers } from '../workspace/trust-numbers.ts';
 import {
   BANK_PAGE,
@@ -10,6 +11,8 @@ import {
   demotedLine,
   excludedReason,
   NO_NANO_TRUST,
+  POLICY_FOOTER,
+  policySentences,
   snippet,
   sourceTag,
   trustRowText,
@@ -158,5 +161,105 @@ describe('the trust card (S2)', () => {
     expect(NO_NANO_TRUST).toBe(
       'Nano isn’t available in this browser, so there’s no on-device trust to show.',
     );
+  });
+});
+
+describe('how Ratchet decides (S5; D-37)', () => {
+  const bundled = bundledPolicy();
+
+  test('the bundled defaults read as sentences, each tagged a built-in default', () => {
+    const rows = policySentences(bundled.snapshot(), bundled.sources());
+    expect(rows.map(({ text, source, help }) => ({ text, source, help }))).toEqual([
+      {
+        text: 'Trust needed to answer on device: 90%',
+        source: 'built-in default',
+        help: 'Trust',
+      },
+      {
+        text: 'Trust is based on your last 200 reviewed tickets',
+        source: 'built-in default',
+        help: 'Trust basis',
+      },
+      {
+        text: 'Cloud double-checks: about 1 in 5 on-device answers',
+        source: 'built-in default',
+        help: 'Cloud double-check',
+      },
+      {
+        text: 'Nano answers on its own once the example bank holds 3 tickets',
+        source: 'built-in default',
+        help: 'Example bank',
+      },
+      {
+        text: 'If the cloud takes longer than 8 s, Ratchet shows the on-device answer, unverified',
+        source: 'built-in default',
+        help: 'Unverified',
+      },
+      {
+        text: 'A draft counts as heavily edited when more than 30% of its words change',
+        source: 'built-in default',
+        help: null,
+      },
+      { text: 'Cloud model: Gemini 3.8 Flash', source: 'built-in default', help: null },
+      { text: 'On-device answers: allowed', source: 'built-in default', help: null },
+    ]);
+    expect(POLICY_FOOTER).toBe(
+      'Read-only. Ratchet sets these remotely and keeps each within built-in limits.',
+    );
+  });
+
+  test('the term help is filled with the values in force', () => {
+    const rows = policySentences(bundled.snapshot(), bundled.sources());
+    expect(rows.find((row) => row.help === 'Trust')?.values).toEqual({ needed: '90%' });
+    expect(rows.find((row) => row.help === 'Trust basis')?.values).toEqual({ window: '200' });
+    expect(rows.find((row) => row.help === 'Cloud double-check')?.values).toEqual({ x: '5' });
+  });
+
+  test('each source tag follows clampParam’s source: set remotely, held at its limit, built-in default', () => {
+    const set: Partial<Record<PolicyKey, string>> = {
+      trust_tau: '0.925',
+      trust_window: '9000',
+      shadow_rate: '0.25',
+      cloud_model_id: 'gemini-3.5-flash-lite',
+      local_routing_kill_switch: 'true',
+    };
+    const remote = resolvePolicy((key) => set[key]);
+    const rows = policySentences(remote.policy, remote.sources);
+    const row = (key: string) => rows.find((each) => each.key === key);
+    expect(row('trust_tau')).toMatchObject({
+      text: 'Trust needed to answer on device: 92.5%',
+      source: 'set remotely',
+    });
+    expect(row('trust_window')).toMatchObject({
+      text: 'Trust is based on your last 500 reviewed tickets',
+      source: 'held at its limit',
+    });
+    expect(row('shadow_rate')).toMatchObject({
+      text: 'Cloud double-checks: about 1 in 4 on-device answers',
+      source: 'set remotely',
+    });
+    expect(row('cloud_model_id')).toMatchObject({
+      text: 'Cloud model: Gemini 3.5 Flash-Lite',
+      source: 'set remotely',
+    });
+    expect(row('local_routing_kill_switch')).toMatchObject({
+      text: 'On-device answers: paused by Ratchet’s policy',
+      source: 'set remotely',
+    });
+    expect(row('bank_min_size')?.source).toBe('built-in default');
+  });
+
+  test('no sentence names a model ID, the thinking level or the prompt version', () => {
+    const lite: Partial<Record<PolicyKey, string>> = {
+      cloud_model_id: 'gemini-3.5-flash-lite',
+      prompt_version: 'day0',
+    };
+    for (const read of [() => undefined, (key: PolicyKey) => lite[key]]) {
+      const { policy, sources } = resolvePolicy(read);
+      const text = policySentences(policy, sources)
+        .map((row) => `${row.text} ${row.source}`)
+        .join('\n');
+      expect(text).not.toMatch(/gemini-\d|\bLOW\b|thinking|day0|p2-2026|prompt/i);
+    }
   });
 });

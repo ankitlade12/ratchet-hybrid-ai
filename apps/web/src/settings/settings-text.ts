@@ -4,11 +4,15 @@
 import {
   type BankEntry,
   type Category,
+  type ClampSource,
+  type EffectivePolicy,
   type FieldGroup,
+  type PolicyKey,
   RECOVERY_STREAK,
   shouldAutoExclude,
 } from '@ratchet/router';
 import { formatCount, modelDisplayName, plural } from '../workspace/format.ts';
+import type { GlossaryTerm, GlossaryValues } from '../workspace/glossary.ts';
 import { CATEGORY_LABELS } from '../workspace/labels.ts';
 import { trustText } from '../workspace/receipt-text.ts';
 import type { TrustNumbers } from '../workspace/trust-numbers.ts';
@@ -126,3 +130,21 @@ export function versionLine(parts: {
 
 export const NO_NANO_TRUST =
   'Nano isn’t available in this browser, so there’s no on-device trust to show.';
+
+// S5, how Ratchet decides (D-37): the policy as sentences. Contract stub (03-11 Task 3 RED).
+export type PolicyRow = {
+  key: PolicyKey;
+  text: string;
+  source: string;
+  help: GlossaryTerm | null;
+  values?: GlossaryValues;
+};
+
+export function policySentences(
+  _policy: EffectivePolicy,
+  _sources: Record<PolicyKey, ClampSource>,
+): PolicyRow[] {
+  return [];
+}
+
+export const POLICY_FOOTER = '';
