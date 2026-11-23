@@ -107,7 +107,7 @@ test('Changed after review lists the raise first, and Dismiss change stays dismi
       { exact: true },
     ),
   ).toBeVisible();
-  await expect(card.getByRole('button', { name: /^Amount \$89\.00/ })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Amount: $89.00. Edit amount' })).toBeVisible();
 
   const changed = page.getByRole('region', { name: /^Changed after review/ });
   const items = changed.locator('.changed-item');

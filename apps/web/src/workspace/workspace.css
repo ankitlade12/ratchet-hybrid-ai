@@ -278,10 +278,31 @@
   color: var(--color-ink-secondary);
 }
 
-/* §7, W16: the review strip. In the panel layout one collapsed disclosure; from 900px an
-   always-open section with its title, in the left column under the ticket. */
+/* §7, W15, W16: the review strip, Changed after review above Recent. In the panel layout each is
+   one collapsed disclosure; from 900px each is an always-open section with its title, in the left
+   column under the ticket. */
 .review-strip {
   gap: var(--space-2);
+}
+
+.review-group {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.review-group + .review-group {
+  padding-block-start: var(--space-2);
+  border-block-start: var(--rule-hair);
+}
+
+/* W15: an urgency raise among the changes puts the panel's disclosure in critical ink with the
+   critical bar, so a raised ticket is noticed before the strip is opened. */
+.review-toggle.is-critical {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 4px solid var(--color-critical-mark);
+  border-radius: 0;
+  color: var(--color-critical-ink);
 }
 
 .review-title {
@@ -339,6 +360,10 @@
 @media (min-width: 900px) {
   .review-title {
     display: block;
+  }
+
+  .review-group + .review-group {
+    padding-block-start: var(--space-3);
   }
 
   .review-toggle {

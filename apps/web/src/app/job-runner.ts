@@ -31,6 +31,10 @@ export type JobRunnerOptions = {
   clock: Clock;
   // This page's lease owner; a new one per runner.
   owner?: string;
+  // Resolves once every write a job's events caused has landed (the runtime's eventsSettled for
+  // the job's ticket: its event appends and any review capture). Each fenced commit waits for it,
+  // so the job's row protects the ticket's text until then (D-14, D-13).
+  settled?(ticketId: string): Promise<void>;
   // After each commit: the runtime tells the other pages (jobs-changed).
   committed?(): void;
   // Where the wake events come from: the page's window and document unless a test passes its own.
@@ -75,6 +79,12 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     } catch (error) {
       report('background job', error);
       disposition = { kind: 'retry', notBefore: options.clock.now() };
+    }
+    try {
+      await options.settled?.(job.ticketId);
+    } catch (error) {
+      // A write that failed was reported where it ran; the commit still settles the job.
+      report('background job writes', error);
     }
     await options.queue.commit(job, disposition);
     options.committed?.();

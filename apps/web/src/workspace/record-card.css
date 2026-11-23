@@ -160,6 +160,16 @@
   overflow-wrap: anywhere;
 }
 
+/* A caption's "?" (§9.13) stays on the caption's last line beside its last word, and its 24px box
+   overhangs the 4px gaps between lines instead of pushing them apart. */
+.chip-caption-keep {
+  white-space: nowrap;
+}
+
+.chip-caption .term-help {
+  margin-block: -3px;
+}
+
 /* A chip that opens its picker. */
 .chip-button {
   cursor: pointer;
@@ -373,6 +383,18 @@
 }
 
 .ticket-note.is-caution p:first-child {
+  font-weight: var(--weight-strong);
+  color: var(--color-caution-ink);
+}
+
+/* W6: the double-check note leads with its finding in caution ink; what the cloud says reads as
+   ink, so the values stay legible. */
+.ticket-note.is-caution p.ticket-note-text {
+  font-weight: var(--weight-regular);
+  color: var(--color-ink);
+}
+
+.ticket-note-text strong {
   font-weight: var(--weight-strong);
   color: var(--color-caution-ink);
 }

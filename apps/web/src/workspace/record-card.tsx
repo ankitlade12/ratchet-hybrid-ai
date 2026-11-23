@@ -33,6 +33,8 @@ import {
 import { announce } from './live-regions.tsx';
 import { Receipt } from './receipt.tsx';
 import { bankNote, fieldName, metaText, noAnswerBlock, urgencyChip } from './record-text.ts';
+import { reviewItemFromEvent, reviewLines } from './review-items.ts';
+import { TermHelp } from './term-help.tsx';
 import { type PickerClose, type PickerOption, ValuePicker } from './value-picker.tsx';
 import type { ChipState, WorkspaceView } from './view-model.ts';
 import './record-card.css';
@@ -114,6 +116,8 @@ function ChipMark(props: {
   tone?: string;
   edited?: boolean;
   caption?: string | null;
+  // The term help that follows the caption (UI-SPEC §9.13), drawn without a control here.
+  help?: boolean;
 }) {
   const { name, kind, state, label } = props;
   const struck = useStillStruck(state);
@@ -131,12 +135,75 @@ function ChipMark(props: {
         {props.edited === true && <span class="chip-edited">edited</span>}
       </span>
       {caption !== null && (
-        <span class="chip-caption" aria-hidden={provisional ? 'true' : undefined}>
-          {caption}
-        </span>
+        <Caption
+          text={caption}
+          hidden={provisional}
+          help={
+            props.help === true && !provisional ? (
+              <TermHelp term="Urgency check" interactive={false} />
+            ) : null
+          }
+        />
       )}
     </span>
   );
+}
+
+// A chip's caption with the "?" that explains it kept on the caption's last line, beside its last
+// word (§9.13), as receipt lines keep theirs. With an id, the chip's description reads the caption
+// from its two parts (`${id}-head` and `${id}-tail`), so the "?" is never part of it.
+function Caption(props: {
+  text: string;
+  help: ComponentChildren | null;
+  id?: string;
+  hidden?: boolean;
+}) {
+  const { text, help, id } = props;
+  const hidden = props.hidden === true ? 'true' : undefined;
+  if (help === null) {
+    return (
+      <span id={id} class="chip-caption" aria-hidden={hidden}>
+        {text}
+      </span>
+    );
+  }
+  const cut = text.lastIndexOf(' ') + 1;
+  return (
+    <span class="chip-caption">
+      <span id={id === undefined ? undefined : `${id}-head`}>{text.slice(0, cut)}</span>
+      <span class="chip-caption-keep">
+        <span id={id === undefined ? undefined : `${id}-tail`}>{text.slice(cut)}</span>
+        {help}
+      </span>
+    </span>
+  );
+}
+
+// W6's ticket note for this ticket's cloud double-check that came back different: what the cloud
+// says for each part that differs, against what the card shows. The chips stay as shown (D-24).
+export function doubleCheckNote(view: WorkspaceView): string | null {
+  const check = view.checks.shadow;
+  if (check?.state !== 'done' || check.result !== 'changed' || check.answer === null) return null;
+  const item = reviewItemFromEvent(
+    {
+      v: 1,
+      ticketId: view.ticketId,
+      seq: 0,
+      at: 0,
+      type: 'check.done',
+      kind: 'shadow',
+      result: 'changed',
+      answer: check.answer,
+      urgency: null,
+    },
+    view,
+    false,
+  );
+  if (item === null) return null;
+  const { lines } = reviewLines(item, Number.POSITIVE_INFINITY);
+  if (lines.length === 0) return null;
+  const says = lines.map((line) => `${line.part} ${line.cloud} (shown: ${line.shown})`).join(', ');
+  return `the cloud says ${says}. If the cloud is right, change the chip.`;
 }
 
 // UI-SPEC §9.4: sentiment is shown, never used, so it is a tag that is never focusable and invites
@@ -189,6 +256,12 @@ function Card({ view, runtime, interactive }: RecordCardProps) {
   const urgency = urgencyChip(view);
   const meta = metaText(view, runtime?.clock.now() ?? view.finalized?.at ?? view.createdAt);
   const note = bankNote(view);
+  const differs = doubleCheckNote(view);
+  // Whenever the urgency isn't as answered, its caption ends with the check's explainer (§9.13).
+  const urgencyHelp = view.urgencyState !== 'as_answered';
+  const urgencyDescribedBy = urgencyHelp
+    ? `${urgencyCaptionId}-head ${urgencyCaptionId}-tail`
+    : urgencyCaptionId;
   const final = (state: ChipState) => state.status === 'final' || state.status === 'edited';
   const changeable = live && answered && block === null;
 
@@ -368,7 +441,7 @@ function Card({ view, runtime, interactive }: RecordCardProps) {
           aria-label={ariaLabel}
           aria-haspopup="listbox"
           aria-expanded={open ? 'true' : 'false'}
-          aria-describedby={kind === 'urgency' && urgency?.caption ? urgencyCaptionId : undefined}
+          aria-describedby={kind === 'urgency' && urgency?.caption ? urgencyDescribedBy : undefined}
           onClick={() => (open ? closePicker('escape') : openPicker(kind))}
           onKeyDown={(event) => onChipKey(kind, event)}
           onFocus={() => setRoving(kind)}
@@ -448,6 +521,7 @@ function Card({ view, runtime, interactive }: RecordCardProps) {
           tone={` tone-${urgency.tone}`}
           edited={edited}
           caption={urgency.caption}
+          help={view.urgencyState !== 'as_answered'}
         />
       );
     }
@@ -466,9 +540,11 @@ function Card({ view, runtime, interactive }: RecordCardProps) {
           </>,
         )}
         {urgency.caption !== null && (
-          <span id={urgencyCaptionId} class="chip-caption">
-            {urgency.caption}
-          </span>
+          <Caption
+            id={urgencyCaptionId}
+            text={urgency.caption}
+            help={urgencyHelp ? <TermHelp term="Urgency check" interactive={live} /> : null}
+          />
         )}
       </span>
     );
@@ -582,6 +658,13 @@ function Card({ view, runtime, interactive }: RecordCardProps) {
           </div>
           <dl class="record-fields">{FIELD_ORDER.map(fieldRow)}</dl>
         </>
+      )}
+      {differs !== null && (
+        <div class="ticket-note is-caution">
+          <p class="ticket-note-text">
+            <strong>Cloud double-check differs:</strong> {differs}
+          </p>
+        </div>
       )}
       {view.bugs.length > 0 && (
         <div class="ticket-note is-caution" role="status">

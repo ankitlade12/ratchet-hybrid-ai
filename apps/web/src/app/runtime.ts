@@ -31,10 +31,12 @@ import {
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
+import { announce as announceLive } from '../workspace/live-regions.tsx';
 import { RECENT_LIMIT, type RecentRow, recentRows } from '../workspace/recent.ts';
-import type { ReviewItem } from '../workspace/review-items.ts';
+import { arrivalMessage, type ReviewItem, reviewKey } from '../workspace/review-items.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 import { type JobRunner, type LockManagerLike, startJobRunner } from './job-runner.ts';
+import { captureReviewItem, dismissReviewItem, loadReviewItems } from './review-capture.ts';
 
 export type { TicketSource } from '../adapters/ticket-store.ts';
 
@@ -44,7 +46,9 @@ export type HintMessage =
   | { type: 'ticket-changed'; id: string }
   | { type: 'bank-changed'; ticketId: string }
   | { type: 'bank-cleared' }
-  | { type: 'jobs-changed' };
+  | { type: 'jobs-changed' }
+  // A Changed after review item was stored or dismissed: re-read the list.
+  | { type: 'reviews-changed' };
 
 // The BroadcastChannel surface the runtime uses; tests pass a channel of their own.
 export type HintChannel = Pick<
@@ -80,6 +84,8 @@ export type RuntimeParts = {
   isVisible?: () => boolean;
   // The Web Locks that cap cloud jobs across pages; the page uses navigator.locks.
   locks?: LockManagerLike;
+  // The polite live region (§15.4); the page uses the shared one.
+  announce?: (message: string) => void;
 };
 
 export type WorkspaceRuntime = {
@@ -109,14 +115,16 @@ export type WorkspaceRuntime = {
   recent: Signal<RecentRow[]>;
   // Makes a stored ticket this surface's current one, shown as it was.
   openTicket(id: string): Promise<void>;
-  // Resolves once every event and ticket write made so far has landed in IndexedDB.
-  eventsSettled(): Promise<void>;
+  // Resolves once every event and ticket write made so far has landed in IndexedDB; given a
+  // ticket, once that ticket's pending event appends and review captures have.
+  eventsSettled(ticketId?: string): Promise<void>;
   // The shared job queue (D-14): counts() is the one definition of pending work (D-25).
   jobs: IdbJobQueue;
   // This page's JobRunner: it drains the queue whenever the page is visible and can run the work.
   runner: JobRunner;
-  // RED stubs (plan 03-06 Task 3): Changed after review.
+  // Changed after review (W15): every undismissed item across tickets, raises first.
   reviewItems: Signal<ReviewItem[]>;
+  // Persists a dismissal; false, with the item kept, when it can't be written (E11).
   dismissReview(key: string): Promise<boolean>;
 };
 
@@ -124,7 +132,7 @@ const report = reportFailure;
 
 type CurrentTicket = { id: string; text: string; localOnly: boolean };
 
-// A hint as received: only the four types, with a bounded ID, re-built from the data (T-03-15). A
+// A hint as received: only the five types, with a bounded ID, re-built from the data (T-03-15). A
 // receiver re-reads IndexedDB and never trusts the message for anything more.
 const MAX_HINT_ID = 128;
 const isHintId = (value: unknown): value is string =>
@@ -142,6 +150,8 @@ export function parseHint(data: unknown): HintMessage | null {
       return { type: 'bank-cleared' };
     case 'jobs-changed':
       return { type: 'jobs-changed' };
+    case 'reviews-changed':
+      return { type: 'reviews-changed' };
     default:
       return null;
   }
@@ -204,6 +214,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   const recent = signal<RecentRow[]>([]);
   // Started once the page has restored its current ticket; hints and enqueues wake it.
   let runner: JobRunner | null = null;
+  const reviewItems = signal<ReviewItem[]>([]);
+  const say = parts.announce ?? announceLive;
 
   // The tickets this page is triaging or finalizing: another page's hint never replaces their live
   // view, and the router keeps their state (evict refuses them too).
@@ -226,6 +238,30 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     const run = tail.then(step);
     tail = run.catch(() => {});
     return run;
+  }
+  // Per ticket, the last write its events caused, append and capture alike: the writer runs in
+  // order, so once that one lands, every earlier one for the ticket has too.
+  const ticketWrites = new Map<string, Promise<unknown>>();
+
+  // The Changed after review list, re-read after this page's captures and dismissals and after
+  // another page's hint; a burst runs at most one read behind the one in flight.
+  let reviewsRunning = false;
+  let reviewsAgain = false;
+  async function refreshReviews(): Promise<void> {
+    if (reviewsRunning) {
+      reviewsAgain = true;
+      return;
+    }
+    reviewsRunning = true;
+    do {
+      reviewsAgain = false;
+      try {
+        reviewItems.value = await loadReviewItems(parts.db);
+      } catch (error) {
+        report('review items read', error);
+      }
+    } while (reviewsAgain);
+    reviewsRunning = false;
   }
 
   // Recent (W16), re-read after this page's writes and after another page's hints; a burst of
@@ -304,13 +340,32 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   }
 
   // Every event joins its ticket's persisted log (D-13); the view takes it at once, and a reopened
-  // page rebuilds the same view from the log.
+  // page rebuilds the same view from the log. A check result that came back changed becomes a
+  // Changed after review item once its append lands, built from the stored event's own ticket
+  // whatever ticket is on screen (WORK-09, D-24).
   function persist(event: TicketEvent): void {
-    write(() => tickets.appendEvent(event.ticketId, event)).then(
-      () => {
+    const changed = event.type === 'check.done' && event.result === 'changed';
+    const done = write(async () => {
+      const stored = await tickets.appendEvent(event.ticketId, event);
+      if (!changed) return null;
+      try {
+        return await captureReviewItem(parts.db, stored);
+      } catch (error) {
+        report('review item save', error);
+        return null;
+      }
+    });
+    ticketWrites.set(event.ticketId, done);
+    done.then(
+      (item) => {
         post({ type: 'ticket-changed', id: event.ticketId });
         // The current ticket is never in Recent; any other one may have changed its row.
         if (event.ticketId !== current?.id) void refreshRecent();
+        if (item !== null) {
+          void refreshReviews();
+          post({ type: 'reviews-changed' });
+          say(arrivalMessage(item));
+        }
       },
       (error: unknown) => report('ticket event save', error),
     );
@@ -393,6 +448,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
         // Another page queued or finished work: what is due now may be this page's to run.
         runner?.wake();
         break;
+      case 'reviews-changed':
+        void refreshReviews();
+        break;
       default:
         break;
     }
@@ -408,6 +466,16 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     report('current ticket read', error);
   }
   void refreshRecent();
+  // The list is there when the page is: items outlive the tab that captured them.
+  await refreshReviews();
+
+  function eventsSettled(ticketId?: string): Promise<void> {
+    const pending = ticketId === undefined ? tail : ticketWrites.get(ticketId);
+    return (pending ?? Promise.resolve()).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
 
   runner = startJobRunner({
     queue: jobs,
@@ -417,6 +485,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     isVisible: parts.isVisible ?? pageVisible,
     locks: parts.locks ?? navigator.locks,
     clock: parts.clock,
+    // A job's row keeps its ticket's text from plan 03-10's purge until its writes have landed.
+    settled: (ticketId) => eventsSettled(ticketId),
     committed: () => post({ type: 'jobs-changed' }),
     report,
   });
@@ -522,11 +592,22 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       }
       void refreshRecent();
     },
-    eventsSettled: () => tail.then(() => undefined),
+    eventsSettled,
     jobs,
     runner,
-    reviewItems: signal<ReviewItem[]>([]),
-    dismissReview: async () => true,
+    reviewItems,
+    async dismissReview(key) {
+      try {
+        await dismissReviewItem(parts.db, key);
+      } catch (error) {
+        report('dismiss review item', error);
+        return false;
+      }
+      reviewItems.value = reviewItems.value.filter((item) => reviewKey(item) !== key);
+      post({ type: 'reviews-changed' });
+      void refreshReviews();
+      return true;
+    },
   };
 }
 
