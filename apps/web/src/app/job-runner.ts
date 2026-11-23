@@ -99,6 +99,13 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     }
     await options.queue.commit(job, disposition);
     options.committed?.();
+    // The job's row kept its ticket's text (D-13); with the row gone the text may go too, if
+    // nothing else needs it: the store's own checks refuse while anything still does.
+    try {
+      await options.tickets?.purge(job.ticketId);
+    } catch (error) {
+      report('ticket text purge', error);
+    }
     return disposition;
   }
 
@@ -216,6 +223,8 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
         await schedule();
         if (!again || stopped) break;
       }
+      // The claims above dropped the jobs of finished tickets, which may free their text.
+      if (!stopped) options.drained?.();
     })()
       .catch((error: unknown) => report('background jobs', error))
       .finally(() => {

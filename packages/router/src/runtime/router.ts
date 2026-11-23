@@ -978,28 +978,35 @@ export function createRouter(deps: RouterDeps): Router {
         demoted: snapshot.demoted,
       });
     }
-    const entry = bankEntryFor({
-      ticketId,
-      cleaned: state.cleaned,
-      label: decision.label,
-      source:
-        decision.reason === 'corrected'
-          ? 'agent'
-          : state.source === 'in_cloud'
-            ? 'cloud'
-            : 'device',
-      at: decision.at,
-      flagged: state.flagged,
-      previous: await deps.examples.byTicketId(ticketId),
-      version: deps.versionKeys.triage,
-    });
-    await deps.examples.upsert(entry);
-    state.emit({
-      type: 'bank.changed',
-      op: 'upsert',
-      exampleTicketId: ticketId,
-      excluded: entry.excluded,
-    });
+    const previous = await deps.examples.byTicketId(ticketId);
+    // A ticket whose text this device removed after review (D-13, plan 03-10) keeps its example's
+    // text when it is reviewed again; with no example left there is nothing to learn from, so none
+    // is added with empty text.
+    const cleaned = state.cleaned !== '' ? state.cleaned : (previous?.inputText ?? '');
+    if (cleaned !== '') {
+      const entry = bankEntryFor({
+        ticketId,
+        cleaned,
+        label: decision.label,
+        source:
+          decision.reason === 'corrected'
+            ? 'agent'
+            : state.source === 'in_cloud'
+              ? 'cloud'
+              : 'device',
+        at: decision.at,
+        flagged: state.flagged,
+        previous,
+        version: deps.versionKeys.triage,
+      });
+      await deps.examples.upsert(entry);
+      state.emit({
+        type: 'bank.changed',
+        op: 'upsert',
+        exampleTicketId: ticketId,
+        excluded: entry.excluded,
+      });
+    }
     if (state.sampleStatus === 'completed' && state.deviceAnswer !== null) {
       // A revised retrieved set can also change the counters of examples no longer in this set.
       const prior = await deps.examples.all();

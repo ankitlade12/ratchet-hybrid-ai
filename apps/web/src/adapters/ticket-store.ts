@@ -1,5 +1,5 @@
 import type { SendLogEntry, TicketEvent, TicketSnapshot, TicketStore } from '@ratchet/router';
-import type { IDBPDatabase } from 'idb';
+import type { IDBPDatabase, IDBPTransaction } from 'idb';
 import type { Surface } from '../platform/embed.ts';
 import type { RatchetDB } from './idb-schema.ts';
 
@@ -39,11 +39,21 @@ export type IdbTicketStore = TicketStore & {
   current(surface: Surface): Promise<string | null>;
   // The newest rows first, by createdAt, at most `limit`, without the given IDs.
   recent(limit: number, exceptIds: readonly string[]): Promise<TicketRow[]>;
-  // Plan 03-10 (D-13): text retention.
+  // Text retention (plan 03-10, D-13): blanks the ticket's text, the snapshot's routing and cleaned
+  // text and its device prompt, and sets purged, only when the row is finalized, has no jobs row
+  // and is current on no surface, all checked in the one transaction that blanks it. True when
+  // this call removed text; false, with nothing changed, otherwise. The log, the ledger, the labels
+  // and Changed after review's items stay (D-24).
   purge(ticketId: string): Promise<boolean>;
+  // The finalized tickets whose text is still on this device, for the sweep at boot.
   retained(): Promise<string[]>;
+  // Deletes the oldest finalized rows that no surface shows and no job needs until at most `max`
+  // rows remain, and returns their IDs. An open row, a current one or one with a jobs row stays.
   enforceCap(max: number): Promise<string[]>;
 };
+
+// The one transaction retention runs in: the row, its jobs and the surfaces' current tickets.
+type RetentionTx = IDBPTransaction<RatchetDB, ('tickets' | 'jobs' | 'meta')[], 'readwrite'>;
 
 // What a write to a ticket the store doesn't hold throws. The send ledger is written ahead of each
 // cloud request (Pattern 3), so a refused entry means the request never goes out.
@@ -169,9 +179,106 @@ export function createIdbTicketStore(
       }
       return rows;
     },
-    purge: async () => false,
-    retained: async () => [],
-    enforceCap: async () => [],
+    async purge(ticketId) {
+      const tx: RetentionTx = db.transaction(['tickets', 'jobs', 'meta'], 'readwrite');
+      void tx.done.catch(() => {});
+      const tickets = tx.objectStore('tickets');
+      const row = asRow(await tickets.get(ticketId));
+      const removable =
+        row !== undefined &&
+        row.state === 'finalized' &&
+        keepsText(row) &&
+        (await tx.objectStore('jobs').index('ticketId').count(ticketId)) === 0 &&
+        !(await currentIds(tx)).has(ticketId);
+      if (removable) await tickets.put({ ...blanked(row), updatedAt: clock.now() });
+      await tx.done;
+      return removable;
+    },
+    async retained() {
+      const tx = db.transaction('tickets', 'readonly');
+      void tx.done.catch(() => {});
+      const ids: string[] = [];
+      let cursor = await tx.store.index('state').openCursor('finalized');
+      while (cursor !== null) {
+        const row = asRow(cursor.value);
+        if (row !== undefined && keepsText(row)) ids.push(row.id);
+        cursor = await cursor.continue();
+      }
+      return ids;
+    },
+    // Walks the createdAt index from the oldest row, in one transaction with the checks.
+    async enforceCap(max) {
+      const tx: RetentionTx = db.transaction(['tickets', 'jobs', 'meta'], 'readwrite');
+      void tx.done.catch(() => {});
+      const tickets = tx.objectStore('tickets');
+      let excess = (await tickets.count()) - Math.max(0, max);
+      const removed: string[] = [];
+      if (excess > 0) {
+        const current = await currentIds(tx);
+        const jobs = tx.objectStore('jobs').index('ticketId');
+        let cursor = await tickets.index('createdAt').openCursor();
+        while (cursor !== null && excess > 0) {
+          const row = asRow(cursor.value);
+          if (
+            row !== undefined &&
+            row.state === 'finalized' &&
+            !current.has(row.id) &&
+            (await jobs.count(row.id)) === 0
+          ) {
+            await cursor.delete();
+            removed.push(row.id);
+            excess -= 1;
+          }
+          cursor = await cursor.continue();
+        }
+      }
+      await tx.done;
+      return removed;
+    },
+  };
+}
+
+// The tickets the surfaces show now (meta current:<surface>, D-02): never purged or evicted.
+async function currentIds(tx: RetentionTx): Promise<Set<string>> {
+  const ids = new Set<string>();
+  const range = IDBKeyRange.bound(CURRENT_PREFIX, `${CURRENT_PREFIX}\uffff`);
+  let cursor = await tx.objectStore('meta').openCursor(range);
+  while (cursor !== null) {
+    const value = cursor.value.value;
+    if (typeof value === 'string') ids.add(value);
+    cursor = await cursor.continue();
+  }
+  return ids;
+}
+
+// Whether the row still holds ticket text, or text made from it (D-13).
+function keepsText(row: TicketRow): boolean {
+  const routing = row.routing;
+  return (
+    row.text !== '' ||
+    (routing !== null &&
+      (routing.input.text !== '' ||
+        routing.cleaned !== '' ||
+        (routing.devicePrompt !== undefined && routing.devicePrompt !== '')))
+  );
+}
+
+// The row without the ticket's text and the text made from it; its labels, log and ledger stay.
+function blanked(row: TicketRow): TicketRow {
+  const { routing } = row;
+  return {
+    ...row,
+    text: '',
+    routing:
+      routing === null
+        ? null
+        : {
+            ...routing,
+            input: { ...routing.input, text: '' },
+            cleaned: '',
+            ...(routing.devicePrompt === undefined ? {} : { devicePrompt: '' }),
+          },
+    purged: true,
   };
 }
 

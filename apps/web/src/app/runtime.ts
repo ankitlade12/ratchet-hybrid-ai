@@ -92,6 +92,9 @@ export type WarmUpRecord = { coldMs: number; warmFirstTextMs: number | null; at:
 // have unloaded the model meanwhile (research A2, a design value).
 export const REWARM_IDLE_MS = 5 * 60_000;
 
+// The most tickets this device keeps (D-13): beyond it the oldest finalized ones go.
+export const TICKET_CAP = 500;
+
 // Everything the runtime needs from its composition root (live-root.ts), so a test or the scripted
 // test build can pass its own.
 export type RuntimeParts = {
@@ -294,6 +297,11 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   let warming: Promise<void> | null = null;
   let lastDeviceAt = Number.NEGATIVE_INFINITY;
   let awaitingFirstText: WarmUpRecord | null = null;
+  // Text retention (D-13): finalized tickets whose text a job or a surface still needed when this
+  // page last asked, asked again after each drain of the job queue, whose claims drop the jobs of
+  // finished tickets; and the retention pass in flight, so passes run one at a time.
+  const retained = new Set<string>();
+  let retiring: Promise<unknown> = Promise.resolve();
 
   function setOnDevice(next: Partial<OnDeviceFacts>): void {
     onDevice.value = { ...onDevice.peek(), ...next };
@@ -554,6 +562,53 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     runner?.afterForeground();
   }
 
+  // Text retention (D-13; research P2): asks the store to remove these tickets' text, behind this
+  // page's own writes, then keeps the store at its cap, and resolves with the tickets that lost
+  // their text. The store refuses a ticket that is open, has a jobs row or is current on any
+  // surface; a finalized one refused is asked again later. A ticket that lost its text is dropped
+  // from this router, so no later save brings its text back, and the other pages hear of it.
+  function retire(ids: Iterable<string>): Promise<string[]> {
+    const batch = [...new Set(ids)];
+    const run = retiring.then(async () => {
+      const gone: string[] = [];
+      for (const id of batch) {
+        try {
+          if (await write(() => tickets.purge(id))) {
+            retained.delete(id);
+            gone.push(id);
+          } else if (await stillHeld(id)) {
+            retained.add(id);
+          } else {
+            retained.delete(id);
+          }
+        } catch (error) {
+          report('ticket text purge', error);
+        }
+      }
+      let evicted: string[] = [];
+      try {
+        evicted = await write(() => tickets.enforceCap(TICKET_CAP));
+      } catch (error) {
+        report('ticket cap', error);
+      }
+      for (const id of [...gone, ...evicted]) {
+        retained.delete(id);
+        router.evict(id);
+        post({ type: 'ticket-changed', id });
+      }
+      if (gone.length > 0 || evicted.length > 0) void refreshRecent();
+      return gone;
+    });
+    retiring = run.catch(() => {});
+    return run;
+  }
+
+  // A finalized ticket that still keeps its text: something needed it when the store was asked.
+  async function stillHeld(id: string): Promise<boolean> {
+    const row = await tickets.ticket(id);
+    return row !== undefined && row.state === 'finalized' && !row.purged;
+  }
+
   // Makes a stored ticket the current one and shows it as it was shown.
   function show(row: TicketRow): void {
     const restored = restoredView(row, working.has(row.id));
@@ -607,6 +662,11 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   void refreshRecent();
   // The list is there when the page is: items outlive the tab that captured them.
   await refreshReviews();
+  // At boot, every finalized ticket whose text nothing needs anymore loses it (D-13).
+  void tickets.retained().then(
+    (ids) => retire(ids),
+    (error: unknown) => report('retained tickets read', error),
+  );
 
   function eventsSettled(ticketId?: string): Promise<void> {
     const pending = ticketId === undefined ? tail : ticketWrites.get(ticketId);
@@ -624,9 +684,15 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     isVisible: parts.isVisible ?? pageVisible,
     locks: parts.locks ?? navigator.locks,
     clock: parts.clock,
-    // A job's row keeps its ticket's text from plan 03-10's purge until its writes have landed.
+    // A job's row keeps its ticket's text from the purge until its writes have landed (D-13).
     settled: (ticketId) => eventsSettled(ticketId),
     committed: () => post({ type: 'jobs-changed' }),
+    // After each commit the job's ticket may lose its text; after each drain, so may the tickets
+    // this page saw held back by a job the claims have dropped since.
+    tickets: { purge: async (id) => (await retire([id])).includes(id) },
+    drained: () => {
+      if (retained.size > 0) void retire(retained);
+    },
     report,
   });
 
@@ -804,6 +870,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     async startTicket(input) {
       // Every ticket re-reads what this browser can do now (D-26).
       void probe();
+      const previous = current?.id ?? null;
       const ticket: CurrentTicket = {
         id: crypto.randomUUID(),
         text: input.text,
@@ -828,6 +895,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
         dispatch(ticket.id, { kind: 'failed', where: 'ticket save', name: errorCode(error) });
         return ticket.id;
       }
+      // The ticket that was current may lose its text now that no surface shows it (D-13).
+      if (previous !== null) void retire([previous]);
       post({ type: 'ticket-changed', id: ticket.id });
       // The ticket that was current joins Recent.
       void refreshRecent();
@@ -852,13 +921,19 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
         report('finalize', error);
         dispatch(ticket.id, { kind: 'failed', where: 'finalize', name: errorCode(error) });
       }
+      // Reviewed: its text goes once no job needs it and no surface shows it (D-13), so while it
+      // is current here it stays, and goes when the agent moves on.
+      void retire([ticket.id]);
     },
     newTicket() {
+      const previous = current?.id ?? null;
       current = null;
       view.value = null;
       write(() => tickets.setCurrent(surface, null)).catch((error: unknown) =>
         report('current ticket save', error),
       );
+      // The ticket that was current may lose its text now (D-13); it runs behind the write above.
+      if (previous !== null) void retire([previous]);
       void refreshRecent();
     },
     onEvent(listener) {
@@ -880,6 +955,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     channel: { post },
     recent,
     async openTicket(id) {
+      const previous = current?.id ?? null;
       try {
         // Everything this page wrote is in the log first, so the opened view misses nothing.
         await tail;
@@ -887,6 +963,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
         if (row !== undefined) {
           show(row);
           await write(() => tickets.setCurrent(surface, id));
+          // The ticket it replaced may lose its text now (D-13).
+          if (previous !== null && previous !== id) void retire([previous]);
         }
       } catch (error) {
         report('ticket open', error);
