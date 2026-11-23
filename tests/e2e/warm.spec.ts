@@ -106,4 +106,17 @@ test('the next triage’s first text completes the record, and Settings shows th
   await expect(
     section.getByText(/^Last warm-up: \d+(\.\d)? s cold, \d+(\.\d)? s warm\.$/),
   ).toBeVisible();
+  // The live time to category (user decision, 2026-11-22): the triage's one on-device answer.
+  await expect(
+    section.getByText(/^Time to category: \d+\.\d s on the last on-device answer\.$/),
+  ).toBeVisible();
+});
+
+test('before any on-device answer, Settings shows no time to category', async ({ page }) => {
+  await page.goto('/app/settings');
+  const section = page.getByRole('region', { name: 'On-device AI' });
+  await expect(
+    section.getByText('Gemini Nano runs on this device.', { exact: true }),
+  ).toBeVisible();
+  await expect(section.getByText(/^Time to category/)).toHaveCount(0);
 });

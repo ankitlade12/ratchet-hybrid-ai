@@ -8,7 +8,7 @@
 // "Show progress" must start the download synchronously in their click (D-27).
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { isMac } from '../platform/keyboard.ts';
-import { formatLatency } from './format.ts';
+import { formatCount, formatLatency } from './format.ts';
 import { announce } from './live-regions.tsx';
 import { downloadPercent, type OnDeviceId } from './on-device-state.ts';
 import { TermHelp } from './term-help.tsx';
@@ -20,12 +20,26 @@ export const ON_DEVICE_INTERNALS = 'chrome://on-device-internals';
 // The last warm-up (plan 03-10's warmup:last): the cold start and the next answer's first text.
 export type WarmUp = { coldMs: number; warmMs: number };
 
+// The live time to category (meta latency:category): the median of the last on-device answers'
+// times to a complete category, and how many there are.
+export type CategoryTime = { medianMs: number; n: number };
+
+// "Time to category: 6.9 s median over the last 12 on-device answers.", or for one answer, "… on
+// the last on-device answer."; the same one-decimal seconds as the warm-up line.
+export function categoryTimeLine({ medianMs, n }: CategoryTime): string {
+  const time = formatLatency(medianMs);
+  return n === 1
+    ? `Time to category: ${time} on the last on-device answer.`
+    : `Time to category: ${time} median over the last ${formatCount(n)} on-device answers.`;
+}
+
 export type OnDeviceCardProps = {
   id: OnDeviceId;
   // The monitor's 0 to 1 value while this page follows the download.
   progress: number | null;
   where: 'workspace' | 'settings';
   warmUp?: WarmUp | null;
+  categoryTime?: CategoryTime | null;
   // "Enable on-device AI" and "Show progress".
   onEnable(): void;
   // "Keep using the cloud", in the Workspace only.
@@ -156,6 +170,7 @@ export function OnDeviceCard({
   progress,
   where,
   warmUp = null,
+  categoryTime = null,
   onEnable,
   onKeepCloud,
 }: OnDeviceCardProps) {
@@ -244,6 +259,9 @@ export function OnDeviceCard({
         <p class="on-device-body num">
           Last warm-up: {formatLatency(warmUp.coldMs)} cold, {formatLatency(warmUp.warmMs)} warm.
         </p>
+      )}
+      {id === 'O2' && categoryTime !== null && categoryTime.n > 0 && (
+        <p class="on-device-body num">{categoryTimeLine(categoryTime)}</p>
       )}
       {copy === 'failed' && id === 'O8' && (
         <div class="notice notice-caution on-device-note" role="status">

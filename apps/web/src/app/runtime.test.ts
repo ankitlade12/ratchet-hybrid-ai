@@ -976,6 +976,38 @@ describe('the warm-up (D-16, ROUTE-09)', () => {
   });
 });
 
+// The live time to category (the user's decision of 2026-11-22): each on-device call that completed
+// its category adds its time to meta latency:category, numbers only.
+describe('the live time to category', () => {
+  test('a device call that completed its category records its time; the next adds another', async () => {
+    const { runtime, db } = await runtimeWith('available');
+    await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await drafted(runtime);
+    const first = shown(runtime).device.categoryMs;
+    expect(first).toEqual(expect.any(Number));
+    await vi.waitFor(async () => expect(await metaValue(db, 'latency:category')).toEqual([first]));
+
+    await runtime.startTicket({
+      text: `${TICKET} Again.`,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await drafted(runtime);
+    const second = shown(runtime).device.categoryMs;
+    await vi.waitFor(async () =>
+      expect(await metaValue(db, 'latency:category')).toEqual([first, second]),
+    );
+  });
+
+  test('a browser without Nano records nothing', async () => {
+    const { runtime, db } = await runtimeWith('unavailable');
+    await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+    await drafted(runtime);
+    expect(shown(runtime).device.started).toBe(false);
+    expect(await metaValue(db, 'latency:category')).toBeUndefined();
+  });
+});
+
 // Text retention (plan 03-10; D-13): a ticket's text leaves the device once it is finalized, no
 // job needs it and no surface shows it: checked after a finalize, after the surface's current
 // ticket changes, after a job commit or a drain of the queue, and at boot.

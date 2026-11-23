@@ -21,6 +21,7 @@ import {
 } from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';
 import { type BankIndex, createBankIndex } from '../adapters/bank-index.ts';
+import { recordCategoryLatency } from '../adapters/category-latency.ts';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbJobQueue, type IdbJobQueue } from '../adapters/job-queue.ts';
@@ -572,7 +573,10 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     if (event.type.startsWith('cloud.')) void readLedger(event.ticketId);
     // A job this page just queued is in IndexedDB already: run it now if it can run.
     if (event.type === 'check.queued') runner?.wake();
-    if (event.type === 'device.done') deviceCallDone(event.firstTextMs);
+    if (event.type === 'device.done') {
+      deviceCallDone(event.firstTextMs);
+      saveCategoryTime(event.categoryMs);
+    }
     // A new draft replaces the one the agent was editing (W11).
     if (event.type === 'draft.started') dropEdit(event.ticketId);
     // The draft follows the current ticket's answer (D-09). It starts once the router's own
@@ -687,6 +691,16 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     } catch (error) {
       report('warm-up save', error);
     }
+  }
+
+  // The live time to category (the user's decision of 2026-11-22): each on-device call that
+  // completed its category adds its time to meta latency:category, numbers only, for Settings and
+  // the README.
+  function saveCategoryTime(categoryMs: number | null): void {
+    if (categoryMs === null) return;
+    void recordCategoryLatency(parts.db, categoryMs).catch((error: unknown) =>
+      report('category time save', error),
+    );
   }
 
   // A device call finished in this page: the model is loaded now. The first one after a warm-up

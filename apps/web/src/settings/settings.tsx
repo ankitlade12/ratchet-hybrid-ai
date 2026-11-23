@@ -7,6 +7,7 @@
 // boots the same runtime and shell as the Workspace, so a ticket open there is untouched, and the
 // strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18).
 import { useEffect, useId, useState } from 'preact/hooks';
+import { readCategoryTime } from '../adapters/category-latency.ts';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import { pageShell, updateOpened } from '../app/page-shell.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
@@ -17,7 +18,7 @@ import { hasJudgeToken } from '../platform/judge-token.ts';
 import { swUpdate } from '../platform/sw-update.ts';
 import { NoticeStack } from '../workspace/notice-stack.tsx';
 import { type Notice, type NoticeId, shellNotices } from '../workspace/notices.ts';
-import { OnDeviceCard, type WarmUp } from '../workspace/on-device-card.tsx';
+import { type CategoryTime, OnDeviceCard, type WarmUp } from '../workspace/on-device-card.tsx';
 import { onDeviceState } from '../workspace/on-device-state.ts';
 import { SHORTCUTS_ID, ShortcutsPopover } from '../workspace/shortcuts-popover.tsx';
 import { StatusStrip } from '../workspace/status-strip.tsx';
@@ -62,9 +63,20 @@ async function readWarmUp(runtime: WorkspaceRuntime): Promise<WarmUp | null> {
   }
 }
 
+// The live time to category (meta latency:category); none when it can't be read.
+async function readCategory(runtime: WorkspaceRuntime): Promise<CategoryTime | null> {
+  try {
+    return await readCategoryTime(runtime.db);
+  } catch (error) {
+    reportFailure('category time read', error);
+    return null;
+  }
+}
+
 export function Settings() {
   const [boot, setBoot] = useState<Boot>({ kind: 'starting' });
   const [warmUp, setWarmUp] = useState<WarmUp | null>(null);
+  const [categoryTime, setCategoryTime] = useState<CategoryTime | null>(null);
   // Panel-only links keep the ?surface=panel hint (§7).
   const [panelHint] = useState(
     () => new URLSearchParams(location.search).get('surface') === 'panel',
@@ -125,12 +137,15 @@ export function Settings() {
       );
     }
   }
-  // The last warm-up, once Nano is ready.
+  // The last warm-up and the live time to category, once Nano is ready.
   useEffect(() => {
     if (runtime === null || availability !== 'available') return;
     let live = true;
     void readWarmUp(runtime).then((value) => {
       if (live) setWarmUp(value);
+    });
+    void readCategory(runtime).then((value) => {
+      if (live) setCategoryTime(value);
     });
     return () => {
       live = false;
@@ -187,6 +202,7 @@ export function Settings() {
             progress={runtime?.onDevice.value.progress ?? null}
             where="settings"
             warmUp={warmUp}
+            categoryTime={categoryTime}
             // Synchronously inside the click: the download starts within the gesture (D-27).
             onEnable={() => void runtime?.enableOnDevice()}
           />
