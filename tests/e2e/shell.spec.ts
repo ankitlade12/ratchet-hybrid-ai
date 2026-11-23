@@ -233,6 +233,19 @@ test.describe('the notice stack (W2, §14)', () => {
     await triage(page, KETTLE);
     const blocked = page.getByRole('banner').getByRole('button', { name: 'Cloud blocked' });
     await expect(blocked).toBeVisible();
+    // Outlined as a printed tag is, 1px in the critical mark (#C83A2E), with no underline at rest
+    // (finish verdict 1; UI-SPEC A17).
+    expect(
+      await blocked.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [
+          style.borderTopWidth,
+          style.borderBottomWidth,
+          style.borderLeftColor,
+          style.textDecorationLine,
+        ];
+      }),
+    ).toEqual(['1px', '1px', 'rgb(200, 58, 46)', 'none']);
     const e1 = page.locator('[data-notice="app-check"]');
     await expect(e1).toHaveAttribute('role', 'alert');
     await expect(
