@@ -86,6 +86,35 @@ describe('meta latency:category', () => {
     expect([...kept].sort((a, b) => a - b)).toEqual([1_000, 2_000, 3_000]);
   });
 
+  // Code review IN-09: a read that fails rejects the call once, and the transaction's own abort is
+  // observed, so nothing is left rejecting with no one listening.
+  test('a read that fails rejects once, with no stray rejection from its transaction', async () => {
+    const failure = new DOMException('The operation failed.', 'UnknownError');
+    const db = {
+      transaction: () => ({
+        done: Promise.reject(new DOMException('The transaction was aborted.', 'AbortError')),
+        store: { get: () => Promise.reject(failure), put: async () => {} },
+      }),
+    } as unknown as IDBPDatabase<RatchetDB>;
+    const stray: unknown[] = [];
+    const onStray = (reason: unknown) => stray.push(reason);
+    // Node's process, which the web project's types leave out: the tests run under Node.
+    type Rejections = Record<
+      'on' | 'off',
+      (event: 'unhandledRejection', fn: typeof onStray) => void
+    >;
+    const process = (globalThis as unknown as { process: Rejections }).process;
+    process.on('unhandledRejection', onStray);
+    try {
+      await expect(recordCategoryLatency(db, 1_000)).rejects.toBe(failure);
+      // Node reports a rejection nobody handled once the turn it happened in is over.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(stray).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onStray);
+    }
+  });
+
   test('a time that isn’t one is never stored', async () => {
     const db = await database();
     await recordCategoryLatency(db, Number.NaN);

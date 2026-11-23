@@ -50,6 +50,9 @@ export async function recordCategoryLatency(
 ): Promise<void> {
   if (!isTime(ms)) return;
   const tx = db.transaction('meta', 'readwrite');
+  // Observe aborts at once, as every other store does: a failed request rejects this call, and the
+  // transaction's own rejection then has a listener (code review IN-09).
+  void tx.done.catch(() => {});
   const previous = await tx.store.get(CATEGORY_LATENCY_KEY);
   await tx.store.put({
     key: CATEGORY_LATENCY_KEY,
