@@ -24,7 +24,17 @@ export type TicketRow = {
   events: TicketEvent[];
   sends: SendLogEntry[];
   purged: boolean;
+  // Plan 03-13 (D-02, D-19, D-23): the agent's edit of the finished draft and when it was made (null
+  // while the draft is as drafted), every Copy with its time and whether it counted, and when Local
+  // only was turned on mid-ticket. Rows written before 03-13 lack them, so readers default them.
+  draftEdit?: string | null;
+  draftEditAt?: number | null;
+  copies?: TicketCopy[];
+  localOnlySince?: number | null;
 };
+
+// One Copy of the ticket's draft (D-19, W12): when, and whether it finalized the ticket.
+export type TicketCopy = { at: number; counted: boolean };
 
 export type NewTicket = { id: string; text: string; source: TicketSource; createdAt: number };
 
@@ -50,6 +60,8 @@ export type IdbTicketStore = TicketStore & {
   // Deletes the oldest finalized rows that no surface shows and no job needs until at most `max`
   // rows remain, and returns their IDs. An open row, a current one or one with a jobs row stays.
   enforceCap(max: number): Promise<string[]>;
+  // Plan 03-13 (D-02): keeps the agent's edit of the draft and when it was made; null clears it.
+  saveDraftEdit(ticketId: string, text: string | null, at: number): Promise<void>;
 };
 
 // The one transaction retention runs in: the row, its jobs and the surfaces' current tickets.
@@ -234,6 +246,9 @@ export function createIdbTicketStore(
       }
       await tx.done;
       return removed;
+    },
+    async saveDraftEdit() {
+      // Contract stub (plan 03-13 RED): nothing is kept yet.
     },
   };
 }

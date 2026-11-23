@@ -80,6 +80,11 @@ describe('the IndexedDB ticket store (D-13)', () => {
       events: [],
       sends: [],
       purged: false,
+      // Plan 03-13's fields: the agent's draft edit, the Copies made and Local only turned on.
+      draftEdit: null,
+      draftEditAt: null,
+      copies: [],
+      localOnlySince: null,
     });
     expect(await store.events('T1')).toEqual([]);
     expect(await store.ticket('missing')).toBeUndefined();
@@ -212,6 +217,81 @@ describe('the IndexedDB ticket store (D-13)', () => {
     await store.setCurrent('tab', null);
     expect(await store.current('tab')).toBeNull();
     expect(await db.get('meta', 'current:tab')).toBeUndefined();
+  });
+});
+
+// Plan 03-13 (D-02, WORK-11; UI-SPEC W11): the agent's draft edits live on the ticket's row, so a
+// reopened panel shows the edited draft, and a streaming draft's pieces are stored together.
+describe('the draft on the row (D-02, D-13)', () => {
+  function delta(ticketId: string, at: number, text: string): TicketEvent {
+    return { v: 1, ticketId, seq: 99, at, type: 'draft.delta', text };
+  }
+
+  test('a draft edit persists with its time, reads back from another connection, and clears', async () => {
+    const first = await database();
+    const a = createIdbTicketStore(first, clock);
+    await a.createTicket(ticket());
+    await a.saveDraftEdit('T1', 'Hi Grace,\n\nYour refund is on its way.', 7_000);
+    const b = createIdbTicketStore(await database(first.name), clock);
+    expect(await b.ticket('T1')).toMatchObject({
+      draftEdit: 'Hi Grace,\n\nYour refund is on its way.',
+      draftEditAt: 7_000,
+    });
+    await b.saveDraftEdit('T1', null, 8_000);
+    expect(await a.ticket('T1')).toMatchObject({ draftEdit: null, draftEditAt: null });
+    await expect(a.saveDraftEdit('missing', 'x', 1)).rejects.toThrow('No ticket missing');
+  });
+
+  test('adjacent draft.delta appends within 250 ms coalesce into one stored delta of their text', async () => {
+    const store = createIdbTicketStore(await database(), clock);
+    await store.createTicket(ticket());
+    await store.appendEvent('T1', event('T1', 0));
+    await store.appendEvent('T1', delta('T1', 3_000, 'Hi '));
+    const merged = await store.appendEvent('T1', delta('T1', 3_100, 'Grace,'));
+    await store.appendEvent('T1', delta('T1', 3_249, ' thanks'));
+    // The first piece's time anchors the window: 250 ms later a new stored delta starts.
+    await store.appendEvent('T1', delta('T1', 3_250, ' for'));
+    expect(merged).toMatchObject({ type: 'draft.delta', seq: 1, at: 3_000, text: 'Hi Grace,' });
+    const events = await store.events('T1');
+    expect(events.map((stored) => stored.type)).toEqual([
+      'device.started',
+      'draft.delta',
+      'draft.delta',
+    ]);
+    expect(events[1]).toMatchObject({ seq: 1, at: 3_000, text: 'Hi Grace, thanks' });
+    expect(events[2]).toMatchObject({ seq: 2, at: 3_250, text: ' for' });
+    expect((await store.ticket('T1'))?.nextSeq).toBe(3);
+  });
+
+  test('a delta after another event, or after a new draft starts, is stored on its own', async () => {
+    const store = createIdbTicketStore(await database(), clock);
+    await store.createTicket(ticket());
+    await store.appendEvent('T1', delta('T1', 3_000, 'One'));
+    await store.appendEvent('T1', {
+      v: 1,
+      ticketId: 'T1',
+      seq: 0,
+      at: 3_010,
+      type: 'cloud.send',
+      kind: 'draft',
+      promptHash: 'h',
+    });
+    await store.appendEvent('T1', delta('T1', 3_020, 'Two'));
+    await store.appendEvent('T1', {
+      v: 1,
+      ticketId: 'T1',
+      seq: 0,
+      at: 3_030,
+      type: 'draft.started',
+      tier: 'cloud',
+      reason: 'regenerate',
+      promptHash: 'h',
+    });
+    await store.appendEvent('T1', delta('T1', 3_040, 'Three'));
+    const texts = (await store.events('T1'))
+      .filter((stored) => stored.type === 'draft.delta')
+      .map((stored) => (stored.type === 'draft.delta' ? stored.text : ''));
+    expect(texts).toEqual(['One', 'Two', 'Three']);
   });
 });
 
