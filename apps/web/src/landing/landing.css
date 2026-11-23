@@ -196,8 +196,9 @@ html:has(.landing) {
 }
 
 /* How it works (§24.2): record entries in the desk's column, divided by hairlines. Each entry's
-   number links to its own anchor; it sits above the claim until 1024px, then in a 48px margin
-   column, so the claims line up with the desk column above. */
+   number links to its own anchor and hangs in a margin column, level with its claim's first line:
+   24px wide until 1024px (amendment A12), then 48px, so the claims line up with the desk column
+   above. */
 .how-it-works {
   max-width: var(--panel-max);
   margin-inline: auto;
@@ -219,7 +220,7 @@ html:has(.landing) {
 
 .entry {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: var(--space-4) minmax(0, 1fr);
   padding-block: var(--space-6);
   border-block-start: var(--rule-hair);
 }
@@ -374,7 +375,6 @@ html:has(.landing) {
 
   .entry {
     grid-template-columns: var(--space-6) minmax(0, 1fr);
-    gap: 0;
   }
 }
 

@@ -431,11 +431,15 @@ test.describe('at 360 × 800 (SS45)', () => {
       (card?.y ?? 0) + (card?.height ?? 0),
     );
 
-    // The entry numbers sit above their claims.
-    const entry = page.locator('#where-text-goes');
-    const number = await entry.getByRole('link', { name: 'Link to this section' }).boundingBox();
-    const entryClaim = await entry.getByRole('heading', { level: 3 }).boundingBox();
-    expect((number?.y ?? 0) + (number?.height ?? 0)).toBeLessThanOrEqual(entryClaim?.y ?? 0);
+    // Each entry number hangs in a narrow margin column, level with its claim's first line
+    // (amendment A12).
+    for (const id of ['where-text-goes', 'nano-earns-it', 'offline']) {
+      const entry = page.locator(`#${id}`);
+      const number = await entry.getByRole('link', { name: 'Link to this section' }).boundingBox();
+      const entryClaim = await entry.getByRole('heading', { level: 3 }).boundingBox();
+      expect(Math.abs((number?.y ?? 0) - (entryClaim?.y ?? 100))).toBeLessThanOrEqual(1);
+      expect((number?.x ?? 0) + (number?.width ?? 0)).toBeLessThanOrEqual(entryClaim?.x ?? 0);
+    }
 
     expect(
       await page.evaluate(
