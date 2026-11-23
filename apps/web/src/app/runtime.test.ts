@@ -17,7 +17,7 @@ import type { Surface } from '../platform/embed.ts';
 import { bundledPolicy } from '../platform/policy-source.ts';
 import { bundledVersionKeys } from '../platform/version-keys.ts';
 import type { ChipState, WorkspaceView } from '../workspace/view-model.ts';
-import { createWorkspaceRuntime, type WorkspaceRuntime } from './runtime.ts';
+import { createWorkspaceRuntime, parseHint, type WorkspaceRuntime } from './runtime.ts';
 
 const connections: IDBPDatabase<RatchetDB>[] = [];
 const names = new Set<string>();
@@ -437,5 +437,33 @@ describe('Recent and the other open pages (W16, research P2)', () => {
       );
     }
     expect(JSON.stringify(heard)).not.toContain('kettle');
+  });
+});
+
+describe('a received hint (T-03-15)', () => {
+  test('keeps only its type and a bounded ID, and anything else is no hint', () => {
+    expect(parseHint({ type: 'ticket-changed', id: 'T1', text: 'Kettle arrived broken' })).toEqual({
+      type: 'ticket-changed',
+      id: 'T1',
+    });
+    expect(parseHint({ type: 'bank-changed', ticketId: 'T1', label: {} })).toEqual({
+      type: 'bank-changed',
+      ticketId: 'T1',
+    });
+    expect(parseHint({ type: 'bank-cleared', id: 'T1' })).toEqual({ type: 'bank-cleared' });
+    expect(parseHint({ type: 'jobs-changed' })).toEqual({ type: 'jobs-changed' });
+    for (const data of [
+      null,
+      'ticket-changed',
+      [],
+      { type: 'ticket-changed' },
+      { type: 'ticket-changed', id: '' },
+      { type: 'ticket-changed', id: 7 },
+      { type: 'ticket-changed', id: 'x'.repeat(129) },
+      { type: 'bank-changed', id: 'T1' },
+      { type: 'run', id: 'T1' },
+    ]) {
+      expect(parseHint(data)).toBeNull();
+    }
   });
 });

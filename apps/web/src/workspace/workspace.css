@@ -277,3 +277,144 @@
   line-height: var(--leading-sm);
   color: var(--color-ink-secondary);
 }
+
+/* §7, W16: the review strip. In the panel layout one collapsed disclosure; from 900px an
+   always-open section with its title, in the left column under the ticket. */
+.review-strip {
+  gap: var(--space-2);
+}
+
+.review-title {
+  display: none;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.review-count {
+  margin-inline-start: var(--space-1);
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--color-ink-secondary);
+}
+
+.review-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums lining-nums;
+  cursor: pointer;
+}
+
+.review-chevron {
+  flex: none;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.review-toggle[aria-expanded="true"] .review-chevron {
+  transform: rotate(180deg);
+}
+
+.review-body {
+  display: none;
+}
+
+.review-body.is-open {
+  display: grid;
+}
+
+@media (min-width: 900px) {
+  .review-title {
+    display: block;
+  }
+
+  .review-toggle {
+    display: none;
+  }
+
+  .review-body {
+    display: grid;
+  }
+}
+
+.review-empty {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.recent-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-rows > li + li {
+  border-block-start: var(--rule-hair);
+}
+
+/* A row is 44px or taller: line 1, line 2 with an ellipsis, and the time at the right edge. */
+.recent-row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: baseline;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.recent-row:hover .recent-title {
+  text-decoration: underline 1px;
+  text-underline-offset: 2px;
+}
+
+.recent-line1 {
+  grid-column: 1;
+  font-weight: var(--weight-strong);
+}
+
+.recent-urgency.is-high {
+  color: var(--color-critical-ink);
+}
+
+.recent-line2 {
+  grid-column: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-ink-secondary);
+}
+
+.recent-time {
+  grid-column: 2;
+  grid-row: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--color-ink-secondary);
+}

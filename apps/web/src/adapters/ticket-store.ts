@@ -150,9 +150,20 @@ export function createIdbTicketStore(
       const value = (await db.get('meta', CURRENT_PREFIX + surface))?.value;
       return typeof value === 'string' ? value : null;
     },
-    // RED stub (plan 03-05 Task 3).
-    async recent() {
-      return [];
+    // Walks the createdAt index from the newest row, in one read transaction.
+    async recent(limit, exceptIds) {
+      if (limit <= 0) return [];
+      const skip = new Set(exceptIds);
+      const tx = db.transaction('tickets', 'readonly');
+      void tx.done.catch(() => {});
+      const rows: TicketRow[] = [];
+      let cursor = await tx.store.index('createdAt').openCursor(null, 'prev');
+      while (cursor !== null && rows.length < limit) {
+        const row = asRow(cursor.value);
+        if (row !== undefined && !skip.has(row.id)) rows.push(row);
+        cursor = await cursor.continue();
+      }
+      return rows;
     },
   };
 }

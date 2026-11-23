@@ -14,6 +14,7 @@ import { errorCode } from '../platform/errors.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { formatCount } from './format.ts';
 import { RecordCard } from './record-card.tsx';
+import { ReviewStrip } from './review-strip.tsx';
 import { SampleList } from './sample-list.tsx';
 import { sampleById } from './samples.ts';
 import { TermHelp } from './term-help.tsx';
@@ -364,6 +365,7 @@ export default function Workspace() {
             </div>
           )}
         </div>
+        {runtime !== null && <ReviewStrip runtime={runtime} />}
       </main>
     </>
   );

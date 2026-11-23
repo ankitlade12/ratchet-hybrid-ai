@@ -227,6 +227,7 @@ test('/app?sample= with an unknown id creates no ticket and says so over the emp
   // With a ticket current, the notice still shows over the samples; the ticket stays stored.
   await triage(page, TICKET);
   await expect(page.getByRole('region', { name: 'Ticket', exact: true })).toBeVisible();
+  await expect.poll(async () => (await storedTickets(page)).length).toBe(1);
   await page.goto('/app?sample=nope');
   await expect(
     page.getByText('That sample ticket isn’t available. Pick one below.', { exact: true }),
@@ -236,8 +237,78 @@ test('/app?sample= with an unknown id creates no ticket and says so over the emp
   expect(await storedTickets(page)).toHaveLength(1);
 });
 
+// Pastes one ticket after another, pressing New ticket between them, as the agent does.
+async function pasteEach(page: Page, subjects: readonly string[]) {
+  for (const subject of subjects) {
+    const well = page.getByLabel('Ticket text');
+    const next = page.getByRole('button', { name: /^New ticket/ });
+    await expect(well.or(next)).toBeVisible();
+    if (!(await well.isVisible())) await next.click();
+    await well.fill(`${subject}\nHi, my kettle arrived cracked.`);
+    await page.getByRole('button', { name: /^Triage ticket/ }).click();
+    await expect(
+      page.getByRole('region', { name: 'Triage' }).getByRole('button', { name: /^Confirm triage/ }),
+    ).toBeVisible();
+  }
+}
+
+test('Recent lists the earlier tickets newest first, and opening one makes it current', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await cloudOnly(page);
+  await page.goto('/app');
+  const recent = page.getByRole('region', { name: /^Recent/ });
+  await expect(
+    recent.getByText('No earlier tickets. Tickets you triage stay here, the last 10.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  await pasteEach(page, ['First kettle', 'Second kettle', 'Third kettle']);
+  const rows = recent.getByRole('listitem');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Second kettle');
+  await expect(rows.nth(1)).toContainText('First kettle');
+  // Drawn with dots, read aloud as one sentence.
+  await expect(rows.nth(0)).toContainText(/^Damaged item · Medium · Not reviewed/);
+  await expect(rows.nth(0).getByRole('button')).toHaveAccessibleName(
+    /^Damaged item, Medium, Not reviewed\. Second kettle, \d{1,2}:\d{2} [AP]M$/,
+  );
+
+  await rows.nth(1).getByRole('button').click();
+  const ticket = page.getByRole('region', { name: 'Ticket', exact: true });
+  await expect(ticket.locator('.ticket-text')).toContainText('First kettle');
+  await expect(rows.nth(0)).toContainText('Third kettle');
+  await expect(rows.nth(1)).toContainText('Second kettle');
+  await expect(rows).toHaveCount(2);
+
+  // The opened ticket is this surface's current one: it is still there after a reload.
+  await page.reload();
+  await expect(ticket.locator('.ticket-text')).toContainText('First kettle');
+  await expect(rows.nth(0)).toContainText('Third kettle');
+});
+
 test.describe('in the panel layout', () => {
   test.use({ viewport: { width: 360, height: 800 } });
+
+  test('Recent is one collapsed strip that opens to its rows', async ({ page }) => {
+    await cloudOnly(page);
+    await page.goto('/app');
+    await pasteEach(page, ['First kettle', 'Second kettle']);
+    const toggle = page.getByRole('button', { name: 'Recent (1)' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const recent = page.getByRole('region', { name: /^Recent/ });
+    await expect(recent.getByRole('listitem')).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(recent.getByRole('listitem')).toHaveCount(1);
+    await recent.getByRole('button', { name: /First kettle/ }).click();
+    await expect(
+      page.getByRole('region', { name: 'Ticket', exact: true }).locator('.ticket-text'),
+    ).toContainText('First kettle');
+    await expect(page.getByRole('button', { name: 'Recent (1)' })).toBeVisible();
+  });
 
   test('a long ticket clamps to four lines behind Show full ticket, with Show less', async ({
     page,

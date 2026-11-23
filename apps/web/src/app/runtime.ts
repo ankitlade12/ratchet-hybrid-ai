@@ -31,7 +31,7 @@ import {
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
-import type { RecentRow } from '../workspace/recent.ts';
+import { RECENT_LIMIT, type RecentRow, recentRows } from '../workspace/recent.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
 
 export type { TicketSource } from '../adapters/ticket-store.ts';
@@ -110,11 +110,34 @@ const report = reportFailure;
 
 type CurrentTicket = { id: string; text: string; localOnly: boolean };
 
+// A hint as received: only the four types, with a bounded ID, re-built from the data (T-03-15). A
+// receiver re-reads IndexedDB and never trusts the message for anything more.
+const MAX_HINT_ID = 128;
+const isHintId = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_HINT_ID;
+
+export function parseHint(data: unknown): HintMessage | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const fields = data as Record<string, unknown>;
+  switch (fields.type) {
+    case 'ticket-changed':
+      return isHintId(fields.id) ? { type: 'ticket-changed', id: fields.id } : null;
+    case 'bank-changed':
+      return isHintId(fields.ticketId) ? { type: 'bank-changed', ticketId: fields.ticketId } : null;
+    case 'bank-cleared':
+      return { type: 'bank-cleared' };
+    case 'jobs-changed':
+      return { type: 'jobs-changed' };
+    default:
+      return null;
+  }
+}
+
 // A reopened ticket's view: the same reducer over the same inputs the live view saw (D-13): the
 // ticket, the trust its route was decided on, its persisted log, its send ledger, then `restored`.
-// Nothing in this context is still working on it, so a log that stops mid-triage reads as
+// Unless this context is still working on it (`live`), a log that stops mid-triage reads as
 // interrupted.
-export function restoredView(row: TicketRow): WorkspaceView {
+export function restoredView(row: TicketRow, live = false): WorkspaceView {
   let view = initView({
     id: row.id,
     text: row.text,
@@ -127,7 +150,7 @@ export function restoredView(row: TicketRow): WorkspaceView {
     view = reduce(view, { kind: 'trust-at-routing', snapshot: trustAtRouting });
   for (const event of row.events) view = reduce(view, event);
   view = reduce(view, { kind: 'ledger', entries: row.sends });
-  return reduce(view, { kind: 'restored', live: false });
+  return reduce(view, { kind: 'restored', live });
 }
 
 // One runtime per page: the stores, the bank index, one router with the Ratchet policy, and the
@@ -162,6 +185,21 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   const availability = signal<Availability | 'checking'>('checking');
   const listeners = new Set<(event: TicketEvent) => void>();
   let current: CurrentTicket | null = null;
+  const recent = signal<RecentRow[]>([]);
+
+  // The tickets this page is triaging or finalizing: another page's hint never replaces their live
+  // view, and the router keeps their state (evict refuses them too).
+  const working = new Map<string, number>();
+  async function busy<T>(id: string, run: () => Promise<T>): Promise<T> {
+    working.set(id, (working.get(id) ?? 0) + 1);
+    try {
+      return await run();
+    } finally {
+      const left = (working.get(id) ?? 1) - 1;
+      if (left > 0) working.set(id, left);
+      else working.delete(id);
+    }
+  }
 
   // This context's ticket writes, one at a time in the order they were made (research P2): the log
   // keeps the order the router emitted, and a hint goes out only once its write has landed.
@@ -170,6 +208,55 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     const run = tail.then(step);
     tail = run.catch(() => {});
     return run;
+  }
+
+  // Recent (W16), re-read after this page's writes and after another page's hints; a burst of
+  // changes runs at most one read behind the one in flight.
+  let recentRunning = false;
+  let recentAgain = false;
+  async function refreshRecent(): Promise<void> {
+    if (recentRunning) {
+      recentAgain = true;
+      return;
+    }
+    recentRunning = true;
+    do {
+      recentAgain = false;
+      try {
+        // This page's own writes land first, so a row never shows less than this page showed.
+        await tail;
+        const id = current?.id ?? null;
+        const rows = await tickets.recent(RECENT_LIMIT, id === null ? [] : [id]);
+        recent.value = recentRows(
+          rows.map((row) => ({ view: restoredView(row, working.has(row.id)), purged: row.purged })),
+          current?.id ?? null,
+        );
+      } catch (error) {
+        report('recent tickets read', error);
+      }
+    } while (recentAgain);
+    recentRunning = false;
+  }
+
+  // Another page changed this surface's current ticket: show it as stored now, once this page's own
+  // writes have landed. Per ticket, a burst runs at most one read behind the one in flight.
+  const rereads = new Map<string, boolean>();
+  async function rereadCurrent(id: string): Promise<void> {
+    if (rereads.has(id)) {
+      rereads.set(id, true);
+      return;
+    }
+    do {
+      rereads.set(id, false);
+      try {
+        await tail;
+        const row = await tickets.ticket(id);
+        if (row !== undefined && current?.id === id && !working.has(id)) show(row);
+      } catch (error) {
+        report('ticket read', error);
+      }
+    } while (rereads.get(id) === true);
+    rereads.delete(id);
   }
 
   // BroadcastChannel never delivers to its sender, so this context updates itself directly.
@@ -202,7 +289,11 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   // page rebuilds the same view from the log.
   function persist(event: TicketEvent): void {
     write(() => tickets.appendEvent(event.ticketId, event)).then(
-      () => post({ type: 'ticket-changed', id: event.ticketId }),
+      () => {
+        post({ type: 'ticket-changed', id: event.ticketId });
+        // The current ticket is never in Recent; any other one may have changed its row.
+        if (event.ticketId !== current?.id) void refreshRecent();
+      },
       (error: unknown) => report('ticket event save', error),
     );
   }
@@ -219,6 +310,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     }
     if (event.type === 'bank.changed') {
       void bankIndex.apply(event.exampleTicketId).catch((error) => report('bank index', error));
+      // The example bank is shared: other pages re-read this entry into their own index.
+      post({ type: 'bank-changed', ticketId: event.exampleTicketId });
     }
     // "Where the text went" reads the write-ahead ledger, never the route (D-21).
     if (event.type.startsWith('cloud.')) void readLedger(event.ticketId);
@@ -232,14 +325,16 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       report('trust read', error);
     }
     try {
-      await router.triage(
-        {
-          ticketId: ticket.id,
-          text: ticket.text,
-          localOnly: ticket.localOnly,
-          online: parts.online(),
-        },
-        sink,
+      await busy(ticket.id, () =>
+        router.triage(
+          {
+            ticketId: ticket.id,
+            text: ticket.text,
+            localOnly: ticket.localOnly,
+            online: parts.online(),
+          },
+          sink,
+        ),
       );
     } catch (error) {
       // The router awaits IndexedDB reads before any route label (WR-03's limit). A rejected triage
@@ -251,10 +346,32 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
 
   // Makes a stored ticket the current one and shows it as it was shown.
   function show(row: TicketRow): void {
-    const restored = restoredView(row);
+    const restored = restoredView(row, working.has(row.id));
     current = { id: row.id, text: row.text, localOnly: restored.localOnly };
     view.value = restored;
   }
+
+  // Another page's hints: a type and an ID, so this page re-reads what changed (research P2).
+  channel.addEventListener('message', (event) => {
+    const hint = parseHint(event.data);
+    switch (hint?.type) {
+      case 'ticket-changed':
+        // What this router held for the ticket is stale now, unless it is working on it here.
+        router.evict(hint.id);
+        void refreshRecent();
+        if (current?.id === hint.id) void rereadCurrent(hint.id);
+        break;
+      case 'bank-changed':
+        void bankIndex.apply(hint.ticketId).catch((error) => report('bank index', error));
+        break;
+      case 'bank-cleared':
+        void bankIndex.rebuild().catch((error) => report('bank index', error));
+        break;
+      default:
+        // jobs-changed wakes plan 03-06's JobRunner; anything else is not a hint.
+        break;
+    }
+  });
 
   // On open, this surface's current ticket comes back from IndexedDB (WORK-11, D-02).
   try {
@@ -265,6 +382,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   } catch (error) {
     report('current ticket read', error);
   }
+  void refreshRecent();
 
   return {
     view,
@@ -303,6 +421,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
         return ticket.id;
       }
       post({ type: 'ticket-changed', id: ticket.id });
+      // The ticket that was current joins Recent.
+      void refreshRecent();
       await triageCurrent(ticket);
       return ticket.id;
     },
@@ -319,7 +439,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       if (ticket === null) return;
       try {
         // A ticket another page triaged comes back from its snapshot inside the router (D-13).
-        await router.finalize(ticket.id, decision, sink);
+        await busy(ticket.id, () => router.finalize(ticket.id, decision, sink));
       } catch (error) {
         report('finalize', error);
         dispatch(ticket.id, { kind: 'failed', where: 'finalize', name: errorCode(error) });
@@ -331,6 +451,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       write(() => tickets.setCurrent(surface, null)).catch((error: unknown) =>
         report('current ticket save', error),
       );
+      void refreshRecent();
     },
     onEvent(listener) {
       listeners.add(listener);
@@ -349,9 +470,21 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     adapterKind: parts.adapterKind,
     surface,
     channel: { post },
-    // RED stub (plan 03-05 Task 3).
-    recent: signal<RecentRow[]>([]),
-    async openTicket() {},
+    recent,
+    async openTicket(id) {
+      try {
+        // Everything this page wrote is in the log first, so the opened view misses nothing.
+        await tail;
+        const row = await tickets.ticket(id);
+        if (row !== undefined) {
+          show(row);
+          await write(() => tickets.setCurrent(surface, id));
+        }
+      } catch (error) {
+        report('ticket open', error);
+      }
+      void refreshRecent();
+    },
     eventsSettled: () => tail.then(() => undefined),
   };
 }
