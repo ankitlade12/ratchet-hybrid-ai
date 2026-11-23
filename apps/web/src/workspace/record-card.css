@@ -191,16 +191,16 @@
   background: var(--color-critical-hover);
 }
 
-/* Sentiment (§9.4): shown, never used; a tag with no hover and no focus. */
+/* Sentiment (§9.4, amendment A3): shown, never used, with no hover and no focus. No box, so nothing
+   on a final record wears the provisional outline: a label and value pair in the chip row, level
+   with the 32px urgency chip and 16px from it. */
 .sentiment-tag {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   min-height: 32px;
-  padding: 0 var(--space-2);
-  border: var(--rule-hair);
-  border-radius: var(--radius);
+  margin-inline-start: var(--space-2);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
@@ -213,8 +213,13 @@
   color: var(--color-ink-secondary);
 }
 
+/* While it streams, a 13px bar stands in for the pair, as a field's does. */
 .sentiment-tag.is-skeleton {
   width: 96px;
+  min-height: 0;
+  height: 13px;
+  margin-block: 9px 10px;
+  background: var(--color-ground);
 }
 
 /* Field rows (§9.5): values wrap anywhere and are never cut. */

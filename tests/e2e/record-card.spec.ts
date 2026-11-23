@@ -489,6 +489,13 @@ test('sentiment is a tag: shown with its accessible sentence, never focusable', 
     await tag.evaluate((element) => element.matches(':is(a, button, input, [tabindex])')),
   ).toBe(false);
   await expect(tag.locator('a, button, input, [tabindex]')).toHaveCount(0);
+  // No box on a final record: the outline is the chip grammar's "provisional" (amendment A3).
+  expect(
+    await tag.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.borderTopWidth, style.borderLeftWidth, style.backgroundColor];
+    }),
+  ).toEqual(['0px', '0px', 'rgba(0, 0, 0, 0)']);
 });
 
 test('a 64-character order ID and a long product name wrap at 320 px, never cut or scrolled sideways', async ({
