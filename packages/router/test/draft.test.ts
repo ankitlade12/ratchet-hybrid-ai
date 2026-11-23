@@ -26,6 +26,11 @@ import { cleanTicket } from '../src/prompts/clean.ts';
 import { buildDraftPrompt, DRAFT_PROMPT_VERSION, missingDetails } from '../src/prompts/draft.ts';
 import { nonceOf } from '../src/prompts/prompt.ts';
 import type { TriageAnswer } from '../src/prompts/taxonomy.ts';
+import {
+  DRAFT_CLOUD_DEADLINE_MS,
+  DRAFT_CLOUD_FIRST_TEXT_MS,
+  DRAFT_WATCHDOG_MS,
+} from '../src/runtime/draft-constants.ts';
 import { createRouter, type Router } from '../src/runtime/router.ts';
 import { createDurableMemoryQueue } from './durable-rig.ts';
 
@@ -284,15 +289,19 @@ async function expectedPrompt(rig: Rig, label: TriageAnswer, text = TEXT): Promi
 }
 
 // Three bank examples like the ticket, all filed under another category, so the example vote
-// disagrees with Nano's damaged_item.
-async function seedDisagreeingVote(rig: Rig): Promise<void> {
+// disagrees with Nano's damaged_item; or, given a category and a marker, ones that agree.
+async function seedDisagreeingVote(
+  rig: Rig,
+  category: TriageAnswer['category'] = 'wrong_item',
+  marker = '',
+): Promise<void> {
   for (const id of ['E1', 'E2', 'E3']) {
     const entry: BankEntry = {
       id,
       ticketId: id,
       task: 'triage',
-      inputText: cleanTicket(TEXT),
-      output: { ...ANSWER, category: 'wrong_item' },
+      inputText: cleanTicket(`${TEXT}${marker}`),
+      output: { ...ANSWER, category },
       source: 'agent',
       createdAt: 0,
       uses: 0,
@@ -530,5 +539,317 @@ describe('another router instance records the outcome from the snapshot (D-11, D
     await r.outcome(r.router(), { action: 'copied', finalText: DRAFT, at: 60_000 });
     expect(r.events.slice(from)).toEqual([]);
     expect(await r.trust.snapshot('draft', VERSION_KEYS.draft)).toMatchObject({ n: 0 });
+  });
+});
+
+// A ticket whose zero-shot triage prompt still fits Nano's triage budget while its draft prompt is
+// over the draft limit (9,216 tokens less the 1,024 reserve, by ceil(chars / 3)).
+const LONG = `Kettle arrived cracked\n${'The kettle lid arrived cracked again. '.repeat(610)}`;
+
+describe('a draft prompt too long for Nano’s draft limit (D-10)', () => {
+  test('an online device-answered ticket drafts in the cloud instead', async () => {
+    const r = draftRig({ draftCloud: { text: CLOUD_DRAFT } });
+    const a = r.router();
+    const shown = await r.triage(a, { text: LONG });
+    expect(shown.source).toBe('on_device');
+    const from = r.requests.length;
+    await r.draft(a);
+    expect(r.requests.slice(from).map((request) => `${request.task}:${request.tier}`)).toEqual([
+      'draft:cloud',
+    ]);
+    expect(r.of('draft.started')).toMatchObject([{ tier: 'cloud', reason: 'auto' }]);
+    expect(r.of('draft.done')).toMatchObject([{ tier: 'cloud', text: CLOUD_DRAFT }]);
+  });
+
+  test('Local only or offline, it is too long for the device and nothing leaves it', async () => {
+    for (const extra of [{ localOnly: true }, { online: false }] as const) {
+      const r = draftRig({ online: extra.online ?? true, draftDevice: { text: DRAFT } });
+      const a = r.router();
+      expect((await r.triage(a, { text: LONG, ...extra })).source).toBe('on_device');
+      const from = r.events.length;
+      const requests = r.requests.length;
+      await r.draft(a);
+      expect(r.types('T', from)).toEqual(['draft.unavailable']);
+      expect(r.of('draft.unavailable', 'T', from)).toMatchObject([
+        { reason: 'too_long_for_device', error: null },
+      ]);
+      expect(r.requests.length).toBe(requests);
+      expect((await r.tickets.sends('T')).map((entry) => entry.kind)).not.toContain('draft');
+    }
+  });
+});
+
+describe('a device draft that fails (D-09)', () => {
+  const FAILED: CapturedError = {
+    tier: 'device',
+    name: 'UnknownError',
+    message: 'Model execution service is not available',
+  };
+
+  test('on an online ticket that may use the cloud, the cloud drafts it, labeled as the fallback', async () => {
+    const r = draftRig({
+      draftDevice: { text: DRAFT, error: FAILED },
+      draftCloud: { text: CLOUD_DRAFT },
+    });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+    expect(r.types('T', from)).toEqual([
+      'draft.started',
+      'draft.started',
+      'cloud.send',
+      'draft.delta',
+      'cloud.done',
+      'draft.done',
+    ]);
+    expect(r.of('draft.started', 'T', from)).toMatchObject([
+      { tier: 'device', reason: 'auto' },
+      { tier: 'cloud', reason: 'fallback' },
+    ]);
+    expect(r.permits.at(-1)).toMatchObject({ kind: 'draft' });
+    expect((await r.tickets.loadState('T'))?.draft).toMatchObject({
+      tier: 'cloud',
+      reason: 'fallback',
+    });
+  });
+
+  test('offline or Local only, the draft is unavailable on this device, never the cloud', async () => {
+    for (const extra of [{ online: false }, { localOnly: true }] as const) {
+      const r = draftRig({
+        online: extra.online ?? true,
+        draftDevice: { text: DRAFT, error: FAILED },
+        draftCloud: { text: CLOUD_DRAFT },
+      });
+      const a = r.router();
+      await r.triage(a, extra);
+      const from = r.events.length;
+      await r.draft(a);
+      expect(r.types('T', from)).toEqual(['draft.started', 'draft.unavailable']);
+      expect(r.of('draft.unavailable', 'T', from)).toMatchObject([
+        {
+          reason: extra.localOnly === true ? 'local_only' : 'offline',
+          error: { name: 'UnknownError' },
+        },
+      ]);
+      expect(
+        r.requests.filter((request) => request.tier === 'cloud' && request.task === 'draft'),
+      ).toEqual([]);
+      expect((await r.tickets.sends('T')).map((entry) => entry.kind)).not.toContain('draft');
+    }
+  });
+
+  test('Nano gone since the triage: the probe says so before any call, and the cloud drafts it', async () => {
+    const r = draftRig({ draftDevice: { text: DRAFT }, draftCloud: { text: CLOUD_DRAFT } });
+    const a = r.router();
+    await r.triage(a);
+    r.settings.availability = 'unavailable';
+    const from = r.requests.length;
+    await r.draft(a);
+    expect(r.requests.slice(from).map((request) => `${request.task}:${request.tier}`)).toEqual([
+      'draft:cloud',
+    ]);
+    expect(r.of('draft.started')).toMatchObject([{ tier: 'cloud', reason: 'fallback' }]);
+  });
+
+  test('a device draft that never settles is abandoned 45 s after it got the lane, held as a zombie, and the cloud drafts it', async () => {
+    const r = draftRig({
+      draftDevice: { text: DRAFT, hangMs: 60_000 },
+      draftCloud: { text: CLOUD_DRAFT },
+    });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+    const [device, cloud] = r.of('draft.started', 'T', from);
+    expect(device).toMatchObject({ tier: 'device' });
+    expect(cloud).toMatchObject({ tier: 'cloud', reason: 'fallback' });
+    expect((cloud?.at ?? 0) - (device?.at ?? 0)).toBe(DRAFT_WATCHDOG_MS);
+    expect(
+      r
+        .of('draft.delta', 'T', from)
+        .map((delta) => delta.text)
+        .join(''),
+    ).toBe(CLOUD_DRAFT);
+    // The abandoned call keeps the lane until it settles, 60 s after it started.
+    expect(a.health().deviceZombie).toBe(true);
+  });
+});
+
+describe('cloud draft deadlines (D-42)', () => {
+  test('no text 10 s after it was sent is a cloud timeout', async () => {
+    const r = draftRig({
+      trustGate: true,
+      draftCloud: { text: CLOUD_DRAFT, firstDelayMs: 12_000 },
+    });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+    expect(r.types('T', from)).toEqual([
+      'draft.started',
+      'cloud.send',
+      'cloud.timeout',
+      'draft.unavailable',
+    ]);
+    const [send] = r.of('cloud.send', 'T', from);
+    const [timeout] = r.of('cloud.timeout', 'T', from);
+    expect(timeout).toMatchObject({ kind: 'draft', deadlineMs: DRAFT_CLOUD_FIRST_TEXT_MS });
+    expect((timeout?.at ?? 0) - (send?.at ?? 0)).toBe(DRAFT_CLOUD_FIRST_TEXT_MS);
+    expect(r.of('draft.unavailable', 'T', from)).toMatchObject([
+      { reason: 'cloud_timeout', error: null },
+    ]);
+    // Written ahead: the timed-out draft still reads as sent.
+    expect((await r.tickets.sends('T')).map((entry) => entry.kind)).toEqual(['triage', 'draft']);
+  });
+
+  test('text by 10 s but not done by 30 s is a cloud timeout too', async () => {
+    const r = draftRig({
+      trustGate: true,
+      draftCloud: { text: CLOUD_DRAFT, chunks: 10, firstDelayMs: 1_000, delayMs: 5_000 },
+    });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+    const [send] = r.of('cloud.send', 'T', from);
+    const [timeout] = r.of('cloud.timeout', 'T', from);
+    expect(r.of('draft.delta', 'T', from).length).toBeGreaterThan(0);
+    expect(timeout).toMatchObject({ kind: 'draft', deadlineMs: DRAFT_CLOUD_DEADLINE_MS });
+    expect((timeout?.at ?? 0) - (send?.at ?? 0)).toBe(DRAFT_CLOUD_DEADLINE_MS);
+    expect(r.types('T', from).at(-1)).toBe('draft.unavailable');
+    expect(r.of('draft.done', 'T', from)).toEqual([]);
+  });
+});
+
+describe('Regenerate always uses the cloud (D-09)', () => {
+  test('it records the device draft’s miss, says draft.regenerate, then drafts in the cloud', async () => {
+    const r = draftRig({ draftDevice: { text: DRAFT }, draftCloud: { text: CLOUD_DRAFT } });
+    const a = r.router();
+    await r.triage(a);
+    await r.draft(a);
+    const from = r.events.length;
+    await r.draft(a, 'regenerate');
+    expect(r.types('T', from)).toEqual([
+      'trust.updated',
+      'draft.regenerate',
+      'draft.started',
+      'cloud.send',
+      'draft.delta',
+      'cloud.done',
+      'draft.done',
+    ]);
+    expect(r.of('trust.updated', 'T', from)).toMatchObject([{ group: 'draft', agree: false }]);
+    expect(r.of('draft.started', 'T', from)).toMatchObject([
+      { tier: 'cloud', reason: 'regenerate' },
+    ]);
+    expect((await r.tickets.loadState('T'))?.draft).toMatchObject({
+      tier: 'cloud',
+      reason: 'regenerate',
+      text: CLOUD_DRAFT,
+      regenerations: 1,
+    });
+  });
+
+  test('Local only or offline, it is refused with nothing written and nothing sent', async () => {
+    for (const extra of [{ localOnly: true }, { online: false }] as const) {
+      const r = draftRig({
+        online: extra.online ?? true,
+        draftDevice: { text: DRAFT },
+        draftCloud: { text: CLOUD_DRAFT },
+      });
+      const a = r.router();
+      await r.triage(a, extra);
+      await r.draft(a);
+      const from = r.events.length;
+      await r.draft(a, 'regenerate');
+      expect(r.types('T', from)).toEqual(['draft.unavailable']);
+      expect(r.of('draft.unavailable', 'T', from)).toMatchObject([
+        { reason: extra.localOnly === true ? 'local_only' : 'offline' },
+      ]);
+      expect((await r.tickets.sends('T')).map((entry) => entry.kind)).not.toContain('draft');
+      expect(
+        r.requests.filter((request) => request.tier === 'cloud' && request.task === 'draft'),
+      ).toEqual([]);
+      expect((await r.tickets.loadState('T'))?.draft).toMatchObject({
+        tier: 'device',
+        regenerations: 0,
+      });
+    }
+  });
+
+  test('router B regenerates A’s ticket from the snapshot, under a draft permit written ahead', async () => {
+    const r = draftRig({ trustGate: true, draftCloud: { text: CLOUD_DRAFT } });
+    await r.triage(r.router());
+    const a = r.router();
+    await r.draft(a);
+    const b = r.router();
+    const from = r.events.length;
+    const sends = (await r.tickets.sends('T')).length;
+    await r.draft(b, 'regenerate');
+    expect(r.types('T', from).slice(0, 3)).toEqual([
+      'draft.regenerate',
+      'draft.started',
+      'cloud.send',
+    ]);
+    expect(r.of('draft.started', 'T', from)).toMatchObject([
+      { tier: 'cloud', reason: 'regenerate' },
+    ]);
+    expect(r.permits.at(-1)).toMatchObject({ ticketId: 'T', kind: 'draft' });
+    const ledger = await r.tickets.sends('T');
+    expect(ledger.slice(sends).map((entry) => entry.kind)).toEqual(['draft']);
+    expect((await r.tickets.loadState('T'))?.draft).toMatchObject({
+      reason: 'regenerate',
+      regenerations: 1,
+    });
+  });
+
+  test('after a correction it drafts from the label the agent corrected', async () => {
+    const r = draftRig({ draftDevice: { text: DRAFT }, draftCloud: { text: CLOUD_DRAFT } });
+    const a = r.router();
+    const shown = await r.triage(a);
+    await r.draft(a);
+    const corrected: TriageAnswer = { ...ANSWER, category: 'wrong_item', order_id: 'NW-20417' };
+    await r.clock.runUntil(
+      a.finalize(
+        'T',
+        {
+          label: corrected,
+          reason: 'corrected',
+          at: (shown.answerAt ?? 0) + 6_000,
+          urgencyChanged: false,
+        },
+        r.sink,
+      ),
+    );
+    await r.draft(r.router(), 'regenerate');
+    expect(r.requests.at(-1)?.prompt).toBe(await expectedPrompt(r, corrected));
+  });
+});
+
+describe('no cloud draft prompt carries example-bank text (privacy)', () => {
+  test('neither the automatic cloud draft nor a Regenerate sends a similar past ticket', async () => {
+    const MARKER = ' Zanzibar quokka parcel';
+    for (const trustGate of [false, true]) {
+      const r = draftRig({
+        vote: true,
+        trustGate,
+        draftDevice: { text: DRAFT },
+        draftCloud: { text: CLOUD_DRAFT },
+      });
+      await seedDisagreeingVote(r, 'damaged_item', MARKER);
+      const a = r.router();
+      await r.triage(a);
+      // The examples were in play: the device triage prompt is few-shot.
+      expect(
+        r.requests.find((request) => request.task === 'triage' && request.tier === 'device')
+          ?.prompt,
+      ).toContain('Zanzibar');
+      await r.draft(a);
+      await r.draft(a, 'regenerate');
+      const drafts = r.requests.filter((request) => request.task === 'draft');
+      expect(drafts.map((request) => request.tier)).toContain('cloud');
+      for (const request of drafts) expect(request.prompt).not.toContain('Zanzibar');
+    }
   });
 });

@@ -12,6 +12,7 @@ import {
   ModelCallError,
   type ModelRequest,
   permitCloud,
+  SYSTEM_PROMPT_DRAFT,
   SYSTEM_PROMPT_TRIAGE,
   SYSTEM_PROMPT_URGENCY,
   type TicketEvent,
@@ -772,6 +773,113 @@ describe('a background device call (plan 03-10, device_sample; D-14)', () => {
     expect(classifyError(captured, { superseded: false, forCheck: false })).toMatchObject({
       outcome: 'unavailable',
       retry: true,
+    });
+  });
+});
+
+describe('the draft models (plan 03-12; D-09)', () => {
+  const draftDevice: ModelRequest = { ...device, task: 'draft', schemaVersion: 'draft-1' };
+  const draftCloud: ModelRequest = { ...cloud, task: 'draft', schemaVersion: 'draft-1' };
+  function draftPermit() {
+    const result = permitCloud({ ticketId: 'T1', localOnly: false }, 'draft');
+    if (!result) throw new Error('fixture permit missing');
+    return result;
+  }
+  function stopped(reason: FinishReason): EnhancedGenerateContentResponse {
+    return {
+      ...chunk('b', InferenceSource.IN_CLOUD),
+      candidates: [
+        {
+          index: 0,
+          content: { role: 'model', parts: [{ type: 'text', text: 'b' }] },
+          finishReason: reason,
+        },
+      ],
+    };
+  }
+
+  test('a device draft runs on a second long-lived device model, plain text, under ratchet:nano', async () => {
+    const s = setup();
+    const adapter = createLiveModelAdapter(s.deps);
+    await adapter.generate(device, {});
+    await expect(adapter.generate(draftDevice, {})).resolves.toMatchObject({ source: 'on_device' });
+    await adapter.generate(draftDevice, {});
+    // The triage model and the draft model, each built once.
+    expect(s.modelFactory).toHaveBeenCalledTimes(2);
+    expect(s.modelFactory.mock.calls[1]?.[1]).toEqual({
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: {
+        createOptions: {
+          expectedInputs: [{ type: 'text', languages: ['en'] }],
+          expectedOutputs: [{ type: 'text', languages: ['en'] }],
+          initialPrompts: [
+            { role: 'system', content: [{ type: 'text', value: SYSTEM_PROMPT_DRAFT }] },
+          ],
+        },
+      },
+    });
+    // Each device call takes the lock and probes again inside it.
+    expect(s.lockCalls.map((call) => call.name)).toEqual([NANO_LOCK, NANO_LOCK, NANO_LOCK]);
+    expect(s.availability).toHaveBeenCalledTimes(3);
+  });
+
+  test('a device draft is refused before any model when Nano is not available', async () => {
+    const s = setup();
+    s.availability.mockResolvedValue('downloadable' as never);
+    const adapter = createLiveModelAdapter(s.deps);
+    await expect(adapter.generate(draftDevice, {})).rejects.toMatchObject({
+      captured: { tier: 'device', code: 'nano_missing' },
+    });
+    expect(s.modelFactory).not.toHaveBeenCalled();
+  });
+
+  test('a cloud draft streams plain text from the policy model: its system prompt, thinking LOW, the cap, no schema', async () => {
+    const s = setup();
+    s.generateContentStream.mockResolvedValue({
+      stream: chunks([chunk('a', InferenceSource.IN_CLOUD), stopped(FinishReason.STOP)]),
+      response: Promise.resolve(chunk('ab', InferenceSource.IN_CLOUD)),
+    });
+    const adapter = createLiveModelAdapter(s.deps);
+    const signal = new AbortController().signal;
+    await expect(
+      adapter.generate(draftCloud, { signal, permit: draftPermit() }),
+    ).resolves.toMatchObject({ text: 'ab', source: 'in_cloud' });
+    expect(s.generateContentStream).toHaveBeenCalledWith(draftCloud.prompt, { signal });
+    expect(s.modelFactory.mock.calls[0]?.[1]).toEqual({
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: {
+        model: draftCloud.modelId,
+        systemInstruction: SYSTEM_PROMPT_DRAFT,
+        generationConfig: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS,
+        },
+      },
+    });
+    // The draft has a cloud model of its own, beside the triage's.
+    await adapter.generate(cloud, { permit: permit() });
+    expect(s.modelFactory).toHaveBeenCalledTimes(2);
+    expect(s.lockCalls).toEqual([]);
+  });
+
+  test('a cloud draft without its own ticket’s permit never reaches a model', async () => {
+    const s = setup();
+    const adapter = createLiveModelAdapter(s.deps);
+    await expect(adapter.generate(draftCloud, {})).rejects.toMatchObject({
+      captured: { tier: 'cloud', name: 'CloudPermitMissing' },
+    });
+    expect(s.modelFactory).not.toHaveBeenCalled();
+  });
+
+  test('a draft cut off at its output cap is an error, not a draft', async () => {
+    const s = setup();
+    s.generateContentStream.mockResolvedValue({
+      stream: chunks([chunk('a', InferenceSource.IN_CLOUD), stopped(FinishReason.MAX_TOKENS)]),
+      response: Promise.resolve(chunk('ab', InferenceSource.IN_CLOUD)),
+    });
+    const adapter = createLiveModelAdapter(s.deps);
+    await expect(adapter.generate(draftCloud, { permit: draftPermit() })).rejects.toMatchObject({
+      captured: { tier: 'cloud', name: 'CloudOutputError', code: 'max-tokens' },
     });
   });
 });

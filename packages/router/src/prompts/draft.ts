@@ -76,3 +76,9 @@ export function buildDraftPrompt(
     ticketBlock(ticket),
   ].join('\n');
 }
+
+// Plan 03-12 Task 2: contract stubs until the draft prompt is pinned and fitted.
+export const DRAFT_GROUP_HASH: string = 'unpinned';
+export function draftFitsDevice(_prompt: string): boolean {
+  return true;
+}

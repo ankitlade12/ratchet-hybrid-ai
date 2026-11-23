@@ -1,7 +1,10 @@
-// Parity for the trust keys the receipt and meter read (D-05, D-06, TRUST-03): production version
-// keys equal lockVersions (the record page's own, imported here only) for the committed lock, a
-// malformed lock is refused, and the browser parts never carry a "|" into a key.
+// Parity for the trust keys the receipt and meter read (D-05, D-06, TRUST-03): production triage and
+// urgency keys equal lockVersions (the record page's own, imported here only) for the committed
+// lock; the production draft key alone differs, by design, because plan 03-12 freezes the draft
+// prompt in its own golden test while the lock's draft group stays unfrozen. A malformed lock is
+// refused, and the browser parts never carry a "|" into a key.
 import { fc, test as property } from '@fast-check/vitest';
+import { DRAFT_GROUP_HASH, versionKey } from '@ratchet/router';
 import { describe, expect, test } from 'vitest';
 import lock from '../../../../packages/router/prompts.lock.json' with { type: 'json' };
 import { lockVersions, type PromptsLock } from '../dev/run-plan.ts';
@@ -19,19 +22,34 @@ function withTriageHash(hash: unknown) {
 }
 
 describe('productionVersionKeys', () => {
-  test('equals lockVersions for the committed lock', () => {
+  test('equals lockVersions for the committed lock, the draft key aside', () => {
     for (const env of ENVS) {
       const reference = lockVersions(lock as PromptsLock, env);
-      expect(productionVersionKeys(lock, env)).toEqual(reference);
-      expect(bundledVersionKeys(env)).toEqual(reference);
+      const keys = productionVersionKeys(lock, env);
+      expect(keys.promptVersion).toBe(reference.promptVersion);
+      expect(keys.versionKeys.triage).toBe(reference.versionKeys.triage);
+      expect(keys.versionKeys.urgency).toBe(reference.versionKeys.urgency);
+      expect(bundledVersionKeys(env)).toEqual(keys);
     }
   });
 
-  test('the committed lock is the frozen set, its draft still unfrozen', () => {
+  test('the draft key comes from the draft prompt’s golden hash, never the lock’s unfrozen group (D-05, D-06)', () => {
+    expect(lock.groups.draft.hash).toBe('unfrozen');
+    for (const env of ENVS) {
+      expect(productionVersionKeys(lock, env).versionKeys.draft).toBe(
+        versionKey('draft', { ...env, groupHash: DRAFT_GROUP_HASH }),
+      );
+    }
+    // lockVersions keeps the lock's value: only the production draft key differs.
+    expect(lockVersions(lock as PromptsLock, ENVS[0]).versionKeys.draft).toContain('|unfrozen|');
+  });
+
+  test('the committed lock is the frozen set, its draft frozen in its own golden test', () => {
     const keys = productionVersionKeys(lock, ENVS[0]);
     expect(keys.promptVersion).toBe('p2-2026-11-16');
     expect(keys.versionKeys.triage).toContain(TRIAGE_HASH);
-    expect(keys.versionKeys.draft).toContain('|unfrozen|');
+    expect(keys.versionKeys.draft).toContain(`|${DRAFT_GROUP_HASH}|`);
+    expect(keys.versionKeys.draft).not.toContain('|unfrozen|');
     // Each field group gets its own key.
     expect(new Set(Object.values(keys.versionKeys)).size).toBe(3);
   });

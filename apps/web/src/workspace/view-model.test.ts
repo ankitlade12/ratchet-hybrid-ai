@@ -443,3 +443,125 @@ describe('ticket facts', () => {
     expect(other).toBe(view);
   });
 });
+
+describe('the draft (plan 03-12; D-09, UI-SPEC W11)', () => {
+  const answeredLocal = answered(ANSWER, 'on_device');
+  const deviceStarted: TicketEventBody = {
+    type: 'draft.started',
+    tier: 'device',
+    reason: 'auto',
+    promptHash: 'h-device',
+  };
+
+  test('nothing before the answer; started, streaming and done follow the draft events, with their times', () => {
+    expect(fold(stream(received, routedLocal)).draft).toBeNull();
+    const events = stream(
+      received,
+      routedLocal,
+      answeredLocal,
+      deviceStarted,
+      { type: 'draft.delta', text: 'Hi [customer name],' },
+      { type: 'draft.delta', text: ' thanks.' },
+      { type: 'draft.done', tier: 'device', text: 'Hi [customer name], thanks.', latencyMs: 9_000 },
+    );
+    const streaming = fold(events.slice(0, 5));
+    expect(streaming.draft).toMatchObject({
+      tier: 'device',
+      reason: 'auto',
+      text: 'Hi [customer name],',
+      done: false,
+      startedAt: events[3]?.at,
+      doneAt: null,
+    });
+    expect(fold(events).draft).toMatchObject({
+      text: 'Hi [customer name], thanks.',
+      done: true,
+      latencyMs: 9_000,
+      doneAt: events[6]?.at,
+      unavailable: null,
+    });
+  });
+
+  test('a fallback starts over in the cloud, and its reason stays on the draft', () => {
+    const view = fold(
+      stream(
+        received,
+        routedLocal,
+        answeredLocal,
+        deviceStarted,
+        { type: 'draft.delta', text: 'partial' },
+        { type: 'draft.started', tier: 'cloud', reason: 'fallback', promptHash: 'h-cloud' },
+        { type: 'draft.done', tier: 'cloud', text: 'From the cloud.', latencyMs: 2_000 },
+      ),
+    );
+    expect(view.draft).toMatchObject({
+      tier: 'cloud',
+      reason: 'fallback',
+      text: 'From the cloud.',
+      done: true,
+    });
+  });
+
+  test('each Regenerate is counted, and its cloud draft replaces the one before', () => {
+    const view = fold(
+      stream(
+        received,
+        routedLocal,
+        answeredLocal,
+        deviceStarted,
+        { type: 'draft.done', tier: 'device', text: 'One.', latencyMs: 1 },
+        { type: 'draft.regenerate' },
+        { type: 'draft.started', tier: 'cloud', reason: 'regenerate', promptHash: 'h2' },
+        { type: 'draft.done', tier: 'cloud', text: 'Two.', latencyMs: 1 },
+        { type: 'draft.regenerate' },
+      ),
+    );
+    expect(view.draft).toMatchObject({
+      tier: 'cloud',
+      reason: 'regenerate',
+      text: 'Two.',
+      regenerations: 2,
+    });
+  });
+
+  test('unavailable keeps its reason; a request refused after a finished draft leaves that draft', () => {
+    const failed = fold(
+      stream(received, routedLocal, answeredLocal, deviceStarted, {
+        type: 'draft.unavailable',
+        reason: 'offline',
+        error: null,
+      }),
+    );
+    expect(failed.draft).toMatchObject({ unavailable: 'offline', done: false, text: '' });
+    const kept = fold(
+      stream(
+        received,
+        routedLocal,
+        answeredLocal,
+        deviceStarted,
+        { type: 'draft.done', tier: 'device', text: 'Kept.', latencyMs: 1 },
+        { type: 'draft.unavailable', reason: 'local_only', error: null },
+      ),
+    );
+    expect(kept.draft).toMatchObject({ text: 'Kept.', done: true, unavailable: null });
+  });
+
+  test('a reopened ticket whose draft stopped, or never started, reads as interrupted; a new revision drafts again', () => {
+    const partial = stream(received, routedLocal, answeredLocal, deviceStarted, {
+      type: 'draft.delta',
+      text: 'Hi',
+    });
+    expect(reduce(fold(partial), { kind: 'restored', live: false }).draft).toMatchObject({
+      text: 'Hi',
+      interrupted: true,
+    });
+    expect(reduce(fold(partial), { kind: 'restored', live: true }).draft?.interrupted).toBe(false);
+    const never = reduce(fold(stream(received, routedLocal, answeredLocal)), {
+      kind: 'restored',
+      live: false,
+    });
+    expect(never.draft).toMatchObject({ interrupted: true, startedAt: null, text: '' });
+    const again = fold([...partial, ...stream(received).map((event) => ({ ...event, seq: 9 }))]);
+    expect(again.draft).toBeNull();
+  });
+});
