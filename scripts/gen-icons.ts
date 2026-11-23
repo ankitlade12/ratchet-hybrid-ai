@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
 import { chromium } from '@playwright/test';
 import {
   MARK_LIGHT,
+  MARK_TILE_RX,
   MARK_VARIANT,
   MARK_VARIANTS,
   type MarkVariant,
@@ -23,6 +25,10 @@ import {
 //
 // Without --variant it draws MARK_VARIANT, the mark the lockup draws; switching marks changes
 // MARK_VARIANT in brand/mark.ts and reruns this script, so the lockup and the icons stay one mark.
+// Every PNG it writes carries its provenance inside the file (Impeccable's FINISH: every shipping
+// raster carries its provenance; finish review U2): a tEXt chunk under the key Impeccable's
+// embed-prompt reads, naming this script, the mark's source and variant, and that no image model
+// was used, so `impeccable embed-prompt --scan` finds none missing.
 // Exit codes: 0 done, 1 failed, 2 usage.
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -45,7 +51,59 @@ export const ICONS: readonly Icon[] = [
   { path: 'apps/extension/public/icons/128.png', size: 128 },
 ];
 
-type Job = { path: string; size: number; svg: string };
+type Job = { path: string; size: number; svg: string; provenance: string };
+
+// The PNG text key Impeccable's embed-prompt writes and reads (`--read`, `--scan`).
+export const PROVENANCE_KEY = 'impeccable:prompt';
+
+// What an icon is and where it came from, in plain ASCII (a tEXt chunk is Latin-1).
+export function provenanceFor(icon: Icon, variant: MarkVariant): string {
+  const form = icon.padded
+    ? 'the maskable form: the tile square to the edge, the glyph in the central 80% safe zone'
+    : icon.rx === 0
+      ? 'a full square, the corners left to the platform'
+      : `the tile with corner radius ${MARK_TILE_RX}/32`;
+  return [
+    `Origin: drawn by scripts/gen-icons.ts from the mark's one source, apps/web/src/brand/mark.ts`,
+    `(the ${variant} mark in the light pair, tile ${MARK_LIGHT.tile} and glyph ${MARK_LIGHT.teeth}; ${form}),`,
+    `rasterized at ${icon.size} x ${icon.size} px from that SVG in headless Chrome by Playwright.`,
+    'Deterministic: rerunning the script redraws it. No image model was used.',
+  ].join(' ');
+}
+
+// The PNG with one tEXt chunk, key PROVENANCE_KEY, just before IEND; an earlier one is replaced.
+export function withProvenance(png: Buffer, text: string): Buffer {
+  if (!/^[\x20-\x7e]*$/.test(text)) throw new RangeError('provenance is printable ASCII only');
+  const chunks: Buffer[] = [];
+  let offset = 8;
+  while (offset < png.length) {
+    const length = png.readUInt32BE(offset);
+    const end = offset + 12 + length;
+    const type = png.toString('latin1', offset + 4, offset + 8);
+    const data = png.subarray(offset + 8, offset + 8 + length);
+    const ours =
+      type === 'tEXt' &&
+      data.toString('latin1', 0, PROVENANCE_KEY.length + 1) === `${PROVENANCE_KEY}\0`;
+    if (type === 'IEND') {
+      const body = Buffer.concat([
+        Buffer.from('tEXt', 'latin1'),
+        Buffer.from(`${PROVENANCE_KEY}\0${text}`, 'latin1'),
+      ]);
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(body.length - 4);
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(crc32(body));
+      chunks.push(head, body, crc);
+    }
+    if (!ours) chunks.push(png.subarray(offset, end));
+    offset = end;
+  }
+  return Buffer.concat([png.subarray(0, 8), ...chunks]);
+}
+
+function stamp(job: Job): void {
+  writeFileSync(job.path, withProvenance(readFileSync(job.path), job.provenance));
+}
 
 const page = (body: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent}svg{display:block}</style></head><body>${body}</body></html>`;
@@ -60,10 +118,11 @@ function variantFrom(args: readonly string[]): MarkVariant | null {
 }
 
 function jobsFor(variant: MarkVariant): Job[] {
-  return ICONS.map(({ path, size, rx, padded }) => ({
-    path: join(ROOT, path),
-    size,
-    svg: markSvg({ variant, ...MARK_LIGHT, rx, padded, size }),
+  return ICONS.map((icon) => ({
+    path: join(ROOT, icon.path),
+    size: icon.size,
+    svg: markSvg({ variant, ...MARK_LIGHT, rx: icon.rx, padded: icon.padded, size: icon.size }),
+    provenance: provenanceFor(icon, variant),
   }));
 }
 
@@ -93,7 +152,7 @@ async function withChrome(jobs: readonly Job[], variant: MarkVariant): Promise<v
         clip: { x: 0, y: 0, width: job.size, height: job.size },
       });
       mkdirSync(dirname(job.path), { recursive: true });
-      writeFileSync(job.path, png);
+      writeFileSync(job.path, withProvenance(png, job.provenance));
     }
     await tab.setContent(page(sheet()));
     mkdirSync(dirname(join(ROOT, SHEET)), { recursive: true });
@@ -117,6 +176,7 @@ function withQuickLook(jobs: readonly Job[]): void {
       });
       mkdirSync(dirname(job.path), { recursive: true });
       copyFileSync(`${svg}.png`, job.path);
+      stamp(job);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

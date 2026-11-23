@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { inflateSync } from 'node:zlib';
+import { crc32, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { MARK_LIGHT, MARK_VARIANT, markSvg } from '../../apps/web/src/brand/mark.ts';
+import { ICONS, PROVENANCE_KEY, provenanceFor, withProvenance } from '../../scripts/gen-icons.ts';
 
 // One mark, every icon (D-29a; UI-SPEC §6, §23): every PNG that scripts/gen-icons.ts draws from
 // brand/mark.ts is its named size, the favicon is the shipped mark's light SVG, every icon the web
@@ -291,6 +292,68 @@ describe('index.html (UI-SPEC §6)', () => {
     expect(style).toMatch(
       /@media \(prefers-color-scheme: dark\) \{ html \{ background: #0E1411;? \} \}/,
     );
+  });
+});
+
+// A PNG's chunks in order: type, data, and whether the stored CRC matches type and data.
+function chunks(bytes: Buffer): { type: string; data: Buffer; crcOk: boolean }[] {
+  const found: { type: string; data: Buffer; crcOk: boolean }[] = [];
+  for (let offset = 8; offset < bytes.length; ) {
+    const length = bytes.readUInt32BE(offset);
+    const body = bytes.subarray(offset + 4, offset + 8 + length);
+    found.push({
+      type: body.toString('latin1', 0, 4),
+      data: body.subarray(4),
+      crcOk: bytes.readUInt32BE(offset + 8 + length) === crc32(body),
+    });
+    offset += 12 + length;
+  }
+  return found;
+}
+
+// The provenance text records, as Impeccable's embed-prompt stores them.
+function provenance(bytes: Buffer): string[] {
+  const prefix = `${PROVENANCE_KEY}\0`;
+  return chunks(bytes)
+    .filter(({ type, data }) => type === 'tEXt' && data.toString('latin1').startsWith(prefix))
+    .map(({ data }) => data.toString('latin1').slice(prefix.length));
+}
+
+describe('every icon carries its provenance inside the file (finish review U2)', () => {
+  it.each(ICONS.map((icon) => [icon.path, icon] as const))(
+    '%s names its generator, its source, its mark and that no image model drew it',
+    (path, icon) => {
+      const bytes = png(path);
+      expect(provenance(bytes)).toEqual([provenanceFor(icon, MARK_VARIANT)]);
+      const [text = ''] = provenance(bytes);
+      for (const words of [
+        'scripts/gen-icons.ts',
+        'apps/web/src/brand/mark.ts',
+        `the ${MARK_VARIANT} mark`,
+        `${icon.size} x ${icon.size} px`,
+        'No image model was used.',
+      ]) {
+        expect(text).toContain(words);
+      }
+      // Every chunk is intact, and the record sits just before IEND.
+      const all = chunks(bytes);
+      expect(all.every((chunk) => chunk.crcOk)).toBe(true);
+      expect(all.map((chunk) => chunk.type).slice(-2)).toEqual(['tEXt', 'IEND']);
+    },
+  );
+
+  it('stamping again replaces the record and leaves the pixels alone', () => {
+    const bytes = png(ICONS[0]?.path ?? '');
+    const again = withProvenance(withProvenance(bytes, 'first'), 'second');
+    expect(provenance(again)).toEqual(['second']);
+    const idat = (from: Buffer) =>
+      Buffer.concat(
+        chunks(from)
+          .filter((chunk) => chunk.type === 'IDAT')
+          .map((c) => c.data),
+      );
+    expect(idat(again).equals(idat(bytes))).toBe(true);
+    expect(() => withProvenance(bytes, 'naïve')).toThrow(RangeError);
   });
 });
 
