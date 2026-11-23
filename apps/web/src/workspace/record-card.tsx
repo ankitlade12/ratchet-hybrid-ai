@@ -355,10 +355,11 @@ function Card({
     chipRefs[kind].current?.focus();
   }
 
+  // Said only once the decision is recorded: a finalize that failed shows its ticket note instead
+  // (code review B WR-09).
   async function send(decision: ReturnType<typeof correctionDecision>, message: string) {
     if (runtime === null || decision === null) return;
-    await runtime.finalize(decision);
-    announce(message);
+    if (await runtime.finalize(decision)) announce(message);
   }
 
   async function confirmWith(chosen: Urgency | null) {

@@ -161,7 +161,9 @@ export type WorkspaceRuntime = {
   startTicket(input: { text: string; source: TicketSource; localOnly: boolean }): Promise<string>;
   // Triages the current ticket again (a new revision), with its ID, text and sticky Local only.
   retriage(): Promise<void>;
-  finalize(decision: FinalizeDecision): Promise<void>;
+  // Resolves whether the router recorded the decision on the current ticket: false with no current
+  // ticket, a finalize that failed, or one the router declined (code review B WR-09).
+  finalize(decision: FinalizeDecision): Promise<boolean>;
   newTicket(): void;
   onEvent(listener: (event: TicketEvent) => void): () => void;
   stores: { examples: ExampleStore; trust: TrustStore; tickets: IdbTicketStore };
@@ -673,17 +675,26 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   }
 
   // A review of a ticket: the router's finalize, its failure on the view, then text retention.
-  async function finalizeTicket(ticketId: string, decision: FinalizeDecision): Promise<void> {
+  // Resolves whether the router recorded it: its finalized event reached this page.
+  async function finalizeTicket(ticketId: string, decision: FinalizeDecision): Promise<boolean> {
+    let recorded = false;
+    const heard = (event: TicketEvent) => {
+      if (event.ticketId === ticketId && event.type === 'finalized') recorded = true;
+    };
+    listeners.add(heard);
     try {
       // A ticket another page triaged comes back from its snapshot inside the router (D-13).
       await busy(ticketId, () => router.finalize(ticketId, decision, sink));
     } catch (error) {
       report('finalize', error);
       dispatch(ticketId, { kind: 'failed', where: 'finalize', name: errorCode(error) });
+    } finally {
+      listeners.delete(heard);
     }
     // Reviewed: its text goes once no job needs it and no surface shows it (D-13), so while it
     // is current here it stays, and goes when the agent moves on.
     void retire([ticketId]);
+    return recorded;
   }
 
   async function saveWarmUp(record: WarmUpRecord): Promise<void> {
@@ -1134,8 +1145,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     },
     async finalize(decision) {
       const ticket = current;
-      if (ticket === null) return;
-      await finalizeTicket(ticket.id, decision);
+      if (ticket === null) return false;
+      return finalizeTicket(ticket.id, decision);
     },
     newTicket() {
       saveEdit();

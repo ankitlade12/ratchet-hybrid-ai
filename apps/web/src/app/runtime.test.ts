@@ -290,6 +290,36 @@ test('a browser without Nano gets the cloud answer, the cloud reason and Confirm
   expect(trust.n).toBe(0);
 });
 
+// The record card says "Triage confirmed." or "Category changed to …" only for a decision the router
+// recorded: finalize resolves whether it did (code review B WR-09).
+test('finalize resolves true only when the router recorded the decision', async () => {
+  const { runtime } = await runtimeWith('unavailable');
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await runtime.startTicket({ text: TICKET, source: { kind: 'paste' }, localOnly: false });
+  await drafted(runtime);
+  const label = shown(runtime).shown;
+  if (label === null) throw new Error('no answer to confirm');
+  const decision = {
+    label,
+    reason: 'confirmed' as const,
+    at: runtime.clock.now(),
+    urgencyChanged: false,
+  };
+  const finalize = runtime.router.finalize;
+  runtime.router.finalize = async () => {
+    throw new TypeError('the store refused the write');
+  };
+  expect(await runtime.finalize(decision)).toBe(false);
+  expect(shown(runtime).finalized).toBeNull();
+  expect(shown(runtime).bugs).toEqual([{ where: 'finalize', name: 'TypeError' }]);
+  runtime.router.finalize = finalize;
+  expect(await runtime.finalize(decision)).toBe(true);
+  expect(shown(runtime).finalized?.reason).toBe('confirmed');
+  runtime.newTicket();
+  expect(await runtime.finalize(decision)).toBe(false);
+  logged.mockRestore();
+});
+
 test('a triage whose IndexedDB reads fail ends its streaming state and logs only the error name', async () => {
   const { runtime, db } = await runtimeWith('available');
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
