@@ -221,6 +221,12 @@ const BILLING_SEEDS = [
   'Double charge on my card. I was charged twice for one order and want one charge refunded.',
   'Billing error on my order. The card was charged twice, please refund the extra charge.',
 ];
+// The queued checks run as soon as they are queued (plan 03-06's JobRunner). The cloud holds its
+// urgency check, and any sampled double-check, past these tests, so the check stays pending.
+const SLOW_CLOUD_CHECKS = [
+  { task: 'urgency_check', tier: 'cloud', text: '{"urgency":"high"}', firstDelayMs: 60_000 },
+  { task: 'triage', tier: 'cloud', text: JSON.stringify(BILLING), firstDelayMs: 60_000 },
+] as const;
 
 test('a cue ticket answered medium shows High? (check pending); Alt+Enter asks for the urgency with High preselected, and Enter confirms High', async ({
   page,
@@ -229,6 +235,7 @@ test('a cue ticket answered medium shows High? (check pending); Alt+Enter asks f
     availability: 'available',
     calls: [
       { task: 'triage', tier: 'device', text: JSON.stringify(BILLING), chunks: 3, delayMs: 50 },
+      ...SLOW_CLOUD_CHECKS,
     ],
   });
   await seedTrusted(page, 'billing_charge', BILLING_SEEDS);
@@ -271,6 +278,7 @@ test('Esc in the urgency picker that Confirm opened cancels the Confirm and reco
     availability: 'available',
     calls: [
       { task: 'triage', tier: 'device', text: JSON.stringify(BILLING), chunks: 2, delayMs: 50 },
+      ...SLOW_CLOUD_CHECKS,
     ],
   });
   await seedTrusted(page, 'billing_charge', BILLING_SEEDS);

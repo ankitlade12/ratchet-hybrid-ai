@@ -38,6 +38,7 @@ import {
   type FieldGroup,
   type FinalizeDecision,
   type Hasher,
+  type JobDisposition,
   type JobQueue,
   type JobSpec,
   type ModelAdapter,
@@ -96,18 +97,31 @@ export type RouterDeps = {
   rng: Rng;
   hash: Hasher;
   versionKeys: Record<FieldGroup, string>;
+  // Plan 03-06: connectivity as it is when work runs (D-15), read before each cloud request and at
+  // the start of each job. Without it the router reads the ticket's triage-time `online`.
+  connectivity?: () => boolean;
+};
+
+// What this router knows about the cloud and the device lane, for the status strip and the job
+// runner: the end of any backoff, whether the cloud can come back in this router's lifetime (a 402
+// says it can't), until when new double-checks are shed, and whether a zombie holds the lane.
+export type RouterHealth = {
+  blockedUntil: number;
+  retry: boolean;
+  shedShadowUntil: number;
+  deviceZombie: boolean;
 };
 
 export type Router = {
-  runJob(job: JobSpec, sink: EventSink): Promise<void>;
+  // With a durable queue the disposition is the queue's to commit; Phase 2's sync queue ignores it.
+  runJob(job: JobSpec, sink: EventSink): Promise<JobDisposition>;
   laneIdle(): Promise<void>;
   triage(input: TriageInput, sink: EventSink): Promise<TriageResult>;
   finalize(ticketId: string, decision: FinalizeDecision, sink: EventSink): Promise<void>;
   // Drops this instance's state for a ticket, so its next finalize reads the saved snapshot. Keeps
-  // it, and returns false, while this instance is triaging or finalizing the ticket.
+  // it, and returns false, while this instance is triaging, finalizing or running a job for it.
   evict(ticketId: string): boolean;
-  // RED stub (plan 03-06): the cloud's health as this router holds it.
-  health(): { blockedUntil: number; retry: boolean; shedShadowUntil: number; deviceZombie: boolean };
+  health(): RouterHealth;
 };
 
 // The lab's recorded adapter rejects a request it holds no recording for with an error of this name
@@ -140,6 +154,8 @@ type TicketState = {
   shown: TriageAnswer | null;
   urgencyState: UrgencyState;
   finalized: boolean;
+  // The cue check was queued while it could not run, instead of skipped (durable queue only).
+  cueDeferred: boolean;
 };
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
 // An emit whose event the caller does not read; a superseded revision's emit drops it (WR-04).
@@ -152,6 +168,9 @@ type CloudAnswer<T = TriageAnswer> = {
 };
 export const CLOUD_SHORT_BACKOFF_MS = 30000;
 export const CLOUD_LONG_BACKOFF_MS = 300000;
+const DONE: JobDisposition = { kind: 'done' };
+const CANCELLED: JobDisposition = { kind: 'cancelled' };
+const BLOCKED: JobDisposition = { kind: 'blocked', reason: 'offline' };
 
 export function createRouter(deps: RouterDeps): Router {
   const states = new Map<string, TicketState>();
@@ -199,6 +218,7 @@ export function createRouter(deps: RouterDeps): Router {
       shown: null,
       urgencyState: 'as_answered',
       finalized: false,
+      cueDeferred: false,
       flagged: false,
       exampleIds: [],
       gate1: null,
@@ -241,6 +261,8 @@ export function createRouter(deps: RouterDeps): Router {
       urgencyState: state.urgencyState,
       finalized: state.finalized,
       trustAtRouting: state.trustAtRouting,
+      // Written only when set, so a snapshot without a deferred cue keeps 03-05's shape.
+      ...(state.cueDeferred ? { cueDeferred: true } : {}),
     };
   }
 
@@ -274,6 +296,7 @@ export function createRouter(deps: RouterDeps): Router {
       shown: snapshot.shown,
       urgencyState: snapshot.urgencyState,
       finalized: snapshot.finalized,
+      cueDeferred: snapshot.cueDeferred === true,
     };
     states.set(ticketId, state);
     return state;
@@ -607,10 +630,18 @@ export function createRouter(deps: RouterDeps): Router {
     }
     state.urgencyState = urgencyState;
     if (cue) {
-      if (reason !== null) emit({ type: 'check.skipped', kind: 'cue', reason });
-      // Preserve cue work under quota pressure; its current display is already fail-safe.
-      if (!input.localOnly && input.online && !(await enqueue(state, 'cue')))
-        urgencyState = 'high_unverified';
+      // Under the durable queue a check that cannot run yet waits for its chance, offline or behind
+      // a cloud backoff, instead of announcing itself as skipped first (D-15, IN-03); only Local
+      // only skips it. Phase 2's sync queue skips it offline and queues it behind a backoff.
+      const durable = deps.jobs.durable === true;
+      const queued = !input.localOnly && (durable || input.online);
+      if (reason !== null && !(durable && queued))
+        emit({ type: 'check.skipped', kind: 'cue', reason });
+      if (queued) {
+        if (durable && reason !== null) state.cueDeferred = true;
+        // Preserve cue work under quota pressure; its current display is already fail-safe.
+        if (!(await enqueue(state, 'cue'))) urgencyState = 'high_unverified';
+      }
     }
     if (
       shown.source === 'on_device' &&
@@ -643,6 +674,12 @@ export function createRouter(deps: RouterDeps): Router {
     return states.get(state.input.ticketId) === state;
   }
 
+  // Connectivity when work runs (D-15). Phase 2's rigs and the lab pass no connectivity, so they
+  // read the ticket's triage-time `online` exactly as before.
+  function connected(ticket: TriageInput): boolean {
+    return deps.connectivity?.() ?? ticket.online;
+  }
+
   function unavailableReason(state: TicketState): ReasonCode | null {
     if (state.input.localOnly) return 'local_only';
     if (!state.input.online) return 'offline';
@@ -671,17 +708,43 @@ export function createRouter(deps: RouterDeps): Router {
     // open and will close (WR-06). A 402's lasting block leaves it due now, to fail at once.
     const now = deps.clock.now();
     const until = cloudHealth.blockedUntil;
-    const job = {
+    const durable = deps.jobs.durable === true;
+    // A durable job carries the revision it belongs to and its lane, so any router instance can
+    // tell a stale token from a live one (plan 03-06). Phase 2's sync queue gets its own shape.
+    const job: JobSpec = {
       id,
       ticketId: state.input.ticketId,
       kind,
       notBefore: Number.isFinite(until) ? Math.max(now, until) : now,
+      ...(durable
+        ? { revision: state.revision, lane: kind === 'device_sample' ? 'device' : 'cloud' }
+        : {}),
     };
     pending.set(id, { state, job });
     // The snapshot lands before the job, so an instance that later claims the job can rehydrate the
     // revision it belongs to (D-13, D-14).
     await save(state);
-    await deps.jobs.enqueue(job);
+    if (durable) {
+      try {
+        await deps.jobs.enqueue(job);
+      } catch (error) {
+        // The job never reached the durable queue, so its check cannot run: say so, and keep the
+        // urgency fail-safe, instead of leaving a check pending that nothing will ever run.
+        if (pending.get(id)?.job === job) pending.delete(id);
+        if (kind === 'cue') state.cueDeferred = false;
+        if (current(state)) {
+          state.emit({
+            type: 'error.bug',
+            where: 'jobs.enqueue',
+            error: captureError('device', error),
+          });
+          if (kind === 'cue') setUrgency(state, 'high_unverified');
+        }
+        return false;
+      }
+    } else {
+      await deps.jobs.enqueue(job);
+    }
     if (current(state)) state.emit({ type: 'check.queued', kind });
     return true;
   }
@@ -705,6 +768,9 @@ export function createRouter(deps: RouterDeps): Router {
     forCheck: boolean,
     parse: (text: string) => T | null,
     active: () => boolean = () => true,
+    // Called once the request is about to go out: after every check that can stop it and after
+    // the write-ahead entry, right before cloud.send. A queued check starts here (plan 03-06).
+    onStart?: () => void,
   ): Promise<CloudAnswer<T>> {
     const unavailable: CloudAnswer<T> = {
       answer: null,
@@ -713,7 +779,8 @@ export function createRouter(deps: RouterDeps): Router {
     };
     const permit = permitCloud(ticket, kind);
     if (permit === null) return { ...unavailable, retry: false };
-    if (!ticket.online || !active()) return unavailable;
+    // Connectivity as it is now, not when the ticket was triaged or the job queued (D-15).
+    if (!connected(ticket) || !active()) return unavailable;
     if (deps.clock.now() < cloudHealth.blockedUntil) {
       emit({ type: 'cloud.unavailable', kind, error: null });
       return unavailable;
@@ -729,6 +796,7 @@ export function createRouter(deps: RouterDeps): Router {
     // The permit is checked again after the asynchronous write-ahead boundary. A newer
     // revision or final decision can cancel a queued call while storage is pending.
     if (!active() || permitCloud(ticket, kind) === null) return unavailable;
+    onStart?.();
     emit({ type: 'cloud.send', kind, promptHash: request.promptHash });
     const controller = new AbortController();
     const timer = new AbortController();
@@ -897,10 +965,9 @@ export function createRouter(deps: RouterDeps): Router {
     const release = await lane.acquire('background');
     release?.();
   }
-  async function runJob(job: JobSpec, sink: EventSink): Promise<void> {
-    const current = states.get(job.ticketId);
+  async function runJob(job: JobSpec, sink: EventSink): Promise<JobDisposition> {
     if (job.kind === 'device_sample') {
-      (current?.emit ?? createEmitter(job.ticketId, deps.clock, sink))({
+      (states.get(job.ticketId)?.emit ?? createEmitter(job.ticketId, deps.clock, sink))({
         type: 'error.bug',
         where: 'runJob:device_sample',
         error: {
@@ -909,8 +976,14 @@ export function createRouter(deps: RouterDeps): Router {
           message: 'device_sample is not scheduled in Phase 2',
         },
       });
-      return;
+      return DONE;
     }
+    return deps.jobs.durable === true ? runDurable(job, sink) : runToken(job, sink);
+  }
+
+  // Phase 2's sync queue: the token this instance queued, consumed once, sleeping through its own
+  // backoff (D-07: the lab and the golden digest run this path unchanged).
+  async function runToken(job: JobSpec, sink: EventSink): Promise<JobDisposition> {
     const work = pending.get(job.id);
     if (
       work === undefined ||
@@ -918,14 +991,14 @@ export function createRouter(deps: RouterDeps): Router {
       work.job.ticketId !== job.ticketId ||
       work.job.notBefore !== job.notBefore
     )
-      return;
+      return CANCELLED;
     pending.delete(job.id); // One consumer even when the same token is delivered concurrently.
     const state = work.state;
     const active = () => states.get(job.ticketId) === state && !state.finalized;
-    if (!active()) return;
+    if (!active()) return CANCELLED;
     state.sink = sink;
     if (job.notBefore > deps.clock.now()) await deps.clock.sleep(job.notBefore - deps.clock.now());
-    if (!active()) return;
+    if (!active()) return CANCELLED;
     // A backoff that will close only delays the job, even one opened after the job was queued or
     // extended while it waited: it waits for the window to end instead of failing inside it
     // (WR-06). Local-only, offline and a 402's lasting block still fail it below.
@@ -934,22 +1007,132 @@ export function createRouter(deps: RouterDeps): Router {
       Number.isFinite(cloudHealth.blockedUntil)
     ) {
       await deps.clock.sleep(cloudHealth.blockedUntil - deps.clock.now());
-      if (!active()) return;
+      if (!active()) return CANCELLED;
     }
-    const { emit, policy, input } = state;
     const reason = unavailableReason(state);
-    const failed = (why: ReasonCode) => {
-      if (!active()) return;
-      emit({ type: 'check.failed', kind: job.kind, reason: why });
-      if (job.kind === 'cue') setUrgency(state, 'high_unverified');
-    };
     if (reason !== null) {
-      failed(reason);
-      return;
+      checkFailed(state, job, active, reason);
+      return DONE;
     }
+    const result = await checkCall(state, job, active);
+    if (!active()) return CANCELLED;
+    if (result.answer === null) {
+      checkFailed(state, job, active, result.reason);
+      return DONE;
+    }
+    applyCheck(state, job, result.answer);
+    return DONE;
+  }
+
+  // The durable queue's tokens (D-14): in flight per token, so a token delivered twice at once runs
+  // once, and finished per token, so a later delivery finds nothing left to do (02-13, T-03-19).
+  const inflight = new Map<string, Promise<JobDisposition>>();
+  const finished = new Map<string, JobDisposition>();
+
+  function runDurable(job: JobSpec, sink: EventSink): Promise<JobDisposition> {
+    const token = `${job.id}@${job.revision ?? '-'}`;
+    const known = finished.get(token) ?? null;
+    if (known !== null) return Promise.resolve(known);
+    const running = inflight.get(token);
+    if (running !== undefined) return running;
+    const run = working(job.ticketId, () => durableRun(job, sink))
+      .then((disposition) => {
+        if (disposition.kind === 'done' || disposition.kind === 'cancelled')
+          finished.set(token, disposition);
+        return disposition;
+      })
+      .finally(() => inflight.delete(token));
+    inflight.set(token, run);
+    return run;
+  }
+
+  // The state a durable job belongs to: this instance's, when it holds the job's revision, else
+  // the snapshot that revision saved (another page queued the job, or this page reloaded). A job
+  // for any other revision is stale. A token without a revision is only ever this instance's own.
+  async function jobState(job: JobSpec, sink: EventSink): Promise<TicketState | null> {
+    const { revision } = job;
+    const held = states.get(job.ticketId);
+    if (revision === undefined) {
+      const work = pending.get(job.id);
+      return work !== undefined && work.state === held ? held : null;
+    }
+    if (held !== undefined && held.revision >= revision)
+      return held.revision === revision ? held : null;
+    const snapshot = await deps.tickets.loadState(job.ticketId);
+    if (snapshot === undefined || snapshot.revision !== revision) return null;
+    const again = states.get(job.ticketId);
+    if (again !== undefined && again.revision >= revision)
+      return again.revision === revision ? again : null;
+    return rehydrate(snapshot, sink);
+  }
+
+  async function durableRun(job: JobSpec, sink: EventSink): Promise<JobDisposition> {
+    const state = await jobState(job, sink);
+    if (state === null) return CANCELLED;
+    const active = () => states.get(job.ticketId) === state && !state.finalized;
+    if (!active()) return CANCELLED;
+    state.sink = sink;
+    // A job that ends gives up this instance's token for it.
+    const end = async (disposition: JobDisposition): Promise<JobDisposition> => {
+      if (disposition.kind === 'done' || disposition.kind === 'cancelled') {
+        if (pending.get(job.id)?.state === state) pending.delete(job.id);
+      }
+      await save(state);
+      return disposition;
+    };
+    // Connectivity is read now, not when the job was queued (D-15): offline, the job waits for
+    // connection and says nothing.
+    if (!connected(state.input)) return BLOCKED;
+    if (state.input.localOnly) {
+      checkFailed(state, job, active, 'local_only');
+      return end(CANCELLED);
+    }
+    // A check already answered stays answered: one result per check (T-03-19).
+    if (
+      job.kind === 'cue' &&
+      (state.urgencyState === 'raised_after_check' || state.urgencyState === 'kept_after_check')
+    )
+      return end(DONE);
+    // A cloud backoff that will close only delays the job: it is due again when the window ends,
+    // instead of sleeping through it here and outliving its lease (WR-06, research P3).
+    if (deps.clock.now() < cloudHealth.blockedUntil) {
+      if (Number.isFinite(cloudHealth.blockedUntil))
+        return { kind: 'retry', notBefore: cloudHealth.blockedUntil };
+      checkFailed(state, job, active, 'cloud_unavailable');
+      return end(DONE);
+    }
+    let started = false;
+    const result = await checkCall(state, job, active, () => {
+      started = true;
+      // The queued urgency check starts: the chip says so until its answer lands (W13).
+      if (job.kind === 'cue' && state.urgencyState !== 'high_check_pending')
+        setUrgency(state, 'high_check_pending');
+    });
+    if (!active()) return end(CANCELLED);
+    if (result.answer === null) {
+      // Connectivity went before anything was sent: nothing happened, so nothing is said.
+      if (!started && !connected(state.input)) return BLOCKED;
+      checkFailed(state, job, active, result.reason);
+      if (!result.retry) return end(DONE);
+      const until = cloudHealth.blockedUntil;
+      const now = deps.clock.now();
+      return end({ kind: 'retry', notBefore: Number.isFinite(until) ? Math.max(now, until) : now });
+    }
+    applyCheck(state, job, result.answer);
+    return end(DONE);
+  }
+
+  // One cloud call for a queued job: the urgency check for a cue, a cloud triage otherwise.
+  async function checkCall(
+    state: TicketState,
+    job: JobSpec,
+    active: () => boolean,
+    onStart?: () => void,
+  ): Promise<CloudAnswer<TriageAnswer | Urgency>> {
+    const { emit, policy, input } = state;
     if (job.kind === 'cue') {
       const request = await cueCheckRequest(job.ticketId, state.cleaned, policy, deps.hash);
-      const result = await requestCloud(
+      return requestCloud<TriageAnswer | Urgency>(
         input,
         request,
         policy,
@@ -958,24 +1141,11 @@ export function createRouter(deps: RouterDeps): Router {
         true,
         parseUrgency,
         active,
+        onStart,
       );
-      if (!active()) return;
-      if (result.answer === null) {
-        failed(result.reason);
-        return;
-      }
-      emit({
-        type: 'check.done',
-        kind: 'cue',
-        result: result.answer === 'high' ? 'changed' : 'same',
-        answer: null,
-        urgency: result.answer,
-      });
-      setUrgency(state, result.answer === 'high' ? 'raised_after_check' : 'kept_after_check');
-      return;
     }
     const request = await cloudTriageRequest(job.ticketId, state.cleaned, policy, deps.hash);
-    const result = await requestCloud(
+    return requestCloud<TriageAnswer | Urgency>(
       input,
       request,
       policy,
@@ -984,38 +1154,70 @@ export function createRouter(deps: RouterDeps): Router {
       true,
       parseCloudTriage,
       active,
+      onStart,
     );
+  }
+
+  function checkFailed(
+    state: TicketState,
+    job: JobSpec,
+    active: () => boolean,
+    why: ReasonCode,
+  ): void {
     if (!active()) return;
-    if (result.answer === null) {
-      failed(result.reason);
+    state.emit({ type: 'check.failed', kind: job.kind, reason: why });
+    if (job.kind === 'cue') setUrgency(state, 'high_unverified');
+  }
+
+  // A check's answer reduced into the ticket: a cue result moves the urgency only upward or keeps
+  // it, a double-check reports whether the cloud agrees, a deferred triage answers the ticket.
+  function applyCheck(state: TicketState, job: JobSpec, answer: TriageAnswer | Urgency): void {
+    const { emit } = state;
+    if (typeof answer === 'string') {
+      emit({
+        type: 'check.done',
+        kind: 'cue',
+        result: answer === 'high' ? 'changed' : 'same',
+        answer: null,
+        urgency: answer,
+      });
+      setUrgency(state, answer === 'high' ? 'raised_after_check' : 'kept_after_check');
       return;
     }
     if (job.kind === 'shadow') {
       const same =
         state.shown !== null &&
-        triageAgrees(state.shown, result.answer) &&
-        state.shown.urgency === result.answer.urgency;
+        triageAgrees(state.shown, answer) &&
+        state.shown.urgency === answer.urgency;
       emit({
         type: 'check.done',
         kind: 'shadow',
         result: same ? 'same' : 'changed',
-        answer: result.answer,
+        answer,
         urgency: null,
       });
-    } else {
-      state.source = 'in_cloud';
-      state.shown = result.answer;
-      state.answerAt = emit({
-        type: 'answer',
-        source: 'in_cloud',
-        verified: true,
-        route: 'cloud',
-        answer: result.answer,
-        urgencyState: 'as_answered',
-      }).at;
+      return;
     }
+    state.source = 'in_cloud';
+    state.shown = answer;
+    state.answerAt = emit({
+      type: 'answer',
+      source: 'in_cloud',
+      verified: true,
+      route: 'cloud',
+      answer,
+      urgencyState: 'as_answered',
+    }).at;
   }
-  const health = () => ({ blockedUntil: 0, retry: true, shedShadowUntil: 0, deviceZombie: false });
+
+  function health(): RouterHealth {
+    return {
+      blockedUntil: cloudHealth.blockedUntil,
+      retry: cloudHealth.retry,
+      shedShadowUntil: cloudHealth.shedShadowUntil,
+      deviceZombie: lane.zombie(),
+    };
+  }
   return { triage, finalize, laneIdle, runJob, evict, health };
 }
 

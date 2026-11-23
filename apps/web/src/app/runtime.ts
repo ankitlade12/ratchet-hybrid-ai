@@ -4,7 +4,6 @@ import {
   type ClampSource,
   type Clock,
   createRouter,
-  createSyncJobQueue,
   type ExampleStore,
   type FieldGroup,
   type FinalizeDecision,
@@ -22,6 +21,7 @@ import type { IDBPDatabase } from 'idb';
 import { type BankIndex, createBankIndex } from '../adapters/bank-index.ts';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
+import { createIdbJobQueue, type IdbJobQueue } from '../adapters/job-queue.ts';
 import {
   createIdbTicketStore,
   type IdbTicketStore,
@@ -33,6 +33,7 @@ import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { RECENT_LIMIT, type RecentRow, recentRows } from '../workspace/recent.ts';
 import { initView, reduce, type ViewInput, type WorkspaceView } from '../workspace/view-model.ts';
+import { type JobRunner, type LockManagerLike, startJobRunner } from './job-runner.ts';
 
 export type { TicketSource } from '../adapters/ticket-store.ts';
 
@@ -73,6 +74,11 @@ export type RuntimeParts = {
   surface?: Surface;
   // The cross-context channel; the page opens BroadcastChannel 'ratchet'.
   channel?: HintChannel;
+  // Whether this page is visible, so its JobRunner may claim work; the page reads
+  // document.visibilityState.
+  isVisible?: () => boolean;
+  // The Web Locks that cap cloud jobs across pages; the page uses navigator.locks.
+  locks?: LockManagerLike;
 };
 
 export type WorkspaceRuntime = {
@@ -104,6 +110,10 @@ export type WorkspaceRuntime = {
   openTicket(id: string): Promise<void>;
   // Resolves once every event and ticket write made so far has landed in IndexedDB.
   eventsSettled(): Promise<void>;
+  // The shared job queue (D-14): counts() is the one definition of pending work (D-25).
+  jobs: IdbJobQueue;
+  // This page's JobRunner: it drains the queue whenever the page is visible and can run the work.
+  runner: JobRunner;
 };
 
 const report = reportFailure;
@@ -159,8 +169,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   const examples = createIdbExampleStore(parts.db);
   const trust = createIdbTrustStore(parts.db, { window: parts.policy.snapshot().window });
   const tickets = createIdbTicketStore(parts.db, parts.clock);
-  // The job port stays the in-memory sync queue until plan 03-06's leased queue.
-  const jobs = createSyncJobQueue();
+  // The leased IndexedDB queue every page of the origin shares (D-14): checks survive the page.
+  const jobs = createIdbJobQueue(parts.db, { clock: parts.clock, rng: parts.rng });
   const surface = parts.surface ?? surfaceOf(window);
   const channel = parts.channel ?? new BroadcastChannel('ratchet');
   const bankIndex = createBankIndex(examples);
@@ -179,6 +189,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     rng: parts.rng,
     hash: parts.hash,
     versionKeys: parts.versionKeys,
+    // Read when work runs, never from when it was queued (D-15).
+    connectivity: parts.online,
   });
 
   const view = signal<WorkspaceView | null>(null);
@@ -186,6 +198,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   const listeners = new Set<(event: TicketEvent) => void>();
   let current: CurrentTicket | null = null;
   const recent = signal<RecentRow[]>([]);
+  // Started once the page has restored its current ticket; hints and enqueues wake it.
+  let runner: JobRunner | null = null;
 
   // The tickets this page is triaging or finalizing: another page's hint never replaces their live
   // view, and the router keeps their state (evict refuses them too).
@@ -315,6 +329,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     }
     // "Where the text went" reads the write-ahead ledger, never the route (D-21).
     if (event.type.startsWith('cloud.')) void readLedger(event.ticketId);
+    // A job this page just queued is in IndexedDB already: run it now if it can run.
+    if (event.type === 'check.queued') runner?.wake();
   }
 
   async function triageCurrent(ticket: CurrentTicket): Promise<void> {
@@ -367,8 +383,11 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       case 'bank-cleared':
         void bankIndex.rebuild().catch((error) => report('bank index', error));
         break;
+      case 'jobs-changed':
+        // Another page queued or finished work: what is due now may be this page's to run.
+        runner?.wake();
+        break;
       default:
-        // jobs-changed wakes plan 03-06's JobRunner; anything else is not a hint.
         break;
     }
   });
@@ -383,6 +402,18 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     report('current ticket read', error);
   }
   void refreshRecent();
+
+  runner = startJobRunner({
+    queue: jobs,
+    router,
+    sink,
+    isOnline: parts.online,
+    isVisible: parts.isVisible ?? pageVisible,
+    locks: parts.locks ?? navigator.locks,
+    clock: parts.clock,
+    committed: () => post({ type: 'jobs-changed' }),
+    report,
+  });
 
   return {
     view,
@@ -486,5 +517,12 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       void refreshRecent();
     },
     eventsSettled: () => tail.then(() => undefined),
+    jobs,
+    runner,
   };
+}
+
+// A page claims background work only while someone can see it (D-14).
+function pageVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState === 'visible';
 }

@@ -31,7 +31,12 @@ function snapshot(
     stateVersion: 1,
     ticketId,
     revision: extra.revision ?? 1,
-    input: { ticketId, text: 'Refund before my wedding', localOnly: extra.localOnly ?? false, online: false },
+    input: {
+      ticketId,
+      text: 'Refund before my wedding',
+      localOnly: extra.localOnly ?? false,
+      online: false,
+    },
     cleaned: 'Refund before my wedding',
     flagged: false,
     exampleIds: [],
@@ -70,7 +75,12 @@ async function ticket(
   extra: Parameters<typeof snapshot>[1] = {},
 ) {
   const store = createIdbTicketStore(db, { now: () => 0 });
-  await store.createTicket({ id, text: 'Refund before my wedding', source: { kind: 'paste' }, createdAt: 0 });
+  await store.createTicket({
+    id,
+    text: 'Refund before my wedding',
+    source: { kind: 'paste' },
+    createdAt: 0,
+  });
   await store.saveState(snapshot(id, extra));
 }
 
