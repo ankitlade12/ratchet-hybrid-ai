@@ -159,6 +159,52 @@ test('a cloud-answered ticket’s draft streams from the cloud, then Copy puts i
   await expect(card.getByRole('button', { name: /^Copy draft/ })).toBeVisible({ timeout: 4_000 });
 });
 
+// §15.4: the same message said again after 5 s reaches the screen reader again: the polite region
+// gets a new node with it, where writing the same text into the same node would change nothing
+// (code review B WR-07).
+test('a second Copy, 5 s after the first, says “Draft copied.” again in the polite region', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
+      { task: 'draft', tier: 'cloud', text: CLEAN_DRAFT, chunks: 2, delayMs: 50 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  const copy = card.getByRole('button', { name: /^Copy draft/ });
+  await expect(copy).not.toHaveAttribute('aria-disabled', 'true');
+  // Each change to the region, as the text it reads after the change: a message written into the
+  // region again with nothing changed is no change at all.
+  await page.evaluate(() => {
+    const changes: string[] = [];
+    Object.assign(window, { __politeChanges: changes });
+    const region = document.querySelector('.visually-hidden[role="status"]');
+    if (region === null) throw new Error('no polite region');
+    new MutationObserver(() => changes.push(region.textContent ?? '')).observe(region, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  const said = () =>
+    page.evaluate(() =>
+      ((window as { __politeChanges?: string[] }).__politeChanges ?? []).filter(
+        (text) => text === 'Draft copied.',
+      ),
+    );
+
+  await copy.click();
+  await expect.poll(said).toEqual(['Draft copied.']);
+  await page.waitForTimeout(5_200);
+  await card.getByRole('button', { name: /^Copy draft/ }).click();
+  await expect.poll(said).toEqual(['Draft copied.', 'Draft copied.']);
+});
+
 // R1 under a tall record (finish verdict 2's remedy, the end-of-phase fix round): a cloud answer's
 // practice meter makes the record taller. In the record column the meter's whisker sits beside its
 // title, and when the Copy row would leave the viewport the editor shrinks to its minimum, the

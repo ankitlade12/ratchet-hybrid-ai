@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { createAnnouncer } from './announce.ts';
+import { createLiveRegion, type Shown } from './live-regions.tsx';
 
 // A hand-driven clock: schedule() queues a callback for its due time, advance() runs what is due.
 function fakeClock() {
@@ -75,4 +76,24 @@ test('a message already waiting is not queued twice', () => {
   announcer.say('Two.');
   clock.advance(5000);
   expect(shown).toEqual(['One.', 'Two.']);
+});
+
+// The region a message is drawn in (live-regions.tsx): each showing is a new node, so a message
+// shown again after 5 s is read again, where the same text in the same node would change nothing
+// (code review B WR-07).
+test('a live region draws each showing anew, a repeat after 5 s included', () => {
+  const clock = fakeClock();
+  const region = createLiveRegion(clock);
+  const showings: Shown[] = [];
+  region.shown.subscribe((value) => showings.push(value));
+  region.say('Draft copied.');
+  clock.advance(1_000);
+  region.say('Draft copied.');
+  clock.advance(5_000);
+  region.say('Draft copied.');
+  expect(showings).toEqual([
+    { text: '', showing: 0 },
+    { text: 'Draft copied.', showing: 1 },
+    { text: 'Draft copied.', showing: 2 },
+  ]);
 });
