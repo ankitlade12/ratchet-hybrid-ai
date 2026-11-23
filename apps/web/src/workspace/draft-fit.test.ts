@@ -40,14 +40,19 @@ describe('fitEditorHeight', () => {
     expect(peek).toBeLessThanOrEqual((TAB.lineHeight - TAB.fontSize) / 2);
   });
 
-  it('shows the draft’s first paragraph, the greeting and its first sentence, or keeps its size', () => {
+  // Finish verdict 2's remedy for R1 under a tall record: when the Copy row would leave the
+  // viewport, the editor shrinks to its minimum, the greeting and the first sentence, in whole lines,
+  // and the draft scrolls inside it (deferred item R1 tall).
+  it('shows the draft’s first paragraph, the greeting and its first sentence, and never fewer lines', () => {
     const fourLines = ABOVE + FIT_MIN_LINES * TAB.lineHeight + BELOW;
     const room = (space: number) => ({ ...TAB, editorTop: TAB.viewport - TAB.tail - space });
     expect(fitEditorHeight(room(fourLines))).toBe(fourLines);
-    // A pixel short of four lines: the editor keeps the tab's own size, and the card runs on.
-    expect(fitEditorHeight(room(fourLines - 1))).toBeNull();
-    // A tall record (the practice meter above) leaves no room at all.
-    expect(fitEditorHeight({ ...TAB, editorTop: 648 })).toBeNull();
+    // A pixel short of four lines: still the four, so the Copy row is a few pixels from the edge.
+    expect(fitEditorHeight(room(fourLines - 1))).toBe(fourLines);
+    // A tall record (the practice meter, an open explainer) leaves no room at all: the four again,
+    // and the page scrolls to the Copy row under them.
+    expect(fitEditorHeight({ ...TAB, editorTop: 648 })).toBe(fourLines);
+    expect(fitEditorHeight({ ...TAB, editorTop: 2_000 })).toBe(fourLines);
   });
 
   it('never grows past the tab’s own cap, still in whole lines', () => {

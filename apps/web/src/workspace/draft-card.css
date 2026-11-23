@@ -136,10 +136,20 @@
 
   /* The tab's fit (finish verdict 1, R1; UI-SPEC A16): measured before any scroll, the editor's
      box ends where the card's Copy row ends at the viewport's bottom edge, in whole lines, and the
-     draft scrolls inside it. Without room for four lines it keeps the sizes above. */
+     draft scrolls inside it. Under a tall record it shrinks to four lines, the greeting and the
+     first sentence, and no fewer (finish verdict 2's remedy). */
   .workspace-record .draft-editor-box[data-fit] > .draft-editor {
     min-height: min(160px, var(--draft-fit));
     max-height: var(--draft-fit);
+  }
+
+  /* The draft's measure: the record column is wide enough for about 88 characters a line, so the
+     editor stops at about 72 (the craft floor's 65 to 75), its box 34 body sizes wide plus its own
+     padding and outline. Measured in body sizes, not ch: Public Sans's zero, the ch, is wider than
+     its average letter, so 72ch would still set about 95. The skeleton holds the same box. */
+  .workspace-record .draft-editor-box,
+  .workspace-record .draft-skeleton {
+    max-inline-size: calc(34 * var(--text-md) + 2 * var(--space-3) + 2px);
   }
 
   /* "Explain this draft" at the end of the draft receipt's first line, as the triage receipt's. */

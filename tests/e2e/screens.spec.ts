@@ -54,6 +54,15 @@ const T_DARK: Variant = {
   panel: false,
 };
 const W320: Variant = { key: '320-light', width: 320, height: 800, scheme: 'light', panel: true };
+// The tab with the test band at 1280 × 834: the room the deployed page, which has no band, has at
+// 1280 × 800 (finish verdict 2's proxy for R1 under a tall record).
+const T_PROXY: Variant = {
+  key: '1280x834-light',
+  width: 1280,
+  height: 834,
+  scheme: 'light',
+  panel: false,
+};
 const FOUR = [P_LIGHT, P_DARK, T_LIGHT, T_DARK] as const;
 
 type Options = {
@@ -434,6 +443,13 @@ async function streaming(
 // least four of them; the check and Copy draft are in view; and nothing sticks over the draft.
 async function tabFit(page: Page, v: Variant): Promise<void> {
   await page.evaluate(() => window.scrollTo(0, 0));
+  // The editor measures again in the frame after the Copy row changes size: two frames settle it.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
   const fields = await record(page).locator('.record-fields').boundingBox();
   const receipt = await record(page).locator('.receipt').boundingBox();
   expect(receipt?.x ?? 0).toBeGreaterThan((fields?.x ?? 0) + (fields?.width ?? 0));
@@ -783,6 +799,20 @@ test.describe('streaming and final answers (SS07 to SS16, SS43, SS49)', () => {
     }
   });
 
+  // R1 under a tall record (finish verdict 2's remedy): at 1280 × 834 with the test band, the room
+  // the deployed page has at 1280 × 800, the cloud answer's draft fits in whole lines above its
+  // Copy row, and the check list and Copy draft are in view at the top of the page.
+  test('SS12 at 1280 × 834 (the deployed 1280 × 800): R1 under the practice meter', async ({
+    browser,
+    baseURL,
+  }) => {
+    const { context, page } = await cloudPractice(browser, baseURL, T_PROXY);
+    await draftDone(page);
+    await tabFit(page, T_PROXY);
+    await shot(page, 'SS12', T_PROXY, { suffix: 'top' });
+    await context.close();
+  });
+
   test('SS13 reset: re-proving trust after a Chrome update', async ({ browser, baseURL }) => {
     for (const v of FOUR) {
       const { context, page } = await open(browser, baseURL, v, {
@@ -1073,6 +1103,17 @@ test.describe('corrections and drafts (SS23 to SS29)', () => {
     await draftDone(opened.page);
     return opened;
   }
+
+  // R1 under a tall record (finish verdict 2's remedy), as SS12's: the cloud-only kettle's record.
+  test('SS23 at 1280 × 834 (the deployed 1280 × 800): R1 under the practice meter', async ({
+    browser,
+    baseURL,
+  }) => {
+    const { context, page } = await cloudKettle(browser, baseURL, T_PROXY);
+    await tabFit(page, T_PROXY);
+    await shot(page, 'SS23', T_PROXY, { suffix: 'top' });
+    await context.close();
+  });
 
   test('SS23 category picker open, SS24 corrected chip', async ({ browser, baseURL }) => {
     for (const v of FOUR) {

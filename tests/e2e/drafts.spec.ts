@@ -159,52 +159,82 @@ test('a cloud-answered ticket’s draft streams from the cloud, then Copy puts i
   await expect(card.getByRole('button', { name: /^Copy draft/ })).toBeVisible({ timeout: 4_000 });
 });
 
-// R1 (finish verdict 1; UI-SPEC A16): the Copy row never sticks over the draft. With a short record
-// the tab's editor fits above it (screens.spec.ts SS10 holds that at 1280 × 800); under a tall one,
-// here the practice meter of a cloud answer, four lines don't fit above it, so the editor keeps its
-// own size and the row follows the draft past the fold, in the page's flow.
-test('in a 1280 × 800 tab under a tall record, the Copy row follows the draft and covers none of it (R1)', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await script(page, {
-    availability: 'available',
-    calls: [
-      { task: 'triage', tier: 'device', text: KETTLE },
-      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
-      { task: 'draft', tier: 'cloud', text: CLOUD_DRAFT, chunks: 2, delayMs: 50 },
-    ],
+// R1 under a tall record (finish verdict 2's remedy, the end-of-phase fix round): a cloud answer's
+// practice meter makes the record taller. In the record column the meter's whisker sits beside its
+// title, and when the Copy row would leave the viewport the editor shrinks to its minimum, the
+// greeting and the first sentence in whole lines, and scrolls inside. At 1280 × 834 with the test
+// band, the room the deployed page has at 1280 × 800, Copy draft and the check list are in view at
+// the top of the page and no line of the draft is cut. With the band at 1280 × 800 the editor keeps
+// that minimum and the row follows it in the page's flow, covering none of it (UI-SPEC A16: nothing
+// sticks over the draft).
+for (const height of [834, 800]) {
+  test(`in a 1280 × ${height} tab under a tall record, the editor fits in whole lines above its Copy row (R1)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height });
+    await script(page, {
+      availability: 'available',
+      calls: [
+        { task: 'triage', tier: 'device', text: KETTLE },
+        { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 50 },
+        { task: 'draft', tier: 'cloud', text: CLOUD_DRAFT, chunks: 2, delayMs: 50 },
+      ],
+    });
+    await page.goto('/app');
+    await page.getByLabel('Ticket text').fill(TICKET);
+    await page.getByRole('button', { name: /^Triage ticket/ }).click();
+    const card = page.getByRole('region', { name: 'Draft reply' });
+    const copy = card.getByRole('button', { name: /^Copy draft/ });
+    await expect(copy).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15_000 });
+    await expect(
+      page.getByRole('region', { name: 'Triage' }).locator('.practice-meter'),
+    ).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+
+    const editor = card.getByRole('textbox', { name: 'Draft reply' });
+    const row = card.locator('.draft-copy-row');
+    const clear = async () => {
+      const [editorBox, rowBox] = await Promise.all([editor.boundingBox(), row.boundingBox()]);
+      expect((editorBox?.y ?? 0) + (editorBox?.height ?? 0)).toBeLessThanOrEqual(rowBox?.y ?? 0);
+    };
+    // The fit: whole lines, at least the greeting and the first sentence, opened at the greeting;
+    // under the last line only the next line's leading, where no letter starts.
+    await expect(card.locator('.draft-editor-box')).toHaveAttribute('data-fit');
+    const fit = await editor.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const px = (value: string) => Number.parseFloat(value);
+      const line = px(style.lineHeight);
+      const inside =
+        element.getBoundingClientRect().height -
+        px(style.borderTopWidth) -
+        px(style.paddingTop) -
+        px(style.borderBottomWidth);
+      return {
+        lines: Math.floor(inside / line),
+        peek: inside - Math.floor(inside / line) * line,
+        leading: (line - px(style.fontSize)) / 2,
+        scrollTop: element.scrollTop,
+      };
+    });
+    expect(fit.lines).toBeGreaterThanOrEqual(4);
+    expect(fit.peek).toBeLessThanOrEqual(fit.leading + 0.01);
+    expect(fit.scrollTop).toBe(0);
+    expect(await row.evaluate((element) => getComputedStyle(element).position)).toBe('static');
+    await clear();
+
+    if (height === 834) {
+      await expect(card.getByText('Check before you copy', { exact: true })).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(copy).toBeInViewport({ ratio: 1 });
+    } else {
+      // A few pixels short with the band: the page scrolls to the row, under the whole editor.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(copy).toBeInViewport({ ratio: 1 });
+      await clear();
+    }
   });
-  await page.goto('/app');
-  await page.getByLabel('Ticket text').fill(TICKET);
-  await page.getByRole('button', { name: /^Triage ticket/ }).click();
-  const card = page.getByRole('region', { name: 'Draft reply' });
-  const copy = card.getByRole('button', { name: /^Copy draft/ });
-  await expect(copy).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15_000 });
-  await expect(
-    page.getByRole('region', { name: 'Triage' }).locator('.practice-meter'),
-  ).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 0));
-
-  const editor = card.getByRole('textbox', { name: 'Draft reply' });
-  const row = card.locator('.draft-copy-row');
-  const clear = async () => {
-    const [editorBox, rowBox] = await Promise.all([editor.boundingBox(), row.boundingBox()]);
-    expect((editorBox?.y ?? 0) + (editorBox?.height ?? 0)).toBeLessThanOrEqual(rowBox?.y ?? 0);
-  };
-  // No fit: the editor shows the whole draft at its own size, and the row sits under it.
-  await expect(card.locator('.draft-editor-box')).not.toHaveAttribute('data-fit');
-  expect(await row.evaluate((element) => getComputedStyle(element).position)).toBe('static');
-  expect(await editor.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
-  await clear();
-  const cardBox = await card.boundingBox();
-  expect((cardBox?.y ?? 0) + (cardBox?.height ?? 0)).toBeGreaterThan(800);
-
-  // Scrolled to the card's end, Copy draft is in view under the whole draft.
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await expect(copy).toBeInViewport({ ratio: 1 });
-  await clear();
-});
+}
 
 test('offline, a device-answered ticket drafts on the device', async ({ page, context }) => {
   await script(page, {

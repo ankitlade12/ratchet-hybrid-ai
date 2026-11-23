@@ -160,6 +160,31 @@
     grid-row: auto;
     margin-block-start: var(--space-1);
   }
+
+  /* The practice meter (W10) in the same column: its whisker beside its title at the receipt's tab
+     width, 240px, its lines under both at the card's width. A cloud answer's record ends a row
+     sooner, so its draft's Copy row is in view at 1280 × 800 (finish verdict 2's remedy for R1
+     under a tall record). The panel and narrower tabs keep the stacked meter. */
+  .record-card > .practice-meter:has(> .whisker) {
+    grid-template-columns: minmax(0, 1fr) 240px;
+    column-gap: var(--space-3);
+    align-items: end;
+  }
+
+  .record-card > .practice-meter:has(> .whisker) > * {
+    grid-column: 1 / -1;
+  }
+
+  .record-card > .practice-meter:has(> .whisker) > .meter-title {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .record-card > .practice-meter > .whisker {
+    grid-column: 2;
+    grid-row: 1;
+    margin-block: 0;
+  }
 }
 
 .receipt-explain .chevron {
