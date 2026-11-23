@@ -181,22 +181,40 @@ describe('running a sample', () => {
   });
 
   test(`it stops after ${SAMPLE_MAX_ATTEMPTS} attempts or 30 minutes`, async () => {
-    const r = sampled();
-    await r.triage(r.router(), { text: TEXT });
-    const job = r.sampleJob();
-    r.settings.deviceError = undefined;
-    const now = r.clock.now();
+    // Each limit on a ticket of its own: a cancelled sample's row goes, and its prompt with it.
+    const queued = async () => {
+      const r = sampled();
+      await r.triage(r.router(), { text: TEXT });
+      r.settings.deviceError = undefined;
+      return { r, job: r.sampleJob(), now: r.clock.now() };
+    };
+    const spent = await queued();
     await expect(
-      r.run(r.router(), { ...job, attempts: SAMPLE_MAX_ATTEMPTS, createdAt: now }),
+      spent.r.run(spent.r.router(), {
+        ...spent.job,
+        attempts: SAMPLE_MAX_ATTEMPTS,
+        createdAt: spent.now,
+      }),
     ).resolves.toEqual({ kind: 'cancelled' });
+    const old = await queued();
     await expect(
-      r.run(r.router(), { ...job, attempts: 0, createdAt: now - SAMPLE_MAX_AGE_MS }),
+      old.r.run(old.r.router(), {
+        ...old.job,
+        attempts: 0,
+        createdAt: old.now - SAMPLE_MAX_AGE_MS,
+      }),
     ).resolves.toEqual({ kind: 'cancelled' });
-    expect(r.requests.filter((request) => request.tier === 'device')).toHaveLength(1);
+    for (const { r } of [spent, old])
+      expect(r.requests.filter((request) => request.tier === 'device')).toHaveLength(1);
     expect(SAMPLE_MAX_AGE_MS).toBe(30 * 60_000);
     // The last attempt the limits allow still runs.
+    const last = await queued();
     await expect(
-      r.run(r.router(), { ...job, attempts: SAMPLE_MAX_ATTEMPTS - 1, createdAt: now }),
+      last.r.run(last.r.router(), {
+        ...last.job,
+        attempts: SAMPLE_MAX_ATTEMPTS - 1,
+        createdAt: last.now,
+      }),
     ).resolves.toEqual({ kind: 'done' });
   });
 
@@ -210,6 +228,47 @@ describe('running a sample', () => {
     expect(r.events.at(-1)).toMatchObject({ reason: 'nano_unavailable', detail: 'error' });
     await confirm(r);
     expect(r.events.some((event) => event.type === 'trust.updated')).toBe(false);
+  });
+
+  // Code review WR-03: the device prompt carries up to three bank examples, other tickets' text, so
+  // the snapshot keeps it only while a device_sample job may rebuild the request from it.
+  test('a sample that is done or cancelled takes its device prompt out of the snapshot; one due again keeps it', async () => {
+    const done = sampled();
+    await done.triage(done.router(), { text: TEXT });
+    done.settings.deviceError = undefined;
+    await expect(done.run(done.router(), done.sampleJob())).resolves.toEqual({ kind: 'done' });
+    expect((await done.tickets.loadState('T'))?.devicePrompt).toBeUndefined();
+
+    const spent = sampled();
+    await spent.triage(spent.router(), { text: TEXT });
+    const job = { ...spent.sampleJob(), attempts: SAMPLE_MAX_ATTEMPTS };
+    await expect(spent.run(spent.router(), job)).resolves.toEqual({ kind: 'cancelled' });
+    expect((await spent.tickets.loadState('T'))?.devicePrompt).toBeUndefined();
+
+    const local = sampled();
+    await local.triage(local.router(), { text: TEXT });
+    await local.clock.runUntil(local.router().makeLocalOnly('T', local.sink));
+    await expect(local.run(local.router(), local.sampleJob())).resolves.toEqual({
+      kind: 'cancelled',
+    });
+    expect((await local.tickets.loadState('T'))?.devicePrompt).toBeUndefined();
+
+    const again = sampled();
+    await again.triage(again.router(), { text: TEXT });
+    await expect(again.run(again.router(), again.sampleJob())).resolves.toMatchObject({
+      kind: 'retry',
+    });
+    expect((await again.tickets.loadState('T'))?.devicePrompt).toBeDefined();
+  });
+
+  test('a sample the queue refused keeps no device prompt in the snapshot (WR-03)', async () => {
+    const r = sampled();
+    r.jobs.enqueue = async () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+    await r.triage(r.router(), { text: TEXT });
+    expect(r.events.some((event) => event.type === 'error.bug')).toBe(true);
+    expect((await r.tickets.loadState('T'))?.devicePrompt).toBeUndefined();
   });
 
   test('a sample that hangs is abandoned at the watchdog: the lane turns zombie and the sample is due again', async () => {

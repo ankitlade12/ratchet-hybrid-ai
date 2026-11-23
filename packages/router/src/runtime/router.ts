@@ -772,7 +772,9 @@ export function createRouter(deps: RouterDeps): Router {
     // connection keeps 03-06's one cloud_triage job, and a Local only ticket keeps no job.
     if (retrySample !== null && !input.localOnly && shown.source === 'in_cloud') {
       state.devicePrompt = retrySample;
-      await enqueue(state, 'device_sample');
+      // A sample the queue refused (Local only from another page, a queue error) never runs, so
+      // its prompt, which carries other tickets' bank text, isn't kept (code review WR-03).
+      if (!(await enqueue(state, 'device_sample'))) state.devicePrompt = null;
     }
     await save(state);
     return {
@@ -1245,10 +1247,12 @@ export function createRouter(deps: RouterDeps): Router {
     const active = () => states.get(job.ticketId) === state && !state.finalized;
     if (!active()) return CANCELLED;
     state.sink = sink;
-    // A job that ends gives up this instance's token for it.
+    // A job that ends gives up this instance's token for it; a retried sample that ends gives up
+    // its device prompt too, since no job will rebuild the request from it (code review WR-03).
     const end = async (disposition: JobDisposition): Promise<JobDisposition> => {
       if (disposition.kind === 'done' || disposition.kind === 'cancelled') {
         if (pending.get(job.id)?.state === state) pending.delete(job.id);
+        if (job.kind === 'device_sample') state.devicePrompt = null;
       }
       await save(state);
       return disposition;
