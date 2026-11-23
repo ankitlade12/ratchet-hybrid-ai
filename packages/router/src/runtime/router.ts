@@ -41,6 +41,7 @@ import {
   type JobDisposition,
   type JobQueue,
   type JobSpec,
+  LANE_BUSY,
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
@@ -159,7 +160,12 @@ type TicketState = {
   finalized: boolean;
   // The cue check was queued while it could not run, instead of skipped (durable queue only).
   cueDeferred: boolean;
+  // Plan 03-10: the triage's device prompt, kept only while a device_sample job may rebuild it.
+  devicePrompt: DevicePrompt | null;
 };
+// The device request's prompt as a retried sample rebuilds it (ROUTE-08): the prompt, its hash and
+// how many bank examples it carries.
+type DevicePrompt = { prompt: string; hash: string; examples: number };
 type Shown = Pick<TriageResult, 'source' | 'verified' | 'answer'>;
 // An emit whose event the caller does not read; a superseded revision's emit drops it (WR-04).
 type Send = (body: TicketEventBody) => unknown;
@@ -226,6 +232,7 @@ export function createRouter(deps: RouterDeps): Router {
       urgencyState: 'as_answered',
       finalized: false,
       cueDeferred: false,
+      devicePrompt: null,
       flagged: false,
       exampleIds: [],
       gate1: null,
@@ -270,6 +277,14 @@ export function createRouter(deps: RouterDeps): Router {
       trustAtRouting: state.trustAtRouting,
       // Written only when set, so a snapshot without a deferred cue keeps 03-05's shape.
       ...(state.cueDeferred ? { cueDeferred: true } : {}),
+      // Only a ticket with a queued device_sample keeps its device prompt (plan 03-10).
+      ...(state.devicePrompt === null
+        ? {}
+        : {
+            devicePrompt: state.devicePrompt.prompt,
+            devicePromptHash: state.devicePrompt.hash,
+            devicePromptExamples: state.devicePrompt.examples,
+          }),
     };
   }
 
@@ -304,6 +319,14 @@ export function createRouter(deps: RouterDeps): Router {
       urgencyState: snapshot.urgencyState,
       finalized: snapshot.finalized,
       cueDeferred: snapshot.cueDeferred === true,
+      devicePrompt:
+        snapshot.devicePrompt === undefined || snapshot.devicePromptHash === undefined
+          ? null
+          : {
+              prompt: snapshot.devicePrompt,
+              hash: snapshot.devicePromptHash,
+              examples: snapshot.devicePromptExamples ?? 0,
+            },
     };
     states.set(ticketId, state);
     return state;
@@ -441,6 +464,9 @@ export function createRouter(deps: RouterDeps): Router {
       usesDevice && availability === 'available' && fit.ok
         ? await deviceTriageRequest(input.ticketId, fit.prompt, deps.hash)
         : null;
+    // Plan 03-10 (ROUTE-08): the device prompt of a call that failed for a passing reason, for a
+    // retried sample. Durable queue only, so Phase 2's sync path never keeps one.
+    let retrySample: DevicePrompt | null = null;
     // A zombie holds the lane: the device is unavailable to this ticket, which escalates like any
     // other device failure (a no-op on cloud, prefer-device or override routes).
     const zombieHolds = (): null => {
@@ -526,6 +552,8 @@ export function createRouter(deps: RouterDeps): Router {
       if (!outcome.ok) {
         state.sampleStatus =
           captureError('device', outcome.error).name === 'AbortError' ? 'abandoned' : 'error';
+        if (deps.jobs.durable === true && transientDeviceError(outcome.error))
+          retrySample = { prompt: request.prompt, hash: request.promptHash, examples: fit.used };
         emit(
           failureEvent(
             'device',
@@ -686,6 +714,14 @@ export function createRouter(deps: RouterDeps): Router {
     // now, so another instance can finalize it if this page closes before the sample settles.
     if (cloudAnswer !== null) await save(state);
     await device;
+    // ROUTE-08 (ROUTE-06's retry, deferred by Phase 2): Nano failed on this ticket for a passing
+    // reason while the cloud answered it, so its practice sample is retried from the durable queue
+    // when the lane is free, and the error never counts as a disagreement. A ticket waiting for
+    // connection keeps 03-06's one cloud_triage job, and a Local only ticket keeps no job.
+    if (retrySample !== null && !input.localOnly && shown.source === 'in_cloud') {
+      state.devicePrompt = retrySample;
+      await enqueue(state, 'device_sample');
+    }
     await save(state);
     return {
       ticketId: input.ticketId,
@@ -742,7 +778,8 @@ export function createRouter(deps: RouterDeps): Router {
       id,
       ticketId: state.input.ticketId,
       kind,
-      notBefore: Number.isFinite(until) ? Math.max(now, until) : now,
+      // A device job never waits out a cloud backoff (plan 03-10).
+      notBefore: kind === 'device_sample' || !Number.isFinite(until) ? now : Math.max(now, until),
       ...(durable
         ? { revision: state.revision, lane: kind === 'device_sample' ? 'device' : 'cloud' }
         : {}),
@@ -993,7 +1030,9 @@ export function createRouter(deps: RouterDeps): Router {
     release?.();
   }
   async function runJob(job: JobSpec, sink: EventSink): Promise<JobDisposition> {
-    if (job.kind === 'device_sample') {
+    // Phase 2's sync queue never schedules a sample (D-07): a delivery there is a bug. The durable
+    // queue runs it as a retried trust sample (plan 03-10).
+    if (job.kind === 'device_sample' && deps.jobs.durable !== true) {
       (states.get(job.ticketId)?.emit ?? createEmitter(job.ticketId, deps.clock, sink))({
         type: 'error.bug',
         where: 'runJob:device_sample',
@@ -1107,6 +1146,8 @@ export function createRouter(deps: RouterDeps): Router {
       await save(state);
       return disposition;
     };
+    // A retried trust sample runs on the device, offline too, and sends nothing anywhere.
+    if (job.kind === 'device_sample') return end(await sampleRun(state, job, active));
     // Connectivity is read now, not when the job was queued (D-15): offline, the job waits for
     // connection and says nothing.
     if (!connected(state.input)) return BLOCKED;
@@ -1147,6 +1188,123 @@ export function createRouter(deps: RouterDeps): Router {
     }
     applyCheck(state, job, result.answer);
     return end(DONE);
+  }
+
+  // device_sample (plan 03-10; ROUTE-08, ROUTE-06, D-14): the retry of a trust sample a transient
+  // device error interrupted. It rebuilds the triage's own device request from the state and runs
+  // it in the lane's background class with io.background, so the adapter takes the device model
+  // only if no other context holds it; a busy lane or lock is a retry, never a disagreement. The
+  // call has the triage watchdog from acquisition (D-41). On success the sample, its category and
+  // gates 2 and 3 are recorded, so a later Confirm or correction teaches trust as if Nano had
+  // answered in time; the answer the agent sees never changes. It stops after SAMPLE_MAX_ATTEMPTS
+  // runs or SAMPLE_MAX_AGE_MS after it was queued.
+  async function sampleRun(
+    state: TicketState,
+    job: JobSpec,
+    active: () => boolean,
+  ): Promise<JobDisposition> {
+    const now = deps.clock.now();
+    if (
+      (job.attempts ?? 0) >= SAMPLE_MAX_ATTEMPTS ||
+      now - (job.createdAt ?? now) >= SAMPLE_MAX_AGE_MS
+    )
+      return CANCELLED;
+    if (state.sampleStatus === 'completed') return DONE;
+    const saved = state.devicePrompt;
+    if (saved === null || saved.prompt === '') return CANCELLED;
+    const request = await deviceTriageRequest(job.ticketId, saved.prompt, deps.hash);
+    if (request.promptHash !== saved.hash || !active()) return CANCELLED;
+    const later = (): JobDisposition => ({ kind: 'retry', notBefore: deps.clock.now() });
+    // A foreground ticket waiting for the lane, or holding it, goes first; so does a zombie's hold.
+    if (lane.busy() || lane.zombie()) return later();
+    const release = await lane.acquire('background');
+    if (release === null) return later();
+    const emit = (body: TicketEventBody): TicketEvent | null =>
+      active() ? state.emit(body) : null;
+    // device.started is said once the call has run: a call refused for a held lock said nothing.
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      emit({ type: 'device.started', promptHash: request.promptHash, examples: saved.examples });
+    };
+    const checkCategory = (category: Category) => {
+      if (state.gate2 !== null && state.deviceCategory === category) return;
+      state.deviceCategory = category;
+      // As at triage: the vote and the demotions the route was decided on.
+      const second = gate2({
+        category,
+        vote: state.vote,
+        demoted: state.trustAtRouting?.demoted ?? [],
+        config: deps.config,
+      });
+      state.gate2 = second;
+      emit({ type: 'gate', gate: 2, pass: second.pass, reasons: second.reasons });
+    };
+    let abandoned = false;
+    let categoryMs: number | null = null;
+    const stream = fieldStream('device', emit, (category, atMs) => {
+      categoryMs = atMs;
+      checkCategory(category);
+    });
+    const timer = new AbortController();
+    const timeout = deps.clock.sleep(TRIAGE_WATCHDOG_MS, timer.signal).then(
+      () => {
+        abandoned = true;
+        return null;
+      },
+      () => null,
+    );
+    const call = attempt(() =>
+      deps.adapter.generate(request, {
+        background: true,
+        onText: (delta, atMs) => {
+          if (abandoned) return;
+          start();
+          stream(delta, atMs);
+        },
+      }),
+    );
+    void call.then(release);
+    const outcome = await Promise.race([timeout, call]);
+    timer.abort();
+    if (outcome === null) {
+      lane.markZombie(call);
+      start();
+      emit({
+        type: 'device.unavailable',
+        reason: 'nano_unavailable',
+        detail: 'watchdog',
+        error: null,
+      });
+      return later();
+    }
+    if (!outcome.ok) {
+      // Another context holds the device model: nothing ran, so nothing is said.
+      if (captureError('device', outcome.error).name === LANE_BUSY) return later();
+      start();
+      const failure = failureEvent('device', outcome.error);
+      emit(failure);
+      if (failure.type === 'error.bug') return DONE;
+      return failure.type === 'device.unavailable' && failure.reason === 'nano_missing'
+        ? CANCELLED
+        : later();
+    }
+    if (!active()) return CANCELLED;
+    start();
+    state.sampleStatus = 'completed';
+    emit({
+      type: 'device.done',
+      latencyMs: outcome.value.latencyMs,
+      firstTextMs: outcome.value.firstTextMs,
+      categoryMs,
+    });
+    const third = gate3(outcome.value.text, state.cleaned, deps.config);
+    if (third.answer !== null) checkCategory(third.answer.category);
+    state.gate3 = third;
+    state.deviceAnswer = third.answer;
+    emit({ type: 'gate', gate: 3, pass: third.pass, reasons: third.reasons });
+    return DONE;
   }
 
   // One cloud call for a queued job: the urgency check for a cue, a cloud triage otherwise.
@@ -1451,6 +1609,17 @@ async function attempt<T>(call: () => Promise<T>): Promise<Attempt<T>> {
   } catch (error) {
     return { ok: false, error };
   }
+}
+
+// A device failure a retried sample may come back from (plan 03-10): an unavailability that may
+// pass, not a bug row, not a missing model, and never a recording miss.
+function transientDeviceError(error: unknown): boolean {
+  if (error instanceof Error && error.name === RECORDING_MISS) return false;
+  const result = classifyError(captureError('device', error), {
+    superseded: false,
+    forCheck: false,
+  });
+  return result.outcome === 'unavailable' && result.retry && result.reason !== 'nano_missing';
 }
 
 // D-41 recording misses remain replay bugs independently of SDK failure classification.

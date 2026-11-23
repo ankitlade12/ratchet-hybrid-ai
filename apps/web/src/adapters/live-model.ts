@@ -4,6 +4,7 @@ import {
   CLOUD_MAX_OUTPUT_TOKENS,
   CLOUD_SCHEMA_BRANCH,
   DEVICE_MODEL_ID,
+  LANE_BUSY,
   type ModelAdapter,
   ModelCallError,
   type ModelRequest,
@@ -126,13 +127,22 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
       return consume(triageDeviceModel(), request, io, now);
     };
     const locks = lockManager();
-    if (locks) return locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
-    throw new ModelCallError({
-      tier: 'device',
-      name: 'Bug',
-      code: 'nano-lock-missing',
-      message: 'Nano requires Web Locks',
-    });
+    if (locks === undefined) {
+      throw new ModelCallError({
+        tier: 'device',
+        name: 'Bug',
+        code: 'nano-lock-missing',
+        message: 'Nano requires Web Locks',
+      });
+    }
+    // Background work (a retried trust sample, D-14) never waits for another context's Nano call:
+    // it asks for the lock only if it is free, and says the lane is busy when it isn't.
+    if (io.background === true) {
+      return locks.request(NANO_LOCK, { mode: 'exclusive', ifAvailable: true }, (lock) =>
+        lock === null ? Promise.reject(laneBusy()) : run(),
+      );
+    }
+    return locks.request(NANO_LOCK, { mode: 'exclusive' }, run);
   }
 
   // The warm-up (D-16; research P5): only while ratchet:nano is free, since a context already
@@ -210,6 +220,14 @@ export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
       }
     },
   };
+}
+
+function laneBusy(): ModelCallError {
+  return new ModelCallError({
+    tier: 'device',
+    name: LANE_BUSY,
+    message: 'Another Ratchet context is using the on-device model',
+  });
 }
 
 function nanoMissing(): ModelCallError {

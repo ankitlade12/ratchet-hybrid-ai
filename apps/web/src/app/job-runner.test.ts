@@ -423,6 +423,8 @@ describe('the device lane (D-14)', () => {
     await ticket(db, 'T');
     const clock = manualClock();
     const p = page(db, clock);
+    // Boot's drain has run on an idle lane; then a device call takes the lane.
+    await settle(p);
     const lane = Promise.withResolvers<void>();
     p.laneIdle.value = lane.promise;
     await p.queue.enqueue(deviceJob('T'));

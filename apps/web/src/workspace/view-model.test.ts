@@ -362,6 +362,32 @@ describe('ticket facts', () => {
     });
   });
 
+  // Plan 03-10: a trust sample retried from the queue after a transient error runs the device again
+  // on the same revision; what it did replaces the failure, so the meter never says Nano couldn't
+  // practice on a ticket it did practice on.
+  test('a retried sample’s device run replaces the earlier failure', () => {
+    const failed = stream(
+      received,
+      routedCloud,
+      { type: 'device.started', promptHash: 'h', examples: 0 },
+      { type: 'device.unavailable', reason: 'nano_unavailable', detail: 'error', error: null },
+      answered(ANSWER, 'in_cloud'),
+    );
+    expect(fold(failed).device.unavailable).toEqual({
+      reason: 'nano_unavailable',
+      detail: 'error',
+    });
+    const retried = fold([
+      ...failed,
+      ...stream(
+        { type: 'device.started', promptHash: 'h', examples: 0 },
+        { type: 'device.done', latencyMs: 4100, firstTextMs: 700, categoryMs: 900 },
+      ).map((event, index) => ({ ...event, seq: failed.length + index })),
+    ]);
+    expect(retried.device).toMatchObject({ started: true, done: true, unavailable: null });
+    expect(retried.shown).toEqual(ANSWER);
+  });
+
   test('a new revision starts the triage over and keeps the ledger, trust, bank and review', () => {
     const ledger = [{ ticketId: 'T1', kind: 'triage' as const, at: 1010, promptHash: 'h' }];
     const first = fold([

@@ -5,7 +5,10 @@
 // shared IndexedDB queue, runs each through router.runJob and commits the disposition under the
 // claim's fence. It runs nothing while its page is hidden, and cloud jobs only while online; at
 // most two cloud jobs run at once across every page of the origin, each holding one of two Web
-// Locks. No service or web worker runs jobs: App Check's reCAPTCHA needs a page (Anti-Pattern 7).
+// Locks. Device jobs (plan 03-10's retried trust samples) run one at a time, online or not, and
+// only while this page's router lane is idle; the adapter then takes ratchet:nano only if no other
+// context holds it. No service or web worker runs jobs: App Check's reCAPTCHA needs a page
+// (Anti-Pattern 7).
 import type { Clock, EventSink, JobDisposition, Router } from '@ratchet/router';
 import type { IdbJobQueue, JobRecord } from '../adapters/job-queue.ts';
 
@@ -22,7 +25,7 @@ type Listenable = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
 
 export type JobRunnerOptions = {
   queue: Pick<IdbJobQueue, 'claimNext' | 'commit' | 'earliestNotBefore'>;
-  // runJob runs a claimed job; laneIdle resolves once a foreground device call has ended.
+  // runJob runs a claimed job; laneIdle resolves once the device lane is idle (at once when it is).
   router: Pick<Router, 'runJob' | 'laneIdle'>;
   sink: EventSink;
   isOnline(): boolean;
@@ -66,9 +69,11 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
   let stopped = false;
   let draining: Promise<void> | null = null;
   let again = false;
-  // The one timer, at the earliest time a cloud job falls due or a lease runs out.
+  // The one timer, at the earliest time a job falls due or a lease runs out.
   let timer: AbortController | null = null;
   let lastInput = Number.NEGATIVE_INFINITY;
+  // The wait for a busy device lane to go idle, after which the runner wakes again.
+  let laneWait: Promise<void> | null = null;
 
   // One claimed job, start to commit. A run that throws is due again after its backoff, so a
   // failing job can never be retried in a tight loop.
@@ -112,12 +117,49 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     return 'busy';
   }
 
-  // Runs jobs until none is due; a blocked run means connectivity went, so it waits for `online`.
-  async function worker(): Promise<void> {
+  // Whether the router's device lane is idle right now: laneIdle() then resolves within
+  // microtasks, before any timer fires. While the lane is busy (a foreground ticket, the warm-up, or
+  // a call it abandoned) the runner claims no device job, and wakes once laneIdle() resolves, with
+  // one wait at a time.
+  async function laneIdleNow(): Promise<boolean> {
+    if (laneWait !== null) return false;
+    let idle = false;
+    const settled = options.router.laneIdle().then(() => {
+      idle = true;
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (idle) return true;
+    laneWait = settled.then(
+      () => {
+        laneWait = null;
+        wake();
+      },
+      (error: unknown) => {
+        laneWait = null;
+        report('device lane', error);
+      },
+    );
+    return false;
+  }
+
+  // Claims and runs one device job, or says why it didn't. A device job needs no connection.
+  async function deviceStep(): Promise<Step> {
+    if (stopped || !options.isVisible()) return 'empty';
+    if (!(await laneIdleNow())) return 'busy';
+    if (stopped || !options.isVisible()) return 'empty';
+    const job = await options.queue.claimNext(owner, 'device', options.clock.now());
+    if (job === null) return 'empty';
+    const disposition = await run(job);
+    return disposition.kind === 'blocked' ? 'blocked' : 'ran';
+  }
+
+  // Runs one lane's jobs until none is due; a blocked run means connectivity went, so it waits for
+  // `online`.
+  async function worker(next: () => Promise<Step> = step): Promise<void> {
     for (;;) {
       let outcome: Step;
       try {
-        outcome = await step();
+        outcome = await next();
       } catch (error) {
         report('background jobs', error);
         outcome = 'failed';
@@ -133,9 +175,14 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     timer?.abort();
     timer = null;
     if (stopped) return;
-    const at = await options.queue.earliestNotBefore('cloud');
+    const lanes = await Promise.all([
+      options.queue.earliestNotBefore('cloud'),
+      options.queue.earliestNotBefore('device'),
+    ]);
     const now = options.clock.now();
-    if (at === null || at <= now || stopped) return;
+    const later = lanes.filter((at): at is number => at !== null && at > now);
+    if (later.length === 0 || stopped) return;
+    const at = Math.min(...later);
     const controller = new AbortController();
     timer = controller;
     options.clock.sleep(at - now, controller.signal).then(
@@ -156,8 +203,9 @@ export function startJobRunner(options: JobRunnerOptions): JobRunner {
     draining = (async () => {
       for (;;) {
         again = false;
-        // Two workers, so this page can use both cloud slots when no other page holds one.
-        await Promise.all([worker(), worker()]);
+        // Two cloud workers, so this page can use both cloud slots when no other page holds one,
+        // and one on the device lane.
+        await Promise.all([worker(), worker(), worker(deviceStep)]);
         if (again && !stopped) continue;
         await schedule();
         if (!again || stopped) break;

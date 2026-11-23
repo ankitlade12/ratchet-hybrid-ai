@@ -385,7 +385,9 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
       return event.gate === 3 && !event.pass ? retract(gated, 'device') : gated;
     }
     case 'device.started':
-      return { ...view, device: { ...view.device, started: true } };
+      // A device run that starts again on the same revision (plan 03-10's retried trust sample)
+      // replaces the failure before it: what it does next is the device's story now.
+      return { ...view, device: { ...view.device, started: true, unavailable: null } };
     case 'device.done':
       return {
         ...view,
