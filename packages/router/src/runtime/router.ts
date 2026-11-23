@@ -194,6 +194,9 @@ type TicketState = {
   // draft drafts from once there is one (the label the agent sees).
   regenerations: number;
   label: TriageAnswer | null;
+  // The agent's last decision on this revision in this instance, so a practice sample that
+  // completes after it still learns from it (code review WR-01).
+  decision: FinalizeDecision | null;
 };
 // The device request's prompt as a retried sample rebuilds it (ROUTE-08): the prompt, its hash and
 // how many bank examples it carries.
@@ -271,6 +274,7 @@ export function createRouter(deps: RouterDeps): Router {
       drafting: false,
       regenerations: 0,
       label: null,
+      decision: null,
       flagged: false,
       exampleIds: [],
       gate1: null,
@@ -372,6 +376,7 @@ export function createRouter(deps: RouterDeps): Router {
       drafting: false,
       regenerations: snapshot.draft?.regenerations ?? 0,
       label: snapshot.label === undefined ? null : { ...snapshot.label },
+      decision: null,
     };
     states.set(ticketId, state);
     return state;
@@ -630,6 +635,10 @@ export function createRouter(deps: RouterDeps): Router {
       state.deviceAnswer = third.answer;
       emit({ type: 'gate', gate: 3, pass: third.pass, reasons: third.reasons });
       if (!third.pass) escalate(third.reasons);
+      // On a cloud answer the agent may have decided while Nano still practiced (code review
+      // WR-01): the decision teaches the sample now, as it would have had the sample come first.
+      if (live() && state.finalized && state.decision !== null)
+        await learnFrom(state, state.decision);
       return third.answer;
     };
     // Build the device request before starting either call to keep device-first ordering.
@@ -1039,18 +1048,13 @@ export function createRouter(deps: RouterDeps): Router {
       state = states.get(ticketId) ?? rehydrate(snapshot, sink);
     }
     state.sink = sink;
-    const outcomes = finalizeOutcomes({
-      ...decision,
-      answerAt: state.answerAt,
-      voteAgreed: state.gate2?.voteAgreed ?? !deps.config.gates.vote,
-      sampleStatus: state.sampleStatus,
-      deviceCategory: state.deviceCategory,
-      gate3Passed: state.gate3?.pass ?? false,
-      deviceAnswer: state.deviceAnswer,
-    });
+    const outcomes = outcomesOf(state, decision);
     if (!outcomes.record) return;
+    // The sample as the agent decided: one that completes later learns then (code review WR-01).
+    const sampled = sampleCompleted(state);
     state.finalized = true;
     state.label = { ...decision.label };
+    state.decision = { ...decision, label: { ...decision.label } };
     state.emit({ type: 'finalized', reason: decision.reason, label: decision.label });
     if (
       decision.reason === 'confirmed' ||
@@ -1060,26 +1064,7 @@ export function createRouter(deps: RouterDeps): Router {
     } else if (state.urgencyState === 'high_check_pending') {
       setUrgency(state, 'high_unverified');
     }
-    for (const group of ['triage', 'urgency'] as const) {
-      const agree = outcomes[group];
-      if (agree === null || state.deviceCategory === null) continue;
-      const versionKey = deps.versionKeys[group];
-      const snapshot = await deps.trust.apply(group, versionKey, {
-        ticketId,
-        category: state.deviceCategory,
-        agree,
-        at: decision.at,
-      });
-      state.emit({
-        type: 'trust.updated',
-        group,
-        versionKey,
-        bound: snapshot.bound,
-        n: snapshot.n,
-        agree,
-        demoted: snapshot.demoted,
-      });
-    }
+    await teachTrust(state, decision, outcomes);
     const previous = await deps.examples.byTicketId(ticketId);
     // A ticket whose text this device removed after review (D-13, plan 03-10) keeps its example's
     // text when it is reviewed again; with no example left there is nothing to learn from, so none
@@ -1109,27 +1094,84 @@ export function createRouter(deps: RouterDeps): Router {
         excluded: entry.excluded,
       });
     }
-    if (state.sampleStatus === 'completed' && state.deviceAnswer !== null) {
-      // A revised retrieved set can also change the counters of examples no longer in this set.
-      const prior = await deps.examples.all();
-      const alreadyExcluded = new Set(prior.filter((e) => e.excluded).map((e) => e.ticketId));
-      const updated = await deps.examples.recordUse(
-        state.exampleIds,
-        triageAgrees(state.deviceAnswer, decision.label),
-        ticketId,
-      );
-      for (const example of updated) {
-        if (example.excluded && !alreadyExcluded.has(example.ticketId)) {
-          state.emit({
-            type: 'bank.changed',
-            op: 'exclude',
-            exampleTicketId: example.ticketId,
-            excluded: true,
-          });
-        }
+    if (sampled) await recordSampleUse(state, decision);
+    await save(state);
+  }
+
+  // What a final decision teaches from the sample (D-11, TRUST-02): each field group's trust, under
+  // the ticket's own outcome, which a later one replaces.
+  function outcomesOf(state: TicketState, decision: FinalizeDecision) {
+    return finalizeOutcomes({
+      ...decision,
+      answerAt: state.answerAt,
+      voteAgreed: state.gate2?.voteAgreed ?? !deps.config.gates.vote,
+      sampleStatus: state.sampleStatus,
+      deviceCategory: state.deviceCategory,
+      gate3Passed: state.gate3?.pass ?? false,
+      deviceAnswer: state.deviceAnswer,
+    });
+  }
+
+  function sampleCompleted(state: TicketState): boolean {
+    return state.sampleStatus === 'completed' && state.deviceAnswer !== null;
+  }
+
+  async function teachTrust(
+    state: TicketState,
+    decision: FinalizeDecision,
+    outcomes: ReturnType<typeof outcomesOf>,
+  ): Promise<void> {
+    for (const group of ['triage', 'urgency'] as const) {
+      const agree = outcomes[group];
+      if (agree === null || state.deviceCategory === null) continue;
+      const versionKey = deps.versionKeys[group];
+      const snapshot = await deps.trust.apply(group, versionKey, {
+        ticketId: state.input.ticketId,
+        category: state.deviceCategory,
+        agree,
+        at: decision.at,
+      });
+      state.emit({
+        type: 'trust.updated',
+        group,
+        versionKey,
+        bound: snapshot.bound,
+        n: snapshot.n,
+        agree,
+        demoted: snapshot.demoted,
+      });
+    }
+  }
+
+  // The bank examples the sample used, counted as agreeing with the decision or not; one this
+  // pushes past the auto-exclude line is said once.
+  async function recordSampleUse(state: TicketState, decision: FinalizeDecision): Promise<void> {
+    if (state.deviceAnswer === null) return;
+    // A revised retrieved set can also change the counters of examples no longer in this set.
+    const prior = await deps.examples.all();
+    const alreadyExcluded = new Set(prior.filter((e) => e.excluded).map((e) => e.ticketId));
+    const updated = await deps.examples.recordUse(
+      state.exampleIds,
+      triageAgrees(state.deviceAnswer, decision.label),
+      state.input.ticketId,
+    );
+    for (const example of updated) {
+      if (example.excluded && !alreadyExcluded.has(example.ticketId)) {
+        state.emit({
+          type: 'bank.changed',
+          op: 'exclude',
+          exampleTicketId: example.ticketId,
+          excluded: true,
+        });
       }
     }
-    await save(state);
+  }
+
+  // A sample that completed after the agent's decision (code review WR-01): what the decision
+  // teaches from it, as finalize would have taught it had the sample come first.
+  async function learnFrom(state: TicketState, decision: FinalizeDecision): Promise<void> {
+    await teachTrust(state, decision, outcomesOf(state, decision));
+    if (sampleCompleted(state)) await recordSampleUse(state, decision);
   }
 
   async function laneIdle(): Promise<void> {

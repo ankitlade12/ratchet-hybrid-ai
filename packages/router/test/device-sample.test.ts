@@ -286,3 +286,67 @@ describe('running a sample', () => {
     expect(router.health().deviceZombie).toBe(false);
   });
 });
+
+// Code review WR-01: on a cloud answer Nano keeps practicing after the answer shows (its measured
+// time to category alone is about 7 s), and the agent may decide first. A sample that completes
+// after the decision teaches trust with that decision, as it would have had Nano finished first,
+// and teaches it once.
+describe('a decision made before Nano’s practice sample finished (WR-01)', () => {
+  // A cloud-answered ticket whose practice sample is still running when this returns.
+  async function answeredWhileSampling() {
+    const r = durableRig({ trustGate: true, deviceMs: 5_000 });
+    const a = r.router();
+    const triaged = a.triage({ ticketId: 'T', text: TEXT, localOnly: false, online: true }, r.sink);
+    await r.clock.runUntil(r.clock.sleep(10));
+    expect(r.events.find((event) => event.type === 'answer')).toMatchObject({ source: 'in_cloud' });
+    expect(r.events.some((event) => event.type === 'device.done')).toBe(false);
+    return { r, a, triaged };
+  }
+  const trustEvents = (r: ReturnType<typeof durableRig>) =>
+    r.events.filter((event) => event.type === 'trust.updated');
+
+  test('a Confirm before the sample completes teaches trust once it does, once', async () => {
+    const { r, a, triaged } = await answeredWhileSampling();
+    await r.clock.runUntil(
+      a.finalize(
+        'T',
+        { label: MEDIUM, reason: 'confirmed', at: r.clock.now(), urgencyChanged: false },
+        r.sink,
+      ),
+    );
+    expect(trustEvents(r)).toEqual([]);
+    await r.clock.runUntil(triaged);
+    expect(trustEvents(r)).toMatchObject([
+      { group: 'triage', agree: true, n: 1 },
+      { group: 'urgency', agree: true, n: 1 },
+    ]);
+    expect(await r.trust.snapshot('triage', 'v1')).toMatchObject({ n: 1, agree: 1 });
+  });
+
+  test('a correction before the sample completes teaches the disagreement once it does', async () => {
+    const { r, a, triaged } = await answeredWhileSampling();
+    const label = { ...MEDIUM, category: 'damaged_item' as const };
+    await r.clock.runUntil(
+      a.finalize(
+        'T',
+        { label, reason: 'corrected', at: r.clock.now(), urgencyChanged: false },
+        r.sink,
+      ),
+    );
+    await r.clock.runUntil(triaged);
+    expect(trustEvents(r)).toMatchObject([{ group: 'triage', agree: false, n: 1 }]);
+  });
+
+  test('a Copy within the dwell decides nothing, so the sample teaches nothing', async () => {
+    const { r, a, triaged } = await answeredWhileSampling();
+    await r.clock.runUntil(
+      a.finalize(
+        'T',
+        { label: MEDIUM, reason: 'copied', at: r.clock.now(), urgencyChanged: false },
+        r.sink,
+      ),
+    );
+    await r.clock.runUntil(triaged);
+    expect(trustEvents(r)).toEqual([]);
+  });
+});
