@@ -30,9 +30,12 @@ export const NANO_LOCK = 'ratchet:nano';
 export type LanguageModelLike = {
   availability(options: LanguageModelCreateCoreOptions): Promise<Availability>;
 };
+// What the adapter needs from a GenerativeModel: streaming calls, and for the triage device model
+// the SDK's consented download.
+export type SdkModel = Pick<GenerativeModel, 'generateContentStream' | 'initializeDeviceModel'>;
 export type LiveModelDeps = {
   ai: AI;
-  modelFactory?: (ai: AI, params: HybridParams) => Pick<GenerativeModel, 'generateContentStream'>;
+  modelFactory?: (ai: AI, params: HybridParams) => SdkModel;
   languageModel?: () => LanguageModelLike | undefined;
   locks?: {
     request<T>(
@@ -52,7 +55,12 @@ const CREATE_OPTIONS = {
 type StreamModel = Pick<GenerativeModel, 'generateContentStream'>;
 type CallIO = Parameters<ModelAdapter['generate']>[1];
 
-export function createLiveModelAdapter(deps: LiveModelDeps): ModelAdapter {
+// The live adapter, with the one way Ratchet downloads Gemini Nano (ONB-02, D-27).
+export type LiveModelAdapter = ModelAdapter & {
+  initializeDeviceModel(onProgress: (loaded: number) => void): Promise<void>;
+};
+
+export function createLiveModelAdapter(deps: LiveModelDeps): LiveModelAdapter {
   const factory = deps.modelFactory ?? getGenerativeModel;
   const languageModel =
     deps.languageModel ??
@@ -117,6 +125,8 @@ export function createLiveModelAdapter(deps: LiveModelDeps): ModelAdapter {
   return {
     kind: 'live',
     availability,
+    // Contract stub (03-08 Task 1 RED): replaced by the SDK's consented download.
+    async initializeDeviceModel() {},
     async generate(request, io) {
       try {
         return await (request.tier === 'device' ? device(request, io) : cloud(request, io));

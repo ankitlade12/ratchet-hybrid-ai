@@ -20,13 +20,14 @@ import {
 import {
   type EnhancedGenerateContentResponse,
   FinishReason,
+  type GenerativeModel,
   getAI,
   InferenceMode,
   InferenceSource,
   ThinkingLevel,
 } from 'firebase/ai';
 import { initializeApp } from 'firebase/app';
-import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
 import { createLiveModelAdapter, type LiveModelDeps, NANO_LOCK } from './live-model.ts';
 
 const ai = getAI(
@@ -83,8 +84,10 @@ function setup() {
     stream: chunks([chunk()]),
     response: Promise.resolve(chunk()),
   }));
+  const initializeDeviceModel = vi.fn<GenerativeModel['initializeDeviceModel']>(async () => {});
   const modelFactory = vi.fn<NonNullable<LiveModelDeps['modelFactory']>>(() => ({
     generateContentStream,
+    initializeDeviceModel,
   }));
   const deps: LiveModelDeps = {
     ai,
@@ -97,6 +100,7 @@ function setup() {
     deps,
     modelFactory,
     generateContentStream,
+    initializeDeviceModel,
     availability,
     lockCalls,
     held: () => held,
@@ -513,3 +517,121 @@ test.each(['inference-source', 'nano-lock-missing'])(
     });
   },
 );
+
+// The triage device model, exactly as triage builds it: a download must warm the same model.
+const DEVICE_PARAMS = {
+  mode: InferenceMode.ONLY_ON_DEVICE,
+  onDeviceParams: {
+    createOptions: {
+      expectedInputs: [{ type: 'text', languages: ['en'] }],
+      expectedOutputs: [{ type: 'text', languages: ['en'] }],
+      initialPrompts: [
+        { role: 'system', content: [{ type: 'text', value: SYSTEM_PROMPT_TRIAGE }] },
+      ],
+    },
+    promptOptions: { responseConstraint: TRIAGE_SCHEMA },
+  },
+};
+
+describe('the consented download (ONB-02, D-27)', () => {
+  // availability() reads this value at call time, so a test can move it mid-way.
+  function downloadable(s: ReturnType<typeof setup>) {
+    const state = { value: 'downloadable' as 'downloadable' | 'downloading' | 'available' };
+    s.deps.languageModel = () => ({ availability: async () => state.value });
+    return state;
+  }
+
+  test('forwards the monitor’s progress as numbers from 0 to 1 through the triage model, built once, never generating', async () => {
+    const s = setup();
+    downloadable(s);
+    s.initializeDeviceModel.mockImplementation(async (onDownloadProgress) => {
+      for (const loaded of [0, 0.42, 1]) onDownloadProgress?.(loaded);
+    });
+    const adapter = createLiveModelAdapter(s.deps);
+    const seen: number[] = [];
+    await adapter.initializeDeviceModel((loaded) => seen.push(loaded));
+    expect(seen).toEqual([0, 0.42, 1]);
+    expect(s.modelFactory).toHaveBeenCalledOnce();
+    expect(s.modelFactory.mock.calls[0]?.[1]).toEqual(DEVICE_PARAMS);
+    expect(s.generateContentStream).not.toHaveBeenCalled();
+    // "Show progress" in a second step attaches through the same model.
+    await adapter.initializeDeviceModel(() => {});
+    expect(s.initializeDeviceModel).toHaveBeenCalledTimes(2);
+    expect(s.modelFactory).toHaveBeenCalledOnce();
+  });
+
+  test('calls the SDK before its first await, so Chrome still sees the click', async () => {
+    const s = setup();
+    downloadable(s);
+    const adapter = createLiveModelAdapter(s.deps);
+    const pending = adapter.initializeDeviceModel(() => {});
+    expect(s.initializeDeviceModel).toHaveBeenCalledOnce();
+    await pending;
+  });
+
+  test('a value outside 0 to 1 is clamped, and one that is not a number never reaches the page', async () => {
+    const s = setup();
+    downloadable(s);
+    s.initializeDeviceModel.mockImplementation(async (onDownloadProgress) => {
+      for (const loaded of [-0.25, 0.5, 1.5, Number.NaN]) onDownloadProgress?.(loaded);
+    });
+    const seen: number[] = [];
+    await createLiveModelAdapter(s.deps).initializeDeviceModel((loaded) => seen.push(loaded));
+    expect(seen).toEqual([0, 0.5, 1]);
+  });
+
+  test('without a LanguageModel it builds no model and refuses (edge ONB-01 empty)', async () => {
+    const s = setup();
+    s.deps.languageModel = () => undefined;
+    const adapter = createLiveModelAdapter(s.deps);
+    await expect(adapter.initializeDeviceModel(() => {})).rejects.toMatchObject({
+      captured: { tier: 'device', name: 'NanoMissing', code: 'nano_missing' },
+    });
+    expect(s.modelFactory).not.toHaveBeenCalled();
+    expect(s.initializeDeviceModel).not.toHaveBeenCalled();
+  });
+
+  test('availability alone never builds a model, in any state', async () => {
+    const s = setup();
+    const state = downloadable(s);
+    const adapter = createLiveModelAdapter(s.deps);
+    for (const value of ['downloadable', 'downloading', 'available'] as const) {
+      state.value = value;
+      expect(await adapter.availability()).toBe(value);
+    }
+    expect(s.modelFactory).not.toHaveBeenCalled();
+    expect(s.initializeDeviceModel).not.toHaveBeenCalled();
+  });
+
+  test('a stopped download is captured for the device tier, redacted', async () => {
+    const s = setup();
+    downloadable(s);
+    s.initializeDeviceModel.mockRejectedValue(
+      Object.assign(new Error('download failed at https://example.test?key=AIzaSyntheticSecret'), {
+        name: 'NetworkError',
+        code: 'download-failed',
+      }),
+    );
+    await expect(
+      createLiveModelAdapter(s.deps).initializeDeviceModel(() => {}),
+    ).rejects.toMatchObject({
+      captured: {
+        tier: 'device',
+        name: 'NetworkError',
+        code: 'download-failed',
+        message: 'download failed at https://example.test?key=[REDACTED]',
+      },
+    });
+  });
+
+  test('the model the download built answers the next device call, after that call’s own fresh check', async () => {
+    const s = setup();
+    const state = downloadable(s);
+    const adapter = createLiveModelAdapter(s.deps);
+    await adapter.initializeDeviceModel(() => {});
+    state.value = 'available';
+    await expect(adapter.generate(device, {})).resolves.toMatchObject({ source: 'on_device' });
+    expect(s.modelFactory).toHaveBeenCalledOnce();
+    expect(s.generateContentStream).toHaveBeenCalledOnce();
+  });
+});
