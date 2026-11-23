@@ -5,8 +5,9 @@
 // the honest consequence of a change. Every number comes from the live trust store, read again
 // whenever the bank or trust changes here or in another Ratchet tab or panel.
 import type { FieldGroup, TrustSnapshot } from '@ratchet/router';
-import { useId } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { bundledPolicy } from '../platform/policy-source.ts';
 import { formatCount, formatNeeded } from '../workspace/format.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { trustNumbers } from '../workspace/trust-numbers.ts';
@@ -42,9 +43,10 @@ export function TrustSection({ runtime, changes }: TrustSectionProps) {
           ),
     changes,
   );
-  const policy = runtime?.policy.snapshot();
-  const tau = policy?.tau ?? 0;
-  const window = policy?.window ?? 0;
+  // Before the runtime starts, and for good when it can't, the bundled policy, as How Ratchet decides
+  // reads it: the help never says "your last 0 reviewed tickets" (code review B WR-14).
+  const [bundled] = useState(bundledPolicy);
+  const { tau, window } = (runtime?.policy ?? bundled).snapshot();
   const noNano = runtime?.availability.value === 'unavailable';
   const snapshots = trust.value;
   const demoted = snapshots === null ? null : demotedLine(snapshots[0]?.demoted ?? []);
