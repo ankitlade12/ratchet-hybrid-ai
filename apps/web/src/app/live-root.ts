@@ -7,6 +7,7 @@ import {
   sha256Hex,
 } from '@ratchet/router';
 import { GoogleAIBackend, getAI } from 'firebase/ai';
+import { getToken } from 'firebase/app-check';
 import {
   ensureInitialized,
   fetchAndActivate,
@@ -16,6 +17,7 @@ import {
 } from 'firebase/remote-config';
 import { openRatchetDb } from '../adapters/idb-schema.ts';
 import { createLiveModelAdapter } from '../adapters/live-model.ts';
+import { watchAppCheckAfterOfflineBoot } from '../platform/appcheck-health.ts';
 import { isOnline } from '../platform/connectivity.ts';
 import { getCore } from '../platform/firebase.ts';
 import {
@@ -25,6 +27,7 @@ import {
 } from '../platform/policy-source.ts';
 import { browserParts, bundledVersionKeys } from '../platform/version-keys.ts';
 import { createWorkspaceRuntime, type RuntimeParts, type WorkspaceRuntime } from './runtime.ts';
+import { bootFacts } from './shell-state.ts';
 
 // The Workspace's one composition root (D-04, Pattern 2), memoized per page. Firebase starts in the
 // order D-04 and D-28 fix: the app and App Check first, because AI captures App Check when getAI
@@ -43,12 +46,32 @@ async function boot(): Promise<WorkspaceRuntime> {
   if (import.meta.env.MODE === 'test') {
     const script = (globalThis as { __RATCHET_SCRIPT__?: unknown }).__RATCHET_SCRIPT__;
     if (script !== undefined) {
+      // A scripted page may ask for an App Check that never answers, so a spec can see the D-44
+      // notice after an offline boot with no Firebase loaded.
+      if ((globalThis as { __RATCHET_APPCHECK__?: unknown }).__RATCHET_APPCHECK__ === 'hang') {
+        watchAppCheck(!isOnline(), () => new Promise(() => {}));
+      }
       const { createScriptedAdapter, readScript } = await import('./scripted-model.ts');
       const adapter = createScriptedAdapter(readScript(script));
       return assemble(adapter, bundledPolicy(), await openDb(), 'scripted');
     }
   }
   return bootLive();
+}
+
+// D-44: a page that boots offline may never load reCAPTCHA; back online, the shell says so when
+// App Check doesn't answer within 5 s, and takes it back if the token arrives late.
+function watchAppCheck(bootedOffline: boolean, getAppCheckToken: () => Promise<unknown>): void {
+  watchAppCheckAfterOfflineBoot({
+    bootedOffline,
+    getToken: getAppCheckToken,
+    onStuck: () => {
+      bootFacts.appCheckStuck.value = true;
+    },
+    onRecovered: () => {
+      bootFacts.appCheckStuck.value = false;
+    },
+  });
 }
 
 // What the live root throws when IndexedDB cannot open, so the Workspace can say so (UI-SPEC E9).
@@ -74,14 +97,34 @@ function remoteConfig(rc: RemoteConfig) {
   });
 }
 
+// IndexedDB as the shell reports it (E7 to E9): blocked by an older version's connection elsewhere
+// (cleared once the open goes through), blocking a newer version that opened elsewhere, or not
+// opening at all.
 function openDb(): Promise<RuntimeParts['db']> {
-  return openRatchetDb().catch(() => {
-    throw new StorageUnavailable();
-  });
+  return openRatchetDb(undefined, {
+    blocked: () => {
+      bootFacts.storage.value = 'blocked';
+    },
+    blocking: () => {
+      bootFacts.storage.value = 'blocking';
+    },
+  }).then(
+    (db) => {
+      if (bootFacts.storage.value === 'blocked') bootFacts.storage.value = 'ok';
+      return db;
+    },
+    () => {
+      bootFacts.storage.value = 'unavailable';
+      throw new StorageUnavailable();
+    },
+  );
 }
 
 async function bootLive(): Promise<WorkspaceRuntime> {
-  const { app } = getCore();
+  // Whether the page is online when App Check initializes decides whether reCAPTCHA can load.
+  const bootedOffline = !isOnline();
+  const { app, appCheck } = getCore();
+  watchAppCheck(bootedOffline, () => getToken(appCheck, false));
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   const rc = getRemoteConfig(app);
   // The policy waits at most 2 s for Remote Config's cached values; IndexedDB opens meanwhile.

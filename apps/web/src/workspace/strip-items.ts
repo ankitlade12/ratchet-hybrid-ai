@@ -110,5 +110,56 @@ export function stripItems(state: ShellView, surface: StripSurface): StripItem[]
   }
   const pending = pendingItem(state);
   if (pending !== null) items.push(pending);
+  items.push(...cloudItems(state));
+  if (state.updateReady) {
+    items.push({
+      id: 'update',
+      text: 'Update ready',
+      tone: 'ink',
+      bar: false,
+      dot: false,
+      action: { kind: 'open-update' },
+    });
+  }
+  return items;
+}
+
+// The cloud's state (W1, §14): blocked by App Check, including an App Check that never loaded after
+// an offline boot (D-44), whose button moves focus to its notice; busy (429); paused (402).
+function cloudItems({ cloud, appCheckStuck }: ShellView): StripItem[] {
+  const items: StripItem[] = [];
+  if (cloud.appCheckBlocked || appCheckStuck) {
+    items.push({
+      id: 'cloud-blocked',
+      text: 'Cloud blocked',
+      tone: 'critical',
+      bar: true,
+      dot: false,
+      action: {
+        kind: 'focus-notice',
+        notice: cloud.appCheckBlocked ? 'app-check' : 'app-check-stuck',
+      },
+    });
+  }
+  if (cloud.busy) {
+    items.push({
+      id: 'cloud-busy',
+      text: 'Cloud busy',
+      tone: 'caution',
+      bar: false,
+      dot: false,
+      action: null,
+    });
+  }
+  if (cloud.paused) {
+    items.push({
+      id: 'cloud-paused',
+      text: 'Cloud paused',
+      tone: 'caution',
+      bar: false,
+      dot: false,
+      action: null,
+    });
+  }
   return items;
 }

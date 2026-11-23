@@ -1,13 +1,15 @@
 // The tokens first, on every route (UI-SPEC §6), then the shared surfaces.
 import './styles/tokens.css';
 import './styles/app.css';
-import { useRegisterSW } from 'virtual:pwa-register/preact';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { ErrorBoundary, LocationProvider, lazy, Route, Router } from 'preact-iso';
+import { useServiceWorkerUpdates } from './platform/sw-update.ts';
 import { ChunkFailed } from './routes/chunk-failed.tsx';
 import { Home } from './routes/home.tsx';
 import { LiveRegions } from './workspace/live-regions.tsx';
+import { StatusStrip } from './workspace/status-strip.tsx';
+import { onDeviceItem } from './workspace/strip-items.ts';
 
 // Lazy, so Firebase and the router stay out of the entry chunk that every page loads; the
 // post-build graph check proves it. preact-iso caches the load promise and never retries a rejected
@@ -24,18 +26,26 @@ const Workspace = lazy(() =>
     .catch(() => ({ default: ChunkFailed })),
 );
 
-// UI-SPEC §7's app-shell skeleton: what /app shows while its chunk loads. No spinner, and nothing
+// UI-SPEC §7's app-shell skeleton: what /app shows while its chunk loads: the strip with the
+// lockup and "Checking on-device AI…" over one card of skeleton lines. No spinner, and nothing
 // here imports Firebase or the router.
 function AppShellSkeleton() {
+  const surface = new URLSearchParams(location.search).get('surface') === 'panel' ? 'panel' : 'tab';
   return (
-    <main class="workspace" aria-busy="true">
-      <p class="status-line">Checking on-device AI…</p>
-      <div class="card" aria-hidden="true">
-        <span class="skeleton-line" />
-        <span class="skeleton-line" />
-        <span class="skeleton-line" />
-      </div>
-    </main>
+    <>
+      <StatusStrip
+        items={[onDeviceItem({ availability: 'checking', paused: false }, surface)]}
+        surface={surface}
+        interactive={false}
+      />
+      <main class="workspace" aria-busy="true">
+        <div class="card" aria-hidden="true">
+          <span class="skeleton-line" />
+          <span class="skeleton-line" />
+          <span class="skeleton-line" />
+        </div>
+      </main>
+    </>
   );
 }
 
@@ -55,37 +65,13 @@ function AppRoute() {
 }
 
 function App() {
-  // With injectRegister: null nothing else registers the service worker.
-  const {
-    needRefresh: [needRefresh],
-    updateServiceWorker,
-  } = useRegisterSW();
-  const [updateError, setUpdateError] = useState(false);
-
-  async function reload() {
-    setUpdateError(false);
-    try {
-      await updateServiceWorker(true);
-    } catch {
-      setUpdateError(true);
-    }
-  }
+  // A waiting update reaches the strip's "Update ready" and its notice; nothing reloads without a
+  // click on "Reload Ratchet" (APP-01, D-25).
+  useServiceWorkerUpdates();
   return (
     <LocationProvider>
       {/* Both live regions exist from load on every route (UI-SPEC §15.4). */}
       <LiveRegions />
-      {needRefresh && (
-        <div role="status">
-          <p>
-            {updateError
-              ? 'The update could not load. Try reloading again.'
-              : 'A new version of Ratchet is ready. Reload when you are finished with this ticket.'}{' '}
-            <button type="button" onClick={() => void reload()}>
-              Reload
-            </button>
-          </p>
-        </div>
-      )}
       <ErrorBoundary>
         <Router>
           <Route path="/" component={Home} />

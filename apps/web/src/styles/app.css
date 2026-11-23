@@ -40,17 +40,9 @@
     padding: var(--space-3) var(--space-4);
   }
 
-  .workspace > .notice,
-  .workspace > .status-line {
+  .workspace > .notice {
     grid-column: 1 / -1;
   }
-}
-
-.status-line {
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  color: var(--color-ink-secondary);
 }
 
 .card {

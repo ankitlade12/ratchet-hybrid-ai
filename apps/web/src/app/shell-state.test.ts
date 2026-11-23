@@ -304,6 +304,8 @@ describe('the cloud’s state, from the router’s events and health (D-28, Pitf
   test('a 429 makes it busy and a 402 pauses it', async () => {
     const busy = await rig();
     busy.shell.attach(busy.runtime);
+    // The router records a 429's short backoff before it emits the failure.
+    busy.health.blockedUntil = NOW + 30_000;
     busy.emit(cloudFailed(429));
     expect(busy.shell.cloud.value).toEqual({ ...CLEAR, busy: true });
     const paused = await rig();
@@ -323,11 +325,15 @@ describe('the cloud’s state, from the router’s events and health (D-28, Pitf
   });
 
   test('a cloud answer clears blocked and busy; paused lasts as the router’s own block does', async () => {
-    const { runtime, shell, emit } = await rig();
+    const { runtime, shell, emit, health } = await rig();
     shell.attach(runtime);
+    // The router's backoffs as it records them: long for a 403, unending after a 402.
+    health.blockedUntil = NOW + 300_000;
     emit(cloudFailed(403));
     emit(cloudFailed(429));
+    health.blockedUntil = Number.POSITIVE_INFINITY;
     emit(cloudFailed(402));
+    expect(shell.cloud.value).toEqual({ appCheckBlocked: true, busy: true, paused: true });
     emit({ type: 'cloud.done', kind: 'triage', latencyMs: 1_200 });
     expect(shell.cloud.value).toEqual({ ...CLEAR, paused: true });
   });

@@ -1,11 +1,70 @@
+import { appendFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
+import type { ScriptedCall } from '../../apps/web/src/app/scripted-model.ts';
 import { expect, script, test } from './fixtures.ts';
 
-// The shell tells the truth (UI-SPEC W1, W13, §23; D-25, ONB-01): the status strip starts with the
-// lockup, then the on-device state, then only what is present, such as Offline and the checks
-// waiting for connection. Answers come from the labeled scripted adapter (D-30), and connectivity
-// is Playwright's own offline emulation, never the Mac's Wi-Fi.
+// The shell tells the truth (UI-SPEC W1, W2, W13, §14, §23; D-25, D-28, D-44, ONB-01, APP-01,
+// APP-02): the status strip starts with the lockup, then the on-device state, then only what is
+// present, and the notice stack says what failed, what still works and what to do. Answers come
+// from the labeled scripted adapter (D-30), connectivity is Playwright's own offline emulation,
+// never the Mac's Wi-Fi, and no update or notice ever reloads a page without a click.
 const TEETH = 'M6 25 L12 19 L12 25 L18 14 L18 25 L24 8 L24 25 Z';
+
+// This run's test build, served by vite preview (playwright.config.ts): a spec can change the
+// service worker script on disk, as a deploy would.
+const SERVICE_WORKER = fileURLToPath(
+  new URL(
+    `../../apps/web/dist-test-${process.env.RATCHET_UI_PORT ?? '4179'}/sw.js`,
+    import.meta.url,
+  ),
+);
+
+const KETTLE =
+  'Kettle arrived cracked\nHi, my new kettle arrived cracked down the side. Order NW-20417.';
+const KETTLE_ANSWER = JSON.stringify({
+  category: 'damaged_item',
+  urgency: 'medium',
+  sentiment: 'negative',
+  order_id: 'NW-20417',
+  product: 'kettle',
+  customer_name: '',
+  amount: '',
+});
+
+// Nano answers on the device while the cloud refuses the same ticket with this HTTP status.
+function cloudRefuses(status: number): ScriptedCall[] {
+  return [
+    { task: 'triage', tier: 'device', text: KETTLE_ANSWER, chunks: 2, delayMs: 50 },
+    {
+      task: 'triage',
+      tier: 'cloud',
+      text: '',
+      error: { tier: 'cloud', name: 'FirebaseError', code: 'fetch-error', status, message: '' },
+    },
+  ];
+}
+
+async function triage(page: Page, text: string): Promise<void> {
+  await page.getByLabel('Ticket text').fill(text);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+}
+
+// Wait for the page to be controlled by the service worker, as an agent's page is after the first
+// visit.
+async function controlledBy(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect(page.getByLabel('Ticket text')).toBeVisible();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+}
+
+const markDocument = (page: Page) =>
+  page.evaluate(() => Object.assign(window, { __sameDocument: true }));
+const sameDocument = (page: Page) =>
+  page.evaluate(() => (window as { __sameDocument?: boolean }).__sameDocument === true);
 
 // Queued checks written straight into the app's jobs store, as another page would leave them.
 // Call it only after the app has opened its database.
@@ -127,5 +186,171 @@ test.describe('the status strip (W1)', () => {
       /On-device AI ready\s*Offline\s*2 checks waiting for connection$/,
       { useInnerText: true },
     );
+  });
+});
+
+test.describe('the notice stack (W2, §14)', () => {
+  test('a cloud 403 blocks the cloud: Cloud blocked in the strip, and E1 with its judge line', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'available', calls: cloudRefuses(403) });
+    await page.goto('/app');
+    await triage(page, KETTLE);
+    const blocked = page.getByRole('banner').getByRole('button', { name: 'Cloud blocked' });
+    await expect(blocked).toBeVisible();
+    const e1 = page.locator('[data-notice="app-check"]');
+    await expect(e1).toHaveAttribute('role', 'alert');
+    await expect(
+      e1.getByText(
+        'Cloud blocked by App Check. On-device answers still work. Reload Ratchet to retry.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      e1.getByText('Judges: add your judge token in Settings, then reload.', { exact: true }),
+    ).toBeVisible();
+    await expect(e1.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
+    // Said once in the assertive region, and the strip's button moves focus to the notice.
+    await expect(page.locator('.visually-hidden[role="alert"]')).toHaveText(
+      'Cloud blocked by App Check.',
+    );
+    await blocked.click();
+    await expect(e1).toBeFocused();
+  });
+
+  test('with a judge token stored, E1 says the token was refused and never shows it', async ({
+    page,
+  }) => {
+    // A made-up value shaped like a judge token; only its presence may reach the screen.
+    const token = '6f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f';
+    await page.addInitScript((value) => localStorage.setItem('ratchet:judge-token', value), token);
+    await script(page, { availability: 'available', calls: cloudRefuses(403) });
+    await page.goto('/app');
+    await triage(page, KETTLE);
+    const e1 = page.locator('[data-notice="app-check"]');
+    await expect(
+      e1.getByText(
+        'The judge token in use was refused. Check it in Settings, or remove it, then reload.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    expect(await page.content()).not.toContain(token);
+    expect(await page.content()).not.toContain(token.slice(0, 8));
+  });
+
+  test('a cloud 429 makes it busy: Cloud busy in the strip, and E2 said once', async ({ page }) => {
+    await script(page, { availability: 'available', calls: cloudRefuses(429) });
+    await page.goto('/app');
+    await triage(page, KETTLE);
+    await expect(page.getByRole('banner').getByText('Cloud busy', { exact: true })).toBeVisible();
+    const e2 = page.locator('[data-notice="cloud-busy"]');
+    await expect(e2).toHaveAttribute('role', 'status');
+    await expect(
+      e2.getByText(
+        'The cloud is over its request limit for now. On-device answers still work, and Ratchet retries checks automatically.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(e2.getByRole('button')).toHaveCount(0);
+    await expect(page.locator('.visually-hidden[role="status"]')).toHaveText(
+      'The cloud is over its request limit for now.',
+    );
+  });
+
+  test('a page that booted offline says to reload when App Check never answers back online', async ({
+    page,
+    context,
+  }) => {
+    await script(page, { availability: 'available', calls: [] });
+    await page.addInitScript(() => Object.assign(globalThis, { __RATCHET_APPCHECK__: 'hang' }));
+    await page.goto('/app');
+    await expect(page.getByLabel('Ticket text')).toBeVisible();
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await context.setOffline(true);
+    await page.reload();
+    const strip = page.getByRole('banner');
+    await expect(
+      strip.getByRole('link', { name: 'On-device AI ready. Open on-device AI settings' }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+
+    const reconnected = Date.now();
+    await context.setOffline(false);
+    const stuck = page.locator('[data-notice="app-check-stuck"]');
+    await expect(
+      stuck.getByText(
+        'Back online. Reload Ratchet to reconnect the cloud. On-device answers still work.',
+        {
+          exact: true,
+        },
+      ),
+    ).toBeVisible({ timeout: 10_000 });
+    // The race gave App Check its 5 s first.
+    expect(Date.now() - reconnected).toBeGreaterThanOrEqual(4_500);
+    await expect(stuck).toHaveAttribute('role', 'alert');
+    await expect(stuck.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
+    await expect(strip.getByRole('button', { name: 'Cloud blocked' })).toBeVisible();
+  });
+});
+
+test.describe('an update waits for a click (E6, APP-01)', () => {
+  test('a new version shows Update ready, never reloads mid-ticket on its own, and comes in on Reload Ratchet', async ({
+    page,
+  }) => {
+    await script(page, {
+      availability: 'unavailable',
+      calls: [{ task: 'triage', tier: 'cloud', text: KETTLE_ANSWER, chunks: 2, delayMs: 50 }],
+    });
+    await page.goto('/app');
+    await expect(page.getByLabel('Ticket text')).toBeVisible();
+    await controlledBy(page);
+    // A ticket in progress, not yet reviewed.
+    await triage(page, KETTLE);
+    await expect(
+      page.getByRole('region', { name: 'Triage' }).getByRole('button', { name: /^Confirm triage/ }),
+    ).toBeVisible();
+    await markDocument(page);
+
+    // A deploy: the worker script changes on the server, and the page checks for it.
+    await appendFile(SERVICE_WORKER, `\n// a new version, ${Date.now()}\n`);
+    await page.evaluate(async () => {
+      await (await navigator.serviceWorker.getRegistration())?.update();
+    });
+    const strip = page.getByRole('banner');
+    const ready = strip.getByRole('button', { name: 'Update ready' });
+    await expect(ready).toBeVisible({ timeout: 15_000 });
+    // Mid-ticket the notice waits for the strip, and nothing reloads by itself.
+    await expect(page.locator('[data-notice="update"]')).toHaveCount(0);
+    await page.waitForTimeout(1_500);
+    expect(await sameDocument(page)).toBe(true);
+
+    await ready.click();
+    const e6 = page.locator('[data-notice="update"]');
+    await expect(
+      e6.getByText(
+        'A new version of Ratchet is ready. Reload Ratchet when you finish this ticket.',
+        {
+          exact: true,
+        },
+      ),
+    ).toBeVisible();
+    await expect(e6).toBeFocused();
+    await page.waitForTimeout(500);
+    expect(await sameDocument(page)).toBe(true);
+
+    // The click is the only way in: the new version takes over and this page reloads.
+    await Promise.all([
+      page.waitForEvent('load'),
+      e6.getByRole('button', { name: 'Reload Ratchet' }).click(),
+    ]);
+    await expect(page.getByRole('banner')).toBeVisible();
+    expect(await sameDocument(page)).toBe(false);
+    await expect(
+      page.getByRole('banner').getByRole('button', { name: 'Update ready' }),
+    ).toHaveCount(0);
+    // The ticket was kept across the reload.
+    await expect(page.getByRole('region', { name: 'Triage' })).toBeVisible();
   });
 });

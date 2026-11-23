@@ -11,11 +11,15 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import type { TicketSource, WorkspaceRuntime } from '../app/runtime.ts';
 import { type ShellBridge, startShellBridge } from '../app/shell-bridge.ts';
-import { createShellState, readShell } from '../app/shell-state.ts';
+import { bootFacts, createShellState, readShell } from '../app/shell-state.ts';
 import { online } from '../platform/connectivity.ts';
 import { errorCode } from '../platform/errors.ts';
+import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
+import { swUpdate } from '../platform/sw-update.ts';
 import { formatCount } from './format.ts';
+import { NoticeStack } from './notice-stack.tsx';
+import { type Notice, type NoticeId, type StartNotice, shellNotices } from './notices.ts';
 import { RecordCard } from './record-card.tsx';
 import { ReviewStrip } from './review-strip.tsx';
 import { SampleList } from './sample-list.tsx';
@@ -27,9 +31,18 @@ import { TestAdapterBand } from './test-band.tsx';
 import { TicketView } from './ticket-view.tsx';
 import './workspace.css';
 
-// The shell's state, one per page (W1): it exists before the runtime, so the strip shows from the
-// first frame, and the boot below attaches the runtime once it is up.
-const shell = createShellState({ online, clock: createRealClock() });
+// The shell's state, one per page (W1, W2): it exists before the runtime, so the strip shows from
+// the first frame, and the boot below attaches the runtime once it is up. Storage problems and a
+// stuck App Check come from the live root, a waiting update from the service worker.
+const shell = createShellState({
+  online,
+  clock: createRealClock(),
+  storage: bootFacts.storage,
+  appCheckStuck: bootFacts.appCheckStuck,
+  updateReady: swUpdate.updateReady,
+});
+// The agent opened the update notice from the strip's "Update ready" (E6).
+const updateOpened = signal(false);
 
 // The new ticket's Local only flag, the one place every entry point reads it (paste, sample,
 // /app?sample= and the shell bridge; D-23). It is off until plan 03-08 points it at the persisted
@@ -43,45 +56,39 @@ const MAX_TEXT = MAX_HANDOFF_TEXT;
 const COUNT_FROM = 15_000;
 const HANDOFF_NOTICE_MS = 6_000;
 
-// The neutral notices at the top of the main column (W2, W3, W17). They live outside the
-// component, so a notice the shell bridge raises survives the route mounting again.
-type NoticeKind = 'unknown-sample' | 'empty-handoff' | 'handoff';
-const notices = signal<NoticeKind[]>([]);
+// The Workspace's own notices about how a ticket arrived (W2, W3, W17), shown in the notice stack
+// after the shell's. They live outside the component, so a notice the shell bridge raises survives
+// the route mounting again.
+const startNotices = signal<StartNotice[]>([]);
 let handoffTimer: ReturnType<typeof setTimeout> | undefined;
 
-function showNotice(kind: NoticeKind): void {
-  notices.value = [...notices.value.filter((shown) => shown !== kind), kind];
+function showNotice(kind: StartNotice): void {
+  startNotices.value = [...startNotices.value.filter((shown) => shown !== kind), kind];
   if (kind !== 'handoff') return;
   clearTimeout(handoffTimer);
   handoffTimer = setTimeout(() => dismissNotice('handoff'), HANDOFF_NOTICE_MS);
 }
 
-function dismissNotice(kind: NoticeKind): void {
-  notices.value = notices.value.filter((shown) => shown !== kind);
+function dismissNotice(kind: StartNotice): void {
+  startNotices.value = startNotices.value.filter((shown) => shown !== kind);
 }
 
 // A new ticket makes the notices about a missing one stale.
 function clearStartNotices(): void {
-  notices.value = notices.value.filter((shown) => shown === 'handoff');
+  startNotices.value = startNotices.value.filter((shown) => shown === 'handoff');
 }
 
-const NOTICE_COPY: Record<NoticeKind, { first: string; rest: string; dismiss: boolean }> = {
-  'unknown-sample': {
-    first: 'That sample ticket isn’t available.',
-    rest: 'Pick one below.',
-    dismiss: true,
-  },
-  'empty-handoff': {
-    first: 'The page sent no text.',
-    rest: 'Select the ticket text, then try again.',
-    dismiss: true,
-  },
-  handoff: {
-    first: 'New ticket from the page.',
-    rest: 'The previous one is in Recent.',
-    dismiss: false,
-  },
-};
+// A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
+// waiting version, another "Reload Ratchet" reloads the page, and "Dismiss notice" dismisses.
+function runNoticeAction(notice: Notice): void {
+  if (notice.action === 'update') {
+    void swUpdate.reload();
+  } else if (notice.action === 'reload') {
+    location.reload();
+  } else if (notice.id === 'unknown-sample' || notice.id === 'empty-handoff') {
+    dismissNotice(notice.id);
+  }
+}
 
 // /app?sample=<id>: the sample's id, removed from the URL at once so a reload never starts it again
 // (W3). Every other query parameter (the panel's surface hint) stays.
@@ -165,6 +172,17 @@ export default function Workspace() {
 
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const view = runtime?.view.value ?? null;
+  const shellView = readShell(shell);
+  // Whether a judge token is stored, read once: saving or removing one reloads the page (D-28).
+  const [judgeToken] = useState(() => hasJudgeToken());
+
+  // "Cloud blocked" and "Update ready" move focus to their notice once it is on screen; each click
+  // is a new request, so a second click focuses it again.
+  const [focusRequest, setFocusRequest] = useState<{ id: NoticeId } | null>(null);
+  useEffect(() => {
+    if (focusRequest === null) return;
+    document.querySelector<HTMLElement>(`[data-notice="${focusRequest.id}"]`)?.focus();
+  }, [focusRequest]);
 
   // The paste well takes focus when the Workspace first opens empty, and again after New ticket
   // (UI-SPEC §8, §15.2).
@@ -179,8 +197,9 @@ export default function Workspace() {
   }, [view?.ticketId ?? null, boot.kind]);
 
   const tooLong = text.length > MAX_TEXT;
+  // E9 disables Triage with its reason, from the same storage state as its notice.
   const reason =
-    boot.kind === 'failed' && boot.storage
+    shellView.storage === 'unavailable'
       ? 'Ratchet can’t use this browser’s storage.'
       : text.trim() === ''
         ? 'Paste a ticket first.'
@@ -228,59 +247,34 @@ export default function Workspace() {
   // Internal links keep the panel's ?surface= hint (§7).
   const linkSurface = panelHint ? 'panel' : 'tab';
   const triageHint = shortcutHint('triage');
-  const shownNotices = notices.value;
+  const notices = shellNotices(
+    {
+      ...shellView,
+      judgeToken,
+      updateOpened: updateOpened.value,
+      updateFailed: swUpdate.failed.value,
+      workspaceFailed: boot.kind === 'failed' && !boot.storage,
+      start: startNotices.value,
+    },
+    view === null ? null : view.finalized !== null,
+  );
 
   return (
     <>
       <TestAdapterBand adapterKind={runtime?.adapterKind ?? null} />
       <StatusStrip
-        items={stripItems(readShell(shell), linkSurface)}
+        items={stripItems(shellView, linkSurface)}
         page="workspace"
         surface={linkSurface}
+        onOpenUpdate={() => {
+          updateOpened.value = true;
+          setFocusRequest({ id: 'update' });
+        }}
+        onFocusNotice={(id) => setFocusRequest({ id })}
       />
       <main class="workspace">
         <h1 class="visually-hidden">Ratchet Workspace</h1>
-        {(boot.kind === 'failed' || shownNotices.length > 0) && (
-          <div class="workspace-notices">
-            {boot.kind === 'failed' && (
-              <div class="notice notice-critical" role="alert">
-                {boot.storage ? (
-                  <p>
-                    Ratchet can’t use this browser’s storage, so it can’t keep tickets or learn.
-                    Allow site data for this site, then reload.
-                  </p>
-                ) : (
-                  <p>
-                    Ratchet couldn’t load this page. Your tickets are safe on this device. Reload
-                    Ratchet to try again.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  class="button button-secondary"
-                  onClick={() => location.reload()}
-                >
-                  Reload Ratchet
-                </button>
-              </div>
-            )}
-            {shownNotices.map((kind) => {
-              const copy = NOTICE_COPY[kind];
-              return (
-                <div key={kind} class="notice notice-neutral" role="status">
-                  <p>
-                    <strong>{copy.first}</strong> {copy.rest}
-                  </p>
-                  {copy.dismiss && (
-                    <button type="button" class="text-button" onClick={() => dismissNotice(kind)}>
-                      Dismiss notice
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <NoticeStack notices={notices} onAction={runNoticeAction} class="workspace-notices" />
         <div class="workspace-ticket">
           {view !== null ? (
             <TicketView

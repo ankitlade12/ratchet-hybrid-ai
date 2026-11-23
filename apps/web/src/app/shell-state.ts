@@ -1,4 +1,5 @@
-// The shell's state (UI-SPEC W1, W13; D-25, ONB-01): what the status strip reports, as signals.
+// The shell's state (UI-SPEC W1, W2, W13, §14; D-25, D-28, D-44, ONB-01): what the status strip and
+// the notice stack report, as signals.
 // - Pending checks are the shared job queue's own count (IdbJobQueue.counts, over the jobs store's
 //   state_notBefore index): queued rows wait, leased rows are running and never counted. The shell
 //   recounts whenever this page's check events, another page's hints or a change of connectivity
@@ -6,10 +7,14 @@
 // - The on-device state follows the runtime's availability probe, and pauses while the device
 //   lane holds a call it abandoned (a watchdog or zombie device.unavailable, until the next
 //   device.done).
-// The shell exists before the runtime does, so the strip shows from the first frame; attach()
-// connects the runtime once the live root has it.
+// - The cloud's state comes from the router: which way it failed from the status and code of its
+//   cloud.unavailable events (never the message), and how long a 429 holds from its health.
+// - Storage problems and a stuck App Check come from the live root (bootFacts), a waiting update
+//   from the service worker; both can arrive before a runtime does, or instead of one.
+// The shell exists before the runtime, so the strip shows from the first frame; attach() connects
+// the runtime once the live root has it.
 import { computed, effect, type ReadonlySignal, signal } from '@preact/signals';
-import type { Availability, Clock, Router, TicketEvent } from '@ratchet/router';
+import type { Availability, CapturedError, Clock, Router, TicketEvent } from '@ratchet/router';
 import type { IdbJobQueue } from '../adapters/job-queue.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { parseHint } from './runtime.ts';
@@ -19,7 +24,7 @@ export type OnDeviceShell = { availability: Availability | 'checking'; paused: b
 export type StorageState = 'ok' | 'blocked' | 'blocking' | 'unavailable';
 export type CloudHealth = { appCheckBlocked: boolean; busy: boolean; paused: boolean };
 
-// One plain snapshot of the shell, what the strip's pure item list reads (strip-items.ts).
+// One plain snapshot of the shell, what the pure item and notice lists read.
 export type ShellView = {
   online: boolean;
   pending: PendingCounts;
@@ -30,7 +35,8 @@ export type ShellView = {
   appCheckStuck: boolean;
 };
 
-// RED stub: the live root's facts, not yet wired.
+// What the live root learns while it boots (E7 to E9, D-44): IndexedDB blocked, blocking or not
+// opening, and App Check never loading after an offline boot.
 export const bootFacts = {
   storage: signal<StorageState>('ok'),
   appCheckStuck: signal(false),
@@ -86,12 +92,28 @@ const RECOUNT_ON: ReadonlySet<TicketEvent['type']> = new Set([
 ]);
 
 const NOTHING_PENDING: PendingCounts = { queued: 0, retryWaiting: 0 };
+const CLOUD_CLEAR: CloudHealth = { appCheckBlocked: false, busy: false, paused: false };
+
+// Which way a cloud call failed, from its status and code alone (Pitfall 4, T-03-23): App Check
+// refused it (401, 403 or an appCheck/ code), the project is over its request limit (429), or its
+// cloud calls are paused (402). Anything else is the ticket's own story (E4), not the shell's.
+export function cloudFailure(
+  error: Pick<CapturedError, 'status' | 'code'>,
+): 'app-check' | 'busy' | 'paused' | null {
+  if (error.status === 401 || error.status === 403 || error.code?.startsWith('appCheck/')) {
+    return 'app-check';
+  }
+  if (error.status === 429) return 'busy';
+  if (error.status === 402) return 'paused';
+  return null;
+}
 
 export function createShellState(deps: ShellDeps): ShellState {
   const report = deps.report ?? reportFailure;
   const runtime = signal<ShellRuntime | null>(null);
   const pending = signal<PendingCounts>(NOTHING_PENDING);
   const devicePaused = signal(false);
+  const cloud = signal<CloudHealth>(CLOUD_CLEAR);
   const onDevice = computed<OnDeviceShell>(() => ({
     availability: runtime.value?.availability.value ?? 'checking',
     paused: devicePaused.value,
@@ -121,12 +143,70 @@ export function createShellState(deps: ShellDeps): ShellState {
     counting = false;
   }
 
+  // A 429 holds while the router holds the cloud back: until its backoff ends, which a later
+  // failure can move out. One wait at a time, re-armed until the backoff is over.
+  let busyWait: AbortController | null = null;
+  function endBusyWithBackoff(attached: ShellRuntime): void {
+    if (busyWait !== null) return;
+    const wait = new AbortController();
+    busyWait = wait;
+    const check = (): void => {
+      if (wait.signal.aborted) return;
+      const until = attached.router.health().blockedUntil;
+      const now = deps.clock.now();
+      if (now >= until) {
+        busyWait = null;
+        if (cloud.peek().busy) cloud.value = { ...cloud.peek(), busy: false };
+        return;
+      }
+      // A block with no end (a 402) leaves busy to the next cloud answer.
+      if (!Number.isFinite(until)) {
+        busyWait = null;
+        return;
+      }
+      deps.clock.sleep(until - now, wait.signal).then(check, () => {});
+    };
+    check();
+  }
+  cleanups.push(() => busyWait?.abort());
+
+  function onCloud(event: TicketEvent, attached: ShellRuntime): void {
+    if (event.type === 'cloud.done') {
+      // The cloud answered: whatever blocked or slowed it is over. A 402 lasts as the router's own
+      // block does, for this page's life.
+      const now = cloud.peek();
+      if (now.appCheckBlocked || now.busy) {
+        cloud.value = { ...now, appCheckBlocked: false, busy: false };
+      }
+      busyWait?.abort();
+      busyWait = null;
+      return;
+    }
+    if (event.type !== 'cloud.unavailable' || event.error === null) return;
+    switch (cloudFailure(event.error)) {
+      case 'app-check':
+        cloud.value = { ...cloud.peek(), appCheckBlocked: true };
+        break;
+      case 'busy':
+        cloud.value = { ...cloud.peek(), busy: true };
+        endBusyWithBackoff(attached);
+        break;
+      case 'paused':
+        cloud.value = { ...cloud.peek(), paused: true };
+        break;
+      default:
+        break;
+    }
+  }
+
   function onEvent(event: TicketEvent): void {
+    const attached = runtime.peek();
     if (event.type === 'device.unavailable') {
       if (event.detail === 'watchdog' || event.detail === 'zombie') devicePaused.value = true;
     } else if (event.type === 'device.done') {
       devicePaused.value = false;
     }
+    if (attached !== null) onCloud(event, attached);
     if (RECOUNT_ON.has(event.type)) void recount();
   }
 
@@ -162,11 +242,10 @@ export function createShellState(deps: ShellDeps): ShellState {
     online: deps.online,
     pending,
     onDevice,
-    // RED stub: inert until GREEN.
-    cloud: signal<CloudHealth>({ appCheckBlocked: false, busy: false, paused: false }),
-    storage: signal<StorageState>('ok'),
-    updateReady: signal(false),
-    appCheckStuck: signal(false),
+    cloud,
+    storage: deps.storage ?? signal<StorageState>('ok'),
+    updateReady: deps.updateReady ?? signal(false),
+    appCheckStuck: deps.appCheckStuck ?? signal(false),
     attach(next) {
       if (runtime.peek() !== null) return;
       runtime.value = next;
