@@ -428,10 +428,13 @@ export default function Workspace() {
                 <label for={fieldId} class="field-label">
                   Ticket text
                 </label>
+                {/* Never spellchecked: Chrome's Enhanced spell check sends a field's text to
+                    Google, and this is the customer's (code review B WR-03). */}
                 <textarea
                   ref={input}
                   id={fieldId}
                   class="paste-input"
+                  spellcheck={false}
                   value={text}
                   placeholder="Subject line first, then the customer’s message"
                   aria-describedby={describedBy === '' ? undefined : describedBy}

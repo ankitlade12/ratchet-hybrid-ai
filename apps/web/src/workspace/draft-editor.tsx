@@ -176,7 +176,9 @@ export function DraftEditor({
         readOnly={readOnly}
         aria-readonly={readOnly ? 'true' : undefined}
         aria-busy={busy ? 'true' : undefined}
-        spellcheck
+        // Never spellchecked: Chrome's Enhanced spell check sends a field's text to Google, and a
+        // draft carries the customer's name and order (code review B WR-03).
+        spellcheck={false}
         onInput={(event) => onInput(event.currentTarget.value)}
         onScroll={follow}
         onCopy={onCopy}

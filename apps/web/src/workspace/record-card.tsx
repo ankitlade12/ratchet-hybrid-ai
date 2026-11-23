@@ -838,6 +838,9 @@ function FieldEditor(props: {
         ref={input}
         type="text"
         class="field-input"
+        // A value read from the ticket: never spellchecked, so Enhanced spell check never sends it
+        // (code review B WR-03).
+        spellcheck={false}
         defaultValue={props.value}
         aria-label={props.label}
         aria-describedby={props.hintId}

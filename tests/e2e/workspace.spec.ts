@@ -152,3 +152,30 @@ test.describe('a Workspace chunk that fails to load', () => {
     expect(aborted).toBeGreaterThan(0);
   });
 });
+
+// Chrome's Enhanced spell check sends what is typed in a spellchecked field to Google, so no field
+// that holds ticket text or a value read from it is ever spellchecked: the paste well, the draft
+// editor and a field's editor (code review B WR-03; Local only's "never leaves this device").
+test('the paste well, the draft editor and a field’s editor are never spellchecked', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [{ task: 'triage', tier: 'cloud', text: ANSWER, chunks: 2, delayMs: 50 }],
+  });
+  await page.goto('/app');
+  const well = page.getByLabel('Ticket text');
+  await expect(well).toHaveAttribute('spellcheck', 'false');
+  await well.fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  await draftDone(page);
+  await expect(
+    page.getByRole('region', { name: 'Draft reply' }).getByRole('textbox', { name: 'Draft reply' }),
+  ).toHaveAttribute('spellcheck', 'false');
+  const card = page.getByRole('region', { name: 'Triage' });
+  await card.getByRole('button', { name: 'Order ID: NW-20417. Edit order ID' }).click();
+  await expect(card.getByRole('textbox', { name: 'Order ID' })).toHaveAttribute(
+    'spellcheck',
+    'false',
+  );
+});
