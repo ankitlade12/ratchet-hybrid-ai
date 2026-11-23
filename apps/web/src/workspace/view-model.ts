@@ -644,8 +644,15 @@ export function reduce(view: WorkspaceView, input: ViewInput): WorkspaceView {
       }
       return { ...view, draft: { ...(draft ?? noDraft()), interrupted: true } };
     }
-    case 'local-only-on':
-      return view.localOnly ? view : { ...view, localOnly: true, localOnlySince: input.at };
+    case 'local-only-on': {
+      if (view.localOnly) return view;
+      // Its queued work is cancelled (D-23, plan 03-13): it vanishes from the receipt.
+      const checks: WorkspaceView['checks'] = {};
+      for (const [kind, check] of Object.entries(view.checks) as [JobKind, CheckView][]) {
+        if (check.state !== 'queued') checks[kind] = check;
+      }
+      return { ...view, localOnly: true, localOnlySince: input.at, checks };
+    }
     case 'copy':
       return { ...view, copies: [...view.copies, { at: input.at, counted: input.counted }] };
     case 'draft-edit': {

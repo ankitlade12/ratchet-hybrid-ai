@@ -1185,3 +1185,43 @@ describe('Copy history (plan 03-13; D-19, D-24, UI-SPEC W11, W12)', () => {
     expect(shown(runtime).copies).toHaveLength(1);
   });
 });
+
+describe('Local only turned on mid-ticket (plan 03-13; D-23, WORK-07)', () => {
+  test('the current ticket turns Local only: its queued checks go, nothing is sent, and a reopened page shows when', async () => {
+    const online = { value: false };
+    const { runtime, db } = await runtimeWith('available', { adapter: cueAdapter(), online });
+    const id = await runtime.startTicket({
+      text: STOVE,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await runtime.eventsSettled();
+    // Offline: the urgency check (and the double-check of an unverified answer) wait in the queue.
+    expect((await runtime.jobs.counts(runtime.clock.now())).waiting).toBeGreaterThan(0);
+    await runtime.makeLocalOnly();
+    expect(shown(runtime)).toMatchObject({ localOnly: true, localOnlySince: expect.any(Number) });
+    expect(shown(runtime).checks).toEqual({});
+    expect((await runtime.jobs.counts(runtime.clock.now())).waiting).toBe(0);
+    const store = createIdbTicketStore(db, runtime.clock);
+    const row = await store.ticket(id);
+    expect(row?.localOnlySince).toBe(shown(runtime).localOnlySince);
+    expect(row?.routing?.input.localOnly).toBe(true);
+
+    // Back online, nothing runs for it, and nothing is sent.
+    online.value = true;
+    runtime.runner.wake();
+    await runtime.runner.idle();
+    await runtime.eventsSettled();
+    expect(await store.sends(id)).toEqual([]);
+    expect(shown(runtime).urgencyState).toBe('high_unverified');
+
+    // Turning it on again changes nothing; a reopened page shows it Local only from then.
+    await runtime.makeLocalOnly();
+    expect((await store.ticket(id))?.localOnlySince).toBe(row?.localOnlySince);
+    const { runtime: reopened } = await runtimeWith('available', { reopen: db.name });
+    expect(shown(reopened)).toMatchObject({
+      localOnly: true,
+      localOnlySince: row?.localOnlySince,
+    });
+  });
+});

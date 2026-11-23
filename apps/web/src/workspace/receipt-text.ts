@@ -15,7 +15,7 @@ import {
   shortReason,
   unverifiedCause,
 } from './explain-text.ts';
-import { formatCount, formatNeeded, formatSeconds } from './format.ts';
+import { formatCount, formatNeeded, formatSeconds, formatTime } from './format.ts';
 import { isAppCheck } from './record-text.ts';
 import { type TrustNumbers, trustNumbers } from './trust-numbers.ts';
 import type { WorkspaceView } from './view-model.ts';
@@ -163,6 +163,19 @@ function whereTextWent({ view, online }: ReceiptInput): ReceiptLines['line2'] {
   }
   const later = waitingOffline ? '; more will be checked when you reconnect' : '';
   return { text: `Text sent to the cloud for ${kindsPhrase(kinds)}${later}`, help };
+}
+
+// W14's record card note for Local only turned on mid-ticket (D-23, the honest "already sent"):
+// when, then what was sent before and when, from the ledger, or that nothing was. Null for a ticket
+// that was Local only from the start or isn't Local only.
+export function localOnlyNote(view: WorkspaceView, now: number): string | null {
+  const since = view.localOnlySince;
+  if (since === null) return null;
+  const from = `Local only from ${formatTime(since, now)}.`;
+  const before = view.ledger.filter((entry) => entry.at <= since);
+  if (before.length === 0) return `${from} Nothing was sent to the cloud.`;
+  const times = [...new Set(before.map((entry) => formatTime(entry.at, now)))];
+  return `${from} Already sent before that: ${kindsPhrase(before.map((entry) => entry.kind))}, ${joinPhrases(times)}.`;
 }
 
 // W7c's trust text: the low end floored, always with n; at n = 0 never the prior's 10%.

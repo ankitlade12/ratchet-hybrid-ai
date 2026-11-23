@@ -25,7 +25,8 @@ export type UrgencyChipText = {
 
 export type NoAnswerAction = {
   label: string;
-  does: 'retriage' | 'reload';
+  // start-over (plan 03-13, W6): Local only off, and the same text back in the paste well.
+  does: 'retriage' | 'reload' | 'start-over';
   style: 'text' | 'button';
 };
 export type NoAnswerBlock = {
@@ -180,7 +181,9 @@ export function noAnswerBlock(view: WorkspaceView): NoAnswerBlock | null {
       kind: 'local-only',
       title: 'Local only needs on-device AI',
       body: 'This ticket is Local only, and on-device AI isn’t available right now, so nothing ran. To use the cloud, start over with Local only off.',
-      action: null,
+      // The new ticket waits for "Triage ticket": its text goes to the cloud only on that second,
+      // explicit click (D-23, W6 [UIR]).
+      action: { label: 'Turn off Local only and start over', does: 'start-over', style: 'button' },
       tone: 'neutral',
     };
   }

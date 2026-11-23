@@ -397,9 +397,14 @@ export function createRouter(deps: RouterDeps): Router {
 
   function triage(input: TriageInput, sink: EventSink): Promise<TriageResult> {
     return working(input.ticketId, async () => {
-      const prior = states.has(input.ticketId)
-        ? undefined
-        : await deps.tickets.loadState(input.ticketId);
+      const held = states.has(input.ticketId);
+      const prior = held ? undefined : await deps.tickets.loadState(input.ticketId);
+      // Plan 03-13 (D-23): Local only another instance turned on since this one triaged the ticket
+      // sticks to the new revision too. Phase 2's sync queue has one instance and reads nothing.
+      if (held && !input.localOnly && deps.jobs.durable === true) {
+        const saved = await deps.tickets.loadState(input.ticketId);
+        if (saved?.input.localOnly === true) input = { ...input, localOnly: true };
+      }
       return triageRevision(input, sink, prior);
     });
   }
@@ -790,6 +795,22 @@ export function createRouter(deps: RouterDeps): Router {
     return deps.connectivity?.() ?? ticket.online;
   }
 
+  // Plan 03-13 (D-23, T-03-40): Local only is sticky across instances. Under the durable queue
+  // another instance (the side panel, another tab) may have turned it on since this one read the
+  // ticket, so the saved snapshot is read again before anything here could send the ticket's text
+  // or queue work for it; once seen, the flag sticks to this instance's state too (the input object
+  // the state's calls share). Phase 2's sync queue has one instance: its call sites read nothing and
+  // await nothing more than before (D-07), so every check short-circuits on `sharedStores()`.
+  function sharedStores(): boolean {
+    return deps.jobs.durable === true;
+  }
+  async function savedLocalOnly(ticket: TriageInput): Promise<boolean> {
+    if (ticket.localOnly) return true;
+    const saved = await deps.tickets.loadState(ticket.ticketId);
+    if (saved?.input.localOnly === true) ticket.localOnly = true;
+    return ticket.localOnly;
+  }
+
   function unavailableReason(state: TicketState): ReasonCode | null {
     if (state.input.localOnly) return 'local_only';
     if (!state.input.online) return 'offline';
@@ -804,6 +825,10 @@ export function createRouter(deps: RouterDeps): Router {
   async function enqueue(state: TicketState, kind: JobSpec['kind']): Promise<boolean> {
     // Work belongs to the ticket's current revision; a superseded one queues nothing (WR-04).
     if (!current(state)) return false;
+    // A Local only ticket gets no work at all (D-23), however it became Local only.
+    if (state.input.localOnly || (sharedStores() && (await savedLocalOnly(state.input)))) {
+      return refuseLocalOnly(state, kind);
+    }
     const id = `${state.input.ticketId}:${kind}`;
     const previous = pending.get(id);
     if (previous !== undefined && current(previous.state)) {
@@ -836,6 +861,11 @@ export function createRouter(deps: RouterDeps): Router {
     // revision it belongs to (D-13, D-14).
     await save(state);
     if (durable) {
+      // Local only may have landed while the snapshot was written: then no row is queued.
+      if (await savedLocalOnly(state.input)) {
+        if (pending.get(id)?.job === job) pending.delete(id);
+        return refuseLocalOnly(state, kind);
+      }
       try {
         await deps.jobs.enqueue(job);
       } catch (error) {
@@ -856,8 +886,20 @@ export function createRouter(deps: RouterDeps): Router {
     } else {
       await deps.jobs.enqueue(job);
     }
+    // A row queued just as Local only landed is deleted at claim and cancelled when run (D-14):
+    // it is never announced as queued.
+    if (state.input.localOnly) return refuseLocalOnly(state, kind);
     if (current(state)) state.emit({ type: 'check.queued', kind });
     return true;
+  }
+
+  // Work refused because the ticket is Local only: an urgency check that can't run leaves the
+  // urgency high, unverified (fail-safe, D-15); nothing else is said.
+  function refuseLocalOnly(state: TicketState, kind: JobSpec['kind']): false {
+    if (kind === 'cue' && current(state) && state.urgencyState === 'high_check_pending') {
+      setUrgency(state, 'high_unverified');
+    }
+    return false;
   }
 
   function callCloud(
@@ -888,6 +930,9 @@ export function createRouter(deps: RouterDeps): Router {
       reason: 'cloud_unavailable',
       retry: cloudHealth.retry,
     };
+    if (ticket.localOnly || (sharedStores() && (await savedLocalOnly(ticket)))) {
+      return { ...unavailable, retry: false };
+    }
     const permit = permitCloud(ticket, kind);
     if (permit === null) return { ...unavailable, retry: false };
     // Connectivity as it is now, not when the ticket was triaged or the job queued (D-15).
@@ -905,8 +950,15 @@ export function createRouter(deps: RouterDeps): Router {
       promptHash: request.promptHash,
     });
     // The permit is checked again after the asynchronous write-ahead boundary. A newer
-    // revision or final decision can cancel a queued call while storage is pending.
-    if (!active() || permitCloud(ticket, kind) === null) return unavailable;
+    // revision, a final decision or Local only from any instance can cancel a queued call while
+    // storage is pending.
+    if (
+      !active() ||
+      (sharedStores() && (await savedLocalOnly(ticket))) ||
+      permitCloud(ticket, kind) === null
+    ) {
+      return unavailable;
+    }
     onStart?.();
     emit({ type: 'cloud.send', kind, promptHash: request.promptHash });
     const controller = new AbortController();
@@ -1201,15 +1253,15 @@ export function createRouter(deps: RouterDeps): Router {
       await save(state);
       return disposition;
     };
+    // A job of a ticket that is Local only now never runs (D-23, plan 03-13): Local only turned on
+    // after it was queued cancels it, without a word, whichever instance runs it. The queue deletes
+    // such a row at claim; this holds for a row claimed just before.
+    if (await savedLocalOnly(state.input)) return end(CANCELLED);
     // A retried trust sample runs on the device, offline too, and sends nothing anywhere.
     if (job.kind === 'device_sample') return end(await sampleRun(state, job, active));
     // Connectivity is read now, not when the job was queued (D-15): offline, the job waits for
     // connection and says nothing.
     if (!connected(state.input)) return BLOCKED;
-    if (state.input.localOnly) {
-      checkFailed(state, job, active, 'local_only');
-      return end(CANCELLED);
-    }
     // A check already answered stays answered: one result per check (T-03-19).
     if (
       job.kind === 'cue' &&
@@ -1487,8 +1539,8 @@ export function createRouter(deps: RouterDeps): Router {
     return { latencyMs: outcome.value.latencyMs };
   }
 
-  // The state a draft call works on: this instance's, or the ticket's snapshot rebuilt when this
-  // instance holds none (another tab drafted it, or the panel reopened; D-13).
+  // The state a draft call or makeLocalOnly works on: this instance's, or the ticket's snapshot
+  // rebuilt when this instance holds none (another tab drafted it, or the panel reopened; D-13).
   async function draftState(ticketId: string, sink: EventSink): Promise<TicketState | null> {
     let state = states.get(ticketId);
     if (state === undefined) {
@@ -1534,6 +1586,8 @@ export function createRouter(deps: RouterDeps): Router {
       label,
       missingDetails(label),
     );
+    // Local only another instance turned on since counts here too (plan 03-13).
+    if (sharedStores()) await savedLocalOnly(state.input);
     const block = draftCloudBlock(state);
     if (reason === 'regenerate') {
       // Regenerate always uses the cloud (D-09): refused, with nothing written, where the ticket's
@@ -1679,6 +1733,7 @@ export function createRouter(deps: RouterDeps): Router {
     const unavailable = (why: ReasonCode, error: CapturedError | null = null): void => {
       emit({ type: 'draft.unavailable', reason: why, error });
     };
+    if (sharedStores()) await savedLocalOnly(ticket);
     const permit = permitCloud(ticket, 'draft');
     if (permit === null) return unavailable('local_only');
     if (!connected(ticket)) return unavailable('offline');
@@ -1694,9 +1749,13 @@ export function createRouter(deps: RouterDeps): Router {
       at: deps.clock.now(),
       promptHash: request.promptHash,
     });
-    // A newer revision or Local only can arrive while the entry is written.
+    // A newer revision or Local only, from any instance, can arrive while the entry is written.
     if (!live()) return;
-    if (permitCloud(state.input, 'draft') === null) return unavailable('local_only');
+    if (
+      (sharedStores() && (await savedLocalOnly(state.input))) ||
+      permitCloud(state.input, 'draft') === null
+    )
+      return unavailable('local_only');
     emit({ type: 'draft.started', tier: 'cloud', reason, promptHash: request.promptHash });
     emit({ type: 'cloud.send', kind: 'draft', promptHash: request.promptHash });
     const controller = new AbortController();
@@ -1819,8 +1878,27 @@ export function createRouter(deps: RouterDeps): Router {
     });
   }
 
-  // Contract stub (plan 03-13 Task 3 RED): nothing changes yet.
-  async function makeLocalOnly(_ticketId: string, _sink: EventSink): Promise<void> {}
+  // Local only turned on while the ticket is current (plan 03-13; D-23, WORK-07, T-03-40). From
+  // now on the ticket is local only, sticky, in this instance and, through its snapshot, in every
+  // other: no permit is minted for it again, no work is queued for it, and a job queued before is
+  // deleted at claim (D-14) or cancelled here without a word. A pending urgency check can't run
+  // now, so the urgency stays high, unverified (fail-safe). What was sent before stays in the
+  // ledger. A ticket this instance holds no state for comes back from its snapshot (D-13); one with
+  // no snapshot yet has nothing that could send, and its next triage reads Local only from the
+  // runtime.
+  function makeLocalOnly(ticketId: string, sink: EventSink): Promise<void> {
+    return working(ticketId, async () => {
+      const state = await draftState(ticketId, sink);
+      if (state === null || state.input.localOnly) return;
+      // In place: every call this state has started reads the same input object (requestCloud's
+      // and cloudDraft's checks after their write-ahead entry included).
+      state.input.localOnly = true;
+      if (current(state) && state.urgencyState === 'high_check_pending') {
+        setUrgency(state, 'high_unverified');
+      }
+      await save(state);
+    });
+  }
 
   return {
     triage,

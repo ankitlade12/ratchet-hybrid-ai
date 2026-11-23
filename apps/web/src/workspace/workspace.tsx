@@ -73,6 +73,14 @@ function loadLocalOnly(runtime: WorkspaceRuntime, fresh = false): Promise<void> 
   return localOnlyRead;
 }
 
+// The switch while a ticket is current (W14, plan 03-13): on makes that ticket Local only from now
+// on, before anything else, and becomes the default for new tickets; off changes only the default,
+// so a ticket already Local only stays so.
+function switchLocalOnly(runtime: WorkspaceRuntime, on: boolean): void {
+  if (on) void runtime.makeLocalOnly();
+  void setLocalOnly(runtime, on);
+}
+
 // The agent's choice holds at once, for the next ticket from any entry point, and other open pages
 // re-read it before their next ticket; a write that fails puts the switch back.
 async function setLocalOnly(runtime: WorkspaceRuntime, on: boolean): Promise<void> {
@@ -309,6 +317,15 @@ export default function Workspace() {
     }
   }
 
+  // The Local-only block's "Turn off Local only and start over" (W6, D-23): the switch goes off and
+  // the same text comes back to the paste well as a new ticket that waits for "Triage ticket", so
+  // the text goes to the cloud only on that second, explicit click.
+  function startOver(ready: WorkspaceRuntime, ticketText: string) {
+    void setLocalOnly(ready, false);
+    setText(ticketText);
+    ready.newTicket();
+  }
+
   async function pickSample(id: string) {
     const sample = sampleById(id);
     if (sample === undefined || boot.kind === 'failed') return;
@@ -391,6 +408,16 @@ export default function Workspace() {
               now={runtime?.clock.now() ?? view.createdAt}
               purged={view.text === ''}
               onNewTicket={() => runtime?.newTicket()}
+              localOnlySwitch={
+                runtime !== null && localOnly.value !== null ? (
+                  <LocalOnlySwitch
+                    on={localOnly.value}
+                    availability={runtime.availability.value}
+                    ticketLocalOnly={view.localOnly}
+                    onChange={(on) => switchLocalOnly(runtime, on)}
+                  />
+                ) : undefined
+              }
             />
           ) : (
             <>
@@ -495,6 +522,7 @@ export default function Workspace() {
                 onExclude={
                   runtime === null ? undefined : () => bankActions(runtime).exclude(view.ticketId)
                 }
+                onStartOver={runtime === null ? undefined : () => startOver(runtime, view.text)}
               />
               {/* W11: the draft follows the record, in the panel's column and the tab's right one. */}
               <DraftCard

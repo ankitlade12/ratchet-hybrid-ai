@@ -34,6 +34,7 @@ import {
 } from './labels.ts';
 import { announce } from './live-regions.tsx';
 import { Receipt } from './receipt.tsx';
+import { localOnlyNote } from './receipt-text.ts';
 import {
   bankNote,
   EXCLUDE_COPY,
@@ -68,6 +69,9 @@ export type RecordCardProps = {
   // Keeps this ticket's example out of the example bank (D-18); with it, a ticket that joined the
   // bank offers "Exclude from example bank".
   onExclude?: () => Promise<ExcludeOutcome>;
+  // The Local-only block's "Turn off Local only and start over" (W6, plan 03-13): the Workspace
+  // turns the switch off and puts the same text back in the paste well, untriaged.
+  onStartOver?: () => void;
 };
 
 const FIELD_ORDER = ['order_id', 'product', 'customer_name', 'amount'] as const;
@@ -247,7 +251,14 @@ export function RecordCard(props: RecordCardProps) {
 // E11 after one that couldn't be written.
 type Excluding = 'idle' | 'confirming' | 'busy' | 'failed';
 
-function Card({ view, runtime, interactive, resetCause = null, onExclude }: RecordCardProps) {
+function Card({
+  view,
+  runtime,
+  interactive,
+  resetCause = null,
+  onExclude,
+  onStartOver,
+}: RecordCardProps) {
   const headingId = useId();
   const reasonId = useId();
   const confirmHintId = useId();
@@ -277,6 +288,9 @@ function Card({ view, runtime, interactive, resetCause = null, onExclude }: Reco
   const meta = metaText(view, runtime?.clock.now() ?? view.finalized?.at ?? view.createdAt);
   const note = bankNote(view);
   const differs = doubleCheckNote(view);
+  // W14: Local only turned on mid-ticket, with what was sent before (D-23).
+  const localNote = localOnlyNote(view, runtime?.clock.now() ?? view.localOnlySince ?? 0);
+  const localCut = localNote === null ? 0 : localNote.indexOf('. ') + 1;
   // Whenever the urgency isn't as answered, its caption ends with the check's explainer (§9.13).
   const urgencyHelp = view.urgencyState !== 'as_answered';
   const urgencyDescribedBy = urgencyHelp
@@ -702,17 +716,22 @@ function Card({ view, runtime, interactive, resetCause = null, onExclude }: Reco
         <div class={`no-answer is-${block.tone}`}>
           <p class="no-answer-title">{block.title}</p>
           <p class="no-answer-body">{block.body}</p>
-          {live && block.action !== null && (
-            <button
-              type="button"
-              class={block.action.style === 'text' ? 'text-button' : 'button button-secondary'}
-              onClick={() =>
-                block.action?.does === 'reload' ? location.reload() : void runtime?.retriage()
-              }
-            >
-              {block.action.label}
-            </button>
-          )}
+          {live &&
+            block.action !== null &&
+            (block.action.does !== 'start-over' || onStartOver !== undefined) && (
+              <button
+                type="button"
+                class={block.action.style === 'text' ? 'text-button' : 'button button-secondary'}
+                onClick={() => {
+                  const does = block.action?.does;
+                  if (does === 'reload') location.reload();
+                  else if (does === 'start-over') onStartOver?.();
+                  else void runtime?.retriage();
+                }}
+              >
+                {block.action.label}
+              </button>
+            )}
         </div>
       )}
       {(view.status === 'streaming' || view.status === 'answered') && (
@@ -731,6 +750,14 @@ function Card({ view, runtime, interactive, resetCause = null, onExclude }: Reco
         <div class="ticket-note is-caution">
           <p class="ticket-note-text">
             <strong>Cloud double-check differs:</strong> {differs}
+          </p>
+        </div>
+      )}
+      {localNote !== null && (
+        <div class="ticket-note is-neutral" role="status">
+          <p>
+            <strong>{localNote.slice(0, localCut)}</strong>
+            {localNote.slice(localCut)}
           </p>
         </div>
       )}

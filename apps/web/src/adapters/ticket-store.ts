@@ -66,6 +66,8 @@ export type IdbTicketStore = TicketStore & {
   saveDraftEdit(ticketId: string, text: string | null, at: number): Promise<void>;
   // Plan 03-13 (D-19, D-24): appends one Copy to the row's history.
   recordCopy(ticketId: string, copy: TicketCopy): Promise<void>;
+  // Plan 03-13 (D-23): when Local only was turned on mid-ticket; the first time stays.
+  setLocalOnlySince(ticketId: string, at: number): Promise<void>;
 };
 
 // The one transaction retention runs in: the row, its jobs and the surfaces' current tickets.
@@ -270,6 +272,11 @@ export function createIdbTicketStore(
       }
       await tx.done;
       return removed;
+    },
+    async setLocalOnlySince(ticketId, at) {
+      await change(ticketId, (row) => {
+        row.localOnlySince ??= at;
+      });
     },
     async recordCopy(ticketId, copy) {
       await change(ticketId, (row) => {

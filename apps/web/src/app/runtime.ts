@@ -205,6 +205,10 @@ export type WorkspaceRuntime = {
   // Plan 03-13 (W11's clipboard fallback): the agent copied the whole draft by hand after the
   // clipboard refused it; it counts as Copy.
   copiedByHand(text: string): Promise<void>;
+  // Plan 03-13 (D-23, WORK-07): Local only turned on while a ticket is current. It is local only
+  // from now on, sticky, in every page: the router stops minting permits and queueing work for it,
+  // its queued checks go, and its row keeps when (localOnlySince) for the record card's note.
+  makeLocalOnly(): Promise<void>;
 };
 
 const report = reportFailure;
@@ -245,17 +249,28 @@ export function parseHint(data: unknown): HintMessage | null {
 // Unless this context is still working on it (`live`), a log that stops mid-triage reads as
 // interrupted.
 export function restoredView(row: TicketRow, live = false): WorkspaceView {
+  // Local only turned on mid-ticket (plan 03-13) joins the log where the agent turned it on, so the
+  // view is the one the agent saw; a ticket with that time was not created Local only.
+  const since = row.localOnlySince ?? null;
   let view = initView({
     id: row.id,
     text: row.text,
     source: row.source,
-    localOnly: row.routing?.input.localOnly ?? false,
+    localOnly: since === null && (row.routing?.input.localOnly ?? false),
     createdAt: row.createdAt,
   });
   const trustAtRouting = row.routing?.trustAtRouting ?? null;
   if (trustAtRouting !== null)
     view = reduce(view, { kind: 'trust-at-routing', snapshot: trustAtRouting });
-  for (const event of row.events) view = reduce(view, event);
+  let turnedOn = since === null;
+  for (const event of row.events) {
+    if (!turnedOn && since !== null && event.at > since) {
+      view = reduce(view, { kind: 'local-only-on', at: since });
+      turnedOn = true;
+    }
+    view = reduce(view, event);
+  }
+  if (!turnedOn && since !== null) view = reduce(view, { kind: 'local-only-on', at: since });
   view = reduce(view, { kind: 'ledger', entries: row.sends });
   // Every Copy of its draft (plan 03-13), and the agent's edit of the draft, which the reducer
   // keeps only for the draft it was made on.
@@ -1201,6 +1216,32 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     async copiedByHand(text) {
       // The browser already put the selection on the clipboard: it counts as Copy (W11).
       if (current !== null) await afterCopy(current.id, text, parts.clock.now());
+    },
+    async makeLocalOnly() {
+      const ticket = current;
+      if (ticket === null || ticket.localOnly || view.value?.localOnly === true) return;
+      const at = parts.clock.now();
+      current = { ...ticket, localOnly: true };
+      dispatch(ticket.id, { kind: 'local-only-on', at });
+      // The router first: from this moment no permit is minted for the ticket in this page, and
+      // its snapshot tells every other page (D-23).
+      try {
+        await busy(ticket.id, () => router.makeLocalOnly(ticket.id, sink));
+      } catch (error) {
+        report('local only', error);
+      }
+      try {
+        await write(() => tickets.setLocalOnlySince(ticket.id, at));
+      } catch (error) {
+        report('local only save', error);
+      }
+      // Its queued checks will never run: they go now, so no page counts them as waiting.
+      try {
+        if ((await jobs.cancelQueued(ticket.id)) > 0) post({ type: 'jobs-changed' });
+      } catch (error) {
+        report('queued checks cancel', error);
+      }
+      post({ type: 'ticket-changed', id: ticket.id });
     },
   };
 }

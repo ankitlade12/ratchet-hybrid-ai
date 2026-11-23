@@ -315,6 +315,22 @@ describe('ticket facts', () => {
     expect(fromStart.localOnlySince).toBeNull();
   });
 
+  test('local-only-on cancels the queued checks, so they vanish from the receipt; a finished one stays (D-23)', () => {
+    const view = fold([
+      ...stream(
+        received,
+        { type: 'check.queued', kind: 'cue' },
+        { type: 'check.queued', kind: 'shadow' },
+        { type: 'check.done', kind: 'shadow', result: 'same', answer: ANSWER, urgency: null },
+        { type: 'check.queued', kind: 'device_sample' },
+      ),
+      { kind: 'local-only-on', at: 5000 },
+    ]);
+    expect(view.checks).toEqual({
+      shadow: { state: 'done', reason: null, result: 'same', answer: ANSWER, urgency: null },
+    });
+  });
+
   test('copy records each Copy with its time and whether it counted', () => {
     const view = fold([
       { kind: 'copy', at: 2000, counted: false },

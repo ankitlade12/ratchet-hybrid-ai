@@ -6,6 +6,7 @@
 // as HTML (T-03-04). Fixture mode (interactive false, the front door's docked example panel) draws
 // the panel's form at any width, its text cut at four lines, with no toggle, no New ticket and no
 // focusable control (UI-SPEC §2). Fixture-safe: no Firebase or router import.
+import type { ComponentChildren } from 'preact';
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { formatCount, formatTime } from './format.ts';
 import type { WorkspaceView } from './view-model.ts';
@@ -19,6 +20,8 @@ export type TicketViewProps = {
   // Fixture mode: false draws the ticket with no control (UI-SPEC §2). Defaults to true.
   interactive?: boolean;
   onNewTicket?(): void;
+  // The Local only switch while this ticket is current (W14, plan 03-13), beside New ticket.
+  localOnlySwitch?: ComponentChildren;
 };
 
 // The injection notice's names for the router's pattern IDs (W5).
@@ -48,6 +51,7 @@ export function TicketView({
   purged,
   interactive = true,
   onNewTicket,
+  localOnlySwitch,
 }: TicketViewProps) {
   const id = useId();
   const text = useRef<HTMLDivElement>(null);
@@ -136,6 +140,7 @@ export function TicketView({
       )}
       {interactive && (
         <div class="ticket-actions">
+          {localOnlySwitch}
           <button
             type="button"
             class="button button-secondary"

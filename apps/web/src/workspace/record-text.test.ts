@@ -321,7 +321,8 @@ describe('the no-answer blocks (W6)', () => {
       kind: 'local-only',
       title: 'Local only needs on-device AI',
       body: 'This ticket is Local only, and on-device AI isn’t available right now, so nothing ran. To use the cloud, start over with Local only off.',
-      action: null,
+      // Plan 03-13: the start-over action (WINDOWS entry 12).
+      action: { label: 'Turn off Local only and start over', does: 'start-over', style: 'button' },
       tone: 'neutral',
     });
   });

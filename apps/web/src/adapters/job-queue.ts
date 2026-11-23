@@ -54,6 +54,9 @@ export type IdbJobQueue = JobQueue & {
   // The earliest time a queued job falls due or a lease runs out, of one lane or of any, or null
   // with no such row.
   earliestNotBefore(lane?: JobLane): Promise<number | null>;
+  // Plan 03-13 (D-23): deletes the ticket's queued rows once it turned Local only, so no page
+  // counts them as waiting; a leased row is left to its claim's fence. Returns how many went.
+  cancelQueued(ticketId: string): Promise<number>;
 };
 
 // The delay before a failed job's next attempt (research A2): 30 s doubling per attempt up to 5
@@ -116,6 +119,21 @@ export function createIdbJobQueue(
     // One readwrite transaction over jobs and tickets that awaits only IndexedDB requests (idb:
     // anything else between the start and the end closes the transaction). A job whose ticket is
     // gone, finalized, on another revision or Local only is deleted, never run (D-14, D-23).
+    async cancelQueued(ticketId) {
+      const tx = db.transaction('jobs', 'readwrite');
+      void tx.done.catch(() => {});
+      let removed = 0;
+      let cursor = await tx.store.index('ticketId').openCursor(ticketId);
+      while (cursor !== null) {
+        if (asJob(cursor.value)?.state === QUEUED) {
+          await cursor.delete();
+          removed += 1;
+        }
+        cursor = await cursor.continue();
+      }
+      await tx.done;
+      return removed;
+    },
     async claimNext(owner, lane, now) {
       const tx = db.transaction(['jobs', 'tickets'], 'readwrite');
       void tx.done.catch(() => {});

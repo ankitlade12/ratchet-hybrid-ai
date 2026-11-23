@@ -407,6 +407,16 @@
   color: var(--color-caution-ink);
 }
 
+/* W14's Local only note is neutral (§9.7): the surface with a hairline, its first sentence strong. */
+.ticket-note.is-neutral {
+  background: var(--color-surface);
+  border: var(--rule-hair);
+}
+
+.ticket-note.is-neutral strong {
+  font-weight: var(--weight-strong);
+}
+
 /* The Confirm row (W6, W12). */
 .confirm-row {
   display: grid;

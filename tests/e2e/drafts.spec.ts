@@ -429,7 +429,8 @@ test('a Copy within 5 s of the answer is kept on the ticket but doesn’t review
   await expect(
     card.getByText('Text sent to the cloud for the draft', { exact: true }),
   ).toBeVisible();
-  await expect(card.getByText('Nano’s drafts: learning (n=0)', { exact: true })).toBeVisible();
+  // Line 3's words wrap around the kept "?", so the line is read whole.
+  await expect(card.locator('.receipt-trust')).toContainText('Nano’s drafts: learning (n=0)');
 
   await card.getByRole('button', { name: /^Copy draft/ }).click();
   await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();

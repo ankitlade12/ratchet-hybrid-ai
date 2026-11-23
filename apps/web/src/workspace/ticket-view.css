@@ -43,6 +43,10 @@
 .ticket-actions {
   display: flex;
   flex-wrap: wrap;
+  /* With the Local only switch (W14), the row reads as the paste well's footer: the switch and its
+     helper at the start, "New ticket" at the end, top-aligned, wrapping on narrow widths. */
+  justify-content: flex-end;
+  align-items: flex-start;
   gap: var(--space-2);
 }
 

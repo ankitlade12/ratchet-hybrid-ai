@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import {
   kindsPhrase,
   line3Text,
+  localOnlyNote,
   type ReceiptInput,
   receiptLines,
   receiptSentence,
@@ -19,11 +20,14 @@ import {
   doubleChecked,
   FRESH,
   gate,
+  ledger,
   offlineAnswer,
   PRACTICING,
   received,
   retrieved,
   routed,
+  START,
+  sent,
   snapshot,
   TRUSTED,
   trustAt,
@@ -412,5 +416,53 @@ describe('the sentence form (W7d)', () => {
       expect(sentence).toMatch(/[.…]$/);
       expect(sentence).not.toMatch(/\(n=|%| · /);
     }
+  });
+});
+
+// W14 (plan 03-13; D-23): Local only turned on mid-ticket, with the honest "already sent".
+describe('Local only turned on mid-ticket (W14, R15)', () => {
+  const at = (minutes: number) => new Date(2026, 10, 23, 10, minutes).getTime();
+  const now = at(50);
+
+  test('the note names when, what was sent before and when; the receipt reads R15', () => {
+    const view = cloudAnswered({
+      extra: [
+        ledger(sent('triage', at(41)), sent('draft', at(42))),
+        { kind: 'local-only-on', at: at(45) },
+      ],
+    });
+    expect(localOnlyNote(view, now)).toBe(
+      'Local only from 10:45 AM. Already sent before that: triage and the draft, 10:41 AM and 10:42 AM.',
+    );
+    expect(lines(view).line2.text).toBe(
+      'Text sent to the cloud for triage and the draft before you turned on Local only. Nothing more will be sent.',
+    );
+  });
+
+  test('sends in the same minute name the time once', () => {
+    const view = cloudAnswered({
+      extra: [
+        ledger(sent('triage', at(41)), sent('draft', at(41) + 20_000)),
+        { kind: 'local-only-on', at: at(45) },
+      ],
+    });
+    expect(localOnlyNote(view, now)).toBe(
+      'Local only from 10:45 AM. Already sent before that: triage and the draft, 10:41 AM.',
+    );
+  });
+
+  test('with nothing sent, it says so, and the receipt says the text stayed here (local only)', () => {
+    const view = deviceVerified(TRUSTED, [{ kind: 'local-only-on', at: at(45) }]);
+    expect(localOnlyNote(view, now)).toBe(
+      'Local only from 10:45 AM. Nothing was sent to the cloud.',
+    );
+    expect(lines(view).line2.text).toBe('Text stayed on this device (local only)');
+  });
+
+  test('a ticket Local only from the start has no note', () => {
+    expect(
+      localOnlyNote(viewOf([received({ localOnly: true })], { localOnly: true }), START),
+    ).toBeNull();
+    expect(localOnlyNote(deviceVerified(), now)).toBeNull();
   });
 });
