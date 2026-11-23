@@ -108,6 +108,44 @@ describe('links, email addresses and phone numbers not in the ticket (D-12, Pitf
   });
 });
 
+// "In the ticket" is a whole value the ticket holds, never a piece of one: a domain with a letter
+// cut off, the end of an address or a number cut short is another value (code review B WR-04).
+describe('a value is in the ticket only whole', () => {
+  const HELD =
+    'Order help\nThe order page is northwind.com. Write to odile.b@hollisgrey.example or call +1 (415) 555-0142.';
+
+  test('a domain the ticket names, cut short, is flagged', () => {
+    const draft = 'Please visit northwind.co for the status.';
+    expect(draftFlags(draft, HELD)).toEqual([at(draft, 'url', 'northwind.co')]);
+  });
+
+  test('an address that is the end of the ticket’s address is flagged', () => {
+    const draft = 'You can write to b@hollisgrey.example any time.';
+    expect(draftFlags(draft, HELD)).toEqual([at(draft, 'email', 'b@hollisgrey.example')]);
+  });
+
+  test('a phone number cut short is flagged; with or without its +country code it is the same', () => {
+    const draft = 'Call 555-0142, or (415) 555-0142.';
+    expect(draftFlags(draft, HELD)).toEqual([at(draft, 'phone', '555-0142')]);
+    expect(draftFlags('Call +1 (415) 555-0142.', 'Call me at (415) 555-0142.')).toEqual([]);
+    // Three digits in front without a "+" are an area code, not a country code.
+    const local = 'Call 555-0142.';
+    expect(draftFlags(local, 'Call me at (415) 555-0142.')).toEqual([
+      at(local, 'phone', '555-0142'),
+    ]);
+  });
+
+  test('the ticket’s own values pass whole, and so does the bare domain of a link it holds', () => {
+    expect(
+      draftFlags(
+        'See northwind.com, write to odile.b@hollisgrey.example or call +1 (415) 555-0142.',
+        HELD,
+      ),
+    ).toEqual([]);
+    expect(draftFlags('Start at www.northwind.example.', TICKET)).toEqual([]);
+  });
+});
+
 describe('the check’s words (UI-SPEC W11)', () => {
   const flag = (kind: DraftFlag['kind'], text: string): DraftFlag => ({
     kind,

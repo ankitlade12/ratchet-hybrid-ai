@@ -2,9 +2,12 @@
 // model call. It flags every unfilled [placeholder] (D-10's house rules leave one wherever a fact
 // isn't in the ticket), and every link, email address and phone number in the draft that the ticket
 // the agent pasted doesn't hold, so an injected or invented one can't slip into the reply unnoticed.
-// "In the ticket" is read from the ticket text the agent can see after normalizeForMatch, a link
-// without its scheme or www., and a phone number by its digits. Pure and fixture-safe: values only
-// from the router's dependency-free clean module, by relative path.
+// "In the ticket" means a whole value the ticket text holds, read with the draft's own patterns and
+// compared whole, never as a piece of a longer one (code review B WR-04): an address after
+// normalizeForMatch, a link without its scheme, www. or trailing slash (a bare domain also passes
+// when the ticket links to a page on it), and a phone number by its digits, with or without a
+// "+" country code in front. Pure and fixture-safe: values only from the router's dependency-free
+// clean module, by relative path.
 import { normalizeForMatch } from '../../../../packages/router/src/prompts/clean.ts';
 import { formatCount } from './format.ts';
 
@@ -61,6 +64,11 @@ function linkCore(link: string): string {
   );
 }
 
+// A link's domain: its core up to the first path, query or fragment.
+function hostOf(core: string): string {
+  return core.split(/[/?#]/, 1)[0] ?? core;
+}
+
 function digitsOf(text: string): string {
   return text.replace(/\D/g, '');
 }
@@ -72,39 +80,67 @@ function phoneDigits(text: string): string | null {
   return ISO_DATE.test(text) ? null : digits;
 }
 
-// The same number, with or without a country code in front.
-function sameNumber(a: string, b: string): boolean {
-  return a.endsWith(b) || b.endsWith(a);
+// A phone number by its digits, and whether it is written with a "+" country code.
+type Phone = { digits: string; international: boolean };
+
+// The same number: the same digits, or one written with a "+" country code of 1 to 3 digits in
+// front of the other's own digits. Never one cut short: "555-0142" is not "+1 (415) 555-0142".
+function sameNumber(a: Phone, b: Phone): boolean {
+  if (a.digits === b.digits) return true;
+  const [long, short] = a.digits.length > b.digits.length ? [a, b] : [b, a];
+  const extra = long.digits.length - short.digits.length;
+  return (
+    long.international && !short.international && extra <= 3 && long.digits.endsWith(short.digits)
+  );
+}
+
+type Values = { emails: Span[]; links: Span[]; phones: (Span & Phone)[] };
+
+// The email addresses, links and phone numbers a text holds, by one set of rules for the draft and
+// the ticket: addresses first, so an address's domain is never a link too; then links with a scheme
+// or www., so a bare domain inside one is never a second link; then phone numbers outside both.
+function valuesIn(text: string): Values {
+  const emails = spans(EMAIL, text).map(trimmed);
+  const taken: Span[] = [...emails];
+  const links: Span[] = [];
+  for (const pattern of [SCHEME_URL, BARE_DOMAIN]) {
+    for (const span of spans(pattern, text).map(trimmed)) {
+      if (overlaps(span, taken)) continue;
+      taken.push(span);
+      links.push(span);
+    }
+  }
+  const phones: (Span & Phone)[] = [];
+  for (const span of spans(PHONE, text)) {
+    const digits = phoneDigits(span.text);
+    if (digits === null || overlaps(span, taken)) continue;
+    phones.push({ ...span, digits, international: span.text.startsWith('+') });
+  }
+  return { emails, links, phones };
 }
 
 export function draftFlags(draftText: string, ticketText: string): DraftFlag[] {
-  const ticket = normalizeForMatch(ticketText);
-  const ticketPhones = spans(PHONE, ticketText)
-    .map((span) => phoneDigits(span.text))
-    .filter((digits) => digits !== null);
+  const ticket = valuesIn(ticketText);
+  const emails = new Set(ticket.emails.map((span) => normalizeForMatch(span.text)));
+  const links = new Set(ticket.links.map((span) => linkCore(span.text)));
+  const hosts = new Set([...links].map(hostOf));
   const flags: DraftFlag[] = [];
   for (const span of spans(PLACEHOLDER_PATTERN, draftText)) {
     flags.push({ kind: 'placeholder', ...span });
   }
-  // Addresses first, so an address's domain is never a link too; then links with a scheme or www.,
-  // so a bare domain inside one is never a second link.
-  const taken: Span[] = [];
-  for (const span of spans(EMAIL, draftText).map(trimmed)) {
-    taken.push(span);
-    if (!ticket.includes(normalizeForMatch(span.text))) flags.push({ kind: 'email', ...span });
+  const draft = valuesIn(draftText);
+  for (const span of draft.emails) {
+    if (!emails.has(normalizeForMatch(span.text))) flags.push({ kind: 'email', ...span });
   }
-  for (const pattern of [SCHEME_URL, BARE_DOMAIN]) {
-    for (const span of spans(pattern, draftText).map(trimmed)) {
-      if (overlaps(span, taken)) continue;
-      taken.push(span);
-      if (!ticket.includes(linkCore(span.text))) flags.push({ kind: 'url', ...span });
+  for (const span of draft.links) {
+    const core = linkCore(span.text);
+    const bare = hostOf(core) === core;
+    if (!links.has(core) && !(bare && hosts.has(core))) flags.push({ kind: 'url', ...span });
+  }
+  for (const { start, end, text, ...number } of draft.phones) {
+    if (!ticket.phones.some((known) => sameNumber(known, number))) {
+      flags.push({ kind: 'phone', start, end, text });
     }
-  }
-  for (const span of spans(PHONE, draftText)) {
-    const digits = phoneDigits(span.text);
-    if (digits === null || overlaps(span, taken)) continue;
-    if (!ticketPhones.some((known) => sameNumber(known, digits)))
-      flags.push({ kind: 'phone', ...span });
   }
   return flags.sort((a, b) => a.start - b.start || a.end - b.end);
 }
