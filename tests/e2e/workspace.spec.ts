@@ -108,6 +108,27 @@ test.describe('the empty panel’s first viewport holds the samples', () => {
   }
 });
 
+// A judge's cloud-only browser, with no test band: the strip wraps and Local only gives its
+// reason, and all five samples still sit in the first viewport (amendment A4).
+test('a cloud-only panel at 360 × 800 with no test band shows all five samples whole', async ({
+  page,
+  context,
+}) => {
+  await context.route(/^https?:\/\/(?!localhost[:/])/, (route) => route.abort());
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/app?surface=panel');
+  await expect(page.getByText('On-device AI not available here').first()).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Local only' })).toBeVisible();
+  await expect(page.getByText(BAND, { exact: true })).toHaveCount(0);
+  const rows = page.getByRole('region', { name: 'Or try a sample ticket' }).getByRole('button');
+  await expect(rows).toHaveCount(5);
+  expect(
+    await rows.evaluateAll((buttons) =>
+      buttons.every((button) => button.getBoundingClientRect().bottom <= innerHeight),
+    ),
+  ).toBe(true);
+});
+
 test.describe('a Workspace chunk that fails to load', () => {
   // The service worker would answer a reload from its precache, which page.route cannot see.
   test.use({ serviceWorkers: 'block' });

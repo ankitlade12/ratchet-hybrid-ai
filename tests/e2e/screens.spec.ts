@@ -483,8 +483,11 @@ test.describe('the empty Workspace (SS01, SS02, SS20)', () => {
         script: { availability: 'unavailable', calls: [] },
       });
       await page.goto(app(v));
-      await expect(page.getByText(/^This browser can’t run on-device AI/)).toBeVisible();
+      const line = page.getByText(/^This browser can’t run on-device AI/);
+      await expect(line).toBeVisible();
       await shot(page, 'SS02', v);
+      // The cloud-only line now follows the samples (amendment A4): a second capture shows it.
+      await shot(page, 'SS02', v, { suffix: 'hints', focus: line, block: 'center' });
       await context.close();
     }
   });
