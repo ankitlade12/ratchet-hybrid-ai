@@ -699,6 +699,37 @@ test('a clipboard that refuses the draft selects it, and copying all of it by ha
   await expect(card.getByText(/^Couldn’t copy automatically/)).toHaveCount(0);
 });
 
+// Copy anyway into a clipboard that refuses it: the fallback's selected draft keeps focus, so ⌘C
+// copies it; Copy draft takes focus back only when nothing else has it (code review B WR-10).
+test('Copy anyway into a refused clipboard leaves focus in the selected draft', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      value: () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError')),
+    });
+  });
+  await script(page, {
+    availability: 'unavailable',
+    calls: [
+      { task: 'triage', tier: 'cloud', text: KETTLE, chunks: 2, delayMs: 20 },
+      { task: 'draft', tier: 'cloud', text: FLAGGED_DRAFT, chunks: 2, delayMs: 20 },
+    ],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  const card = page.getByRole('region', { name: 'Draft reply' });
+  const editor = card.getByRole('textbox', { name: 'Draft reply' });
+  await expect(editor).toHaveValue(FLAGGED_DRAFT);
+  await card.getByRole('button', { name: /^Copy draft/ }).click();
+  await card.getByRole('button', { name: 'Copy anyway' }).click();
+  await expect(card.getByText(/^Couldn’t copy automatically\./)).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(editor).toBeFocused();
+  expect(await selectedText(page)).toBe(FLAGGED_DRAFT);
+});
+
 test('Regenerate over an edited draft asks first, and Keep my draft keeps the edit (W11)', async ({
   page,
 }) => {

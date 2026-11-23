@@ -264,6 +264,16 @@ function useDraftTrust(view: WorkspaceView, runtime: DraftCardProps['runtime']) 
   return snapshot;
 }
 
+// Focus back on the control an inline confirm gave way to, in the next frame, unless something
+// else has taken it meanwhile: the clipboard fallback's selected draft keeps it (code review B
+// WR-10).
+function refocus(target: { current: HTMLElement | null }): void {
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) target.current?.focus();
+  });
+}
+
 function Chevron() {
   return (
     <svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -424,7 +434,7 @@ function Card({
     if (acknowledged) {
       setAccepted(key);
       // "Copy anyway" goes with the click; focus goes to Copy draft, back in its place.
-      requestAnimationFrame(() => copyButton.current?.focus());
+      refocus(copyButton);
     }
     setConfirming(false);
     setBusy(true);
@@ -472,7 +482,7 @@ function Card({
     }
     setReplacing(false);
     // The confirm goes with the click; focus goes to Regenerate, back in its place.
-    if (confirmed) requestAnimationFrame(() => regenerateButton.current?.focus());
+    if (confirmed) refocus(regenerateButton);
     void runtime.regenerateDraft();
   }
 
