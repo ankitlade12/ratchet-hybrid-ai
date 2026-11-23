@@ -778,7 +778,9 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   // page's own writes, then keeps the store at its cap, and resolves with the tickets that lost
   // their text. The store refuses a ticket that is open, has a jobs row or is current on any
   // surface; a finalized one refused is asked again later. A ticket that lost its text is dropped
-  // from this router, so no later save brings its text back, and the other pages hear of it.
+  // from this router, so it keeps no copy of the text to send or save, and the other pages hear of
+  // it. One this page is still working on (its draft streaming, Nano's practice sample) is dropped
+  // once that work ends (code review CR-02); meanwhile the store takes no text back into its row.
   function retire(ids: Iterable<string>): Promise<string[]> {
     const batch = [...new Set(ids)];
     const run = retiring.then(async () => {
@@ -805,7 +807,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       }
       for (const id of [...gone, ...evicted]) {
         retained.delete(id);
-        router.evict(id);
+        if (!router.evict(id) && working.has(id)) changedMeanwhile.add(id);
         post({ type: 'ticket-changed', id });
       }
       if (gone.length > 0 || evicted.length > 0) void refreshRecent();

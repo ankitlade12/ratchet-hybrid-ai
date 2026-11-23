@@ -159,20 +159,23 @@ export function createIdbTicketStore(
       if (event.ticketId !== ticketId)
         throw new TypeError('appendEvent: the event names another ticket');
       return change(ticketId, (row) => {
+        // A purged row takes no text back (code review CR-02): a draft still streaming when the
+        // purge ran lands with its text blank.
+        const incoming = row.purged ? withoutDraftText(event) : event;
         // A draft streams in many small pieces (plan 03-13): a piece that follows another within
         // DELTA_WINDOW_MS of that one's start joins it, so the log keeps about four a second.
         const last = row.events.at(-1);
         if (
-          event.type === 'draft.delta' &&
+          incoming.type === 'draft.delta' &&
           last?.type === 'draft.delta' &&
-          event.at >= last.at &&
-          event.at - last.at < DELTA_WINDOW_MS
+          incoming.at >= last.at &&
+          incoming.at - last.at < DELTA_WINDOW_MS
         ) {
-          const joined: TicketEvent = { ...last, text: last.text + event.text };
+          const joined: TicketEvent = { ...last, text: last.text + incoming.text };
           row.events[row.events.length - 1] = joined;
           return joined;
         }
-        const stored: TicketEvent = { ...event, seq: row.nextSeq };
+        const stored: TicketEvent = { ...incoming, seq: row.nextSeq };
         row.nextSeq += 1;
         row.events.push(stored);
         if (stored.type === 'finalized') row.state = 'finalized';
@@ -192,10 +195,12 @@ export function createIdbTicketStore(
       return (await read(ticketId))?.sends ?? [];
     },
     // A context whose router held the ticket from before never moves it back a revision or turns
-    // Local only off, its row's Local only time included (code review CR-01).
+    // Local only off, its row's Local only time included (code review CR-01). A purged row takes no
+    // text back (CR-02): a draft or Nano sample still running when the purge ran saves blank.
     async saveState(snapshot) {
       await change(snapshot.ticketId, (row) => {
-        row.routing = mergeSnapshot(row.routing, snapshot, (row.localOnlySince ?? null) !== null);
+        const routing = mergeSnapshot(row.routing, snapshot, (row.localOnlySince ?? null) !== null);
+        row.routing = row.purged ? withoutText(routing) : routing;
         if (snapshot.finalized) row.state = 'finalized';
       });
     },
@@ -297,8 +302,10 @@ export function createIdbTicketStore(
     },
     async saveDraftEdit(ticketId, text, at) {
       await change(ticketId, (row) => {
-        row.draftEdit = text;
-        row.draftEditAt = text === null ? null : at;
+        // A purged row keeps no edit of the draft whose text it lost (CR-02).
+        const kept = row.purged ? null : text;
+        row.draftEdit = kept;
+        row.draftEditAt = kept === null ? null : at;
       });
     },
   };
@@ -338,24 +345,33 @@ function draftText(event: TicketEvent): string | null {
   return event.type === 'draft.delta' || event.type === 'draft.done' ? event.text : null;
 }
 
+// The event with any draft text it carries blanked; who drafted, why and when stay.
+function withoutDraftText(event: TicketEvent): TicketEvent {
+  return event.type === 'draft.delta' || event.type === 'draft.done'
+    ? { ...event, text: '' }
+    : event;
+}
+
+// The snapshot without the ticket's text and the text made from it: the input's text, the cleaned
+// text, the device prompt and the draft's text. Its labels and the draft's tier and times stay.
+function withoutText(routing: TicketSnapshot): TicketSnapshot {
+  return {
+    ...routing,
+    input: { ...routing.input, text: '' },
+    cleaned: '',
+    ...(routing.devicePrompt === undefined ? {} : { devicePrompt: '' }),
+    ...(routing.draft === undefined ? {} : { draft: { ...routing.draft, text: '' } }),
+  };
+}
+
 // The row without the ticket's text and the text made from it, the draft's included; its labels,
 // log, ledger and who drafted it, why and when stay.
 function blanked(row: TicketRow): TicketRow {
-  const { routing } = row;
   return {
     ...row,
     text: '',
-    events: row.events.map((event) => (draftText(event) === null ? event : { ...event, text: '' })),
-    routing:
-      routing === null
-        ? null
-        : {
-            ...routing,
-            input: { ...routing.input, text: '' },
-            cleaned: '',
-            ...(routing.devicePrompt === undefined ? {} : { devicePrompt: '' }),
-            ...(routing.draft === undefined ? {} : { draft: { ...routing.draft, text: '' } }),
-          },
+    events: row.events.map(withoutDraftText),
+    routing: row.routing === null ? null : withoutText(row.routing),
     draftEdit: null,
     draftEditAt: null,
     purged: true,

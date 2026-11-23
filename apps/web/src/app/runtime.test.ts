@@ -1088,6 +1088,114 @@ describe('text retention (D-13)', () => {
     );
   });
 
+  // Code review CR-02: the purge runs when the agent moves on, and work for the ticket may still be
+  // running in this page then: its draft streaming, or Nano's practice sample on a cloud answer.
+  // That work writes on into the row, and its state in this page's router still holds the text.
+  // The row must take no text back, and the router must let the ticket go once the work ends, so a
+  // Regenerate on the reopened ticket has no text to send.
+  const GRACE = 'Hello Grace, we are sorry your kettle arrived broken.';
+  function heldAdapter(held: (request: ModelRequest) => boolean) {
+    const base = streamingAdapter('available');
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const waiting: ModelRequest[] = [];
+    const adapter: ModelAdapter = {
+      ...base.adapter,
+      async generate(request, io) {
+        if (!held(request)) return base.adapter.generate(request, io);
+        base.calls.push(request);
+        waiting.push(request);
+        // A draft's first piece streams before the agent moves on; the rest comes after.
+        if (request.task === 'draft') io.onText?.('Hello Grace, ', 1);
+        await released;
+        const text = request.task === 'draft' ? GRACE : JSON.stringify(DEVICE);
+        if (request.task === 'draft') io.onText?.(text.slice('Hello Grace, '.length), 2);
+        return {
+          text,
+          source: request.tier === 'device' ? 'on_device' : 'in_cloud',
+          latencyMs: 2,
+          firstTextMs: 1,
+          finishReason: 'STOP',
+          usage: null,
+        };
+      },
+    };
+    return { adapter, calls: base.calls, waiting, release: () => release() };
+  }
+
+  // The purged row holds none of the ticket's or the draft's text; the labels stay.
+  async function expectNoText(db: IDBPDatabase<RatchetDB>, id: string) {
+    const row = await createIdbTicketStore(db, createRealClock()).ticket(id);
+    expect(row).toMatchObject({ text: '', purged: true });
+    expect(row?.routing?.input.text).toBe('');
+    expect(row?.routing?.cleaned).toBe('');
+    const stored = JSON.stringify(row);
+    expect(stored).not.toContain('kettle arrived cracked');
+    expect(stored).not.toContain('Grace');
+  }
+
+  // Reopened from Recent, a Regenerate finds nothing to draft from: no cloud call goes out.
+  async function expectNothingToRegenerate(
+    runtime: WorkspaceRuntime,
+    calls: readonly ModelRequest[],
+    id: string,
+  ) {
+    const before = calls.length;
+    await runtime.openTicket(id);
+    await runtime.regenerateDraft();
+    await runtime.eventsSettled();
+    expect(calls.slice(before)).toEqual([]);
+  }
+
+  test('Confirm, then New ticket while the draft still streams: no text comes back, and the router lets it go (CR-02)', async () => {
+    const model = heldAdapter((request) => request.task === 'draft');
+    const { runtime, db } = await runtimeWith('available', { adapter: model.adapter });
+    const store = createIdbTicketStore(db, runtime.clock);
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await vi.waitFor(() => expect(model.waiting).toHaveLength(1));
+    await confirm(runtime);
+    runtime.newTicket();
+    await vi.waitFor(async () => expect((await store.ticket(id))?.purged).toBe(true));
+    model.release();
+    await vi.waitFor(async () => expect((await store.ticket(id))?.routing?.draft).toBeDefined());
+    await runtime.eventsSettled();
+    await settle();
+    await expectNoText(db, id);
+    expect((await store.ticket(id))?.events.map((event) => event.type)).toContain('draft.done');
+    await expectNothingToRegenerate(runtime, model.calls, id);
+  });
+
+  test('Confirm, then New ticket while Nano’s practice sample still runs: no text comes back, and the router lets it go (CR-02)', async () => {
+    const model = heldAdapter((request) => request.tier === 'device' && request.task === 'triage');
+    const { runtime, db } = await runtimeWith('available', { adapter: model.adapter });
+    const store = createIdbTicketStore(db, runtime.clock);
+    const triaged = runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    // The cloud answers while Nano still practices, and its draft follows.
+    await drafted(runtime);
+    const id = shown(runtime).ticketId;
+    expect(model.waiting).toHaveLength(1);
+    await confirm(runtime);
+    runtime.newTicket();
+    await vi.waitFor(async () => expect((await store.ticket(id))?.purged).toBe(true));
+    model.release();
+    await triaged;
+    await runtime.eventsSettled();
+    await settle();
+    await expectNoText(db, id);
+    expect((await store.ticket(id))?.events.map((event) => event.type)).toContain('device.done');
+    await expectNothingToRegenerate(runtime, model.calls, id);
+  });
+
   test('a job the queue drops for a finished ticket lets its text go after the drain', async () => {
     const { runtime, db } = await runtimeWith('unavailable');
     const store = createIdbTicketStore(db, runtime.clock);

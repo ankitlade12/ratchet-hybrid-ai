@@ -1,3 +1,4 @@
+import { fc, test as property } from '@fast-check/vitest';
 import {
   createMemoryTicketStore,
   LAB_POLICY,
@@ -596,6 +597,105 @@ describe('text retention (D-13)', () => {
     const store = createIdbTicketStore(await database(), clock);
     expect(await store.purge('nope')).toBe(false);
   });
+
+  // Code review CR-02: a draft still streaming, or Nano's practice sample still running, when the
+  // purge ran writes on into the row: its pieces, its draft.done, its snapshot and the agent's edit.
+  // A purged row takes their text blank, and keeps everything else they say.
+  const LATE = 'Hi Grace, here is your refund';
+  const late = {
+    delta: (at: number): TicketEvent => ({
+      v: 1,
+      ticketId: 'T1',
+      seq: 0,
+      at,
+      type: 'draft.delta',
+      text: LATE,
+    }),
+    done: (at: number): TicketEvent => ({
+      v: 1,
+      ticketId: 'T1',
+      seq: 0,
+      at,
+      type: 'draft.done',
+      tier: 'cloud',
+      text: LATE,
+      latencyMs: 900,
+    }),
+    // The snapshot the late work saves: the ticket's text, its cleaned text, the device prompt and
+    // the draft, as the router held them before the purge.
+    snapshot: (): TicketSnapshot => ({
+      ...snapshot('T1', true),
+      devicePrompt: `few-shot prompt with ${ticket().text}`,
+      devicePromptHash: 'hash-of-prompt',
+      devicePromptExamples: 1,
+      draft: {
+        tier: 'cloud',
+        reason: 'auto',
+        promptHash: 'h-draft',
+        text: LATE,
+        textHash: 'hash-of-draft',
+        doneAt: 3_900,
+        latencyMs: 900,
+        regenerations: 0,
+      },
+    }),
+  };
+
+  test('a purged row takes no text back from work still running when it was purged (CR-02)', async () => {
+    const db = await database();
+    const store = await draftedTicket(db);
+    expect(await store.purge('T1')).toBe(true);
+    await store.appendEvent('T1', late.delta(3_700));
+    await store.appendEvent('T1', late.delta(3_800));
+    await store.appendEvent('T1', late.done(3_900));
+    await store.saveState(late.snapshot());
+    await store.saveDraftEdit('T1', `${LATE}, edited`, 4_000);
+    const row = await store.ticket('T1');
+    expect(JSON.stringify(row)).not.toContain('Grace');
+    expect(JSON.stringify(row)).not.toContain('too small');
+    // What the late work says besides its text stays: the pieces, the draft's tier and times.
+    expect(row?.events.slice(-2).map((event) => event.type)).toEqual(['draft.delta', 'draft.done']);
+    expect(row?.routing?.draft).toMatchObject({ tier: 'cloud', doneAt: 3_900, text: '' });
+    expect(row?.routing?.devicePromptHash).toBe('hash-of-prompt');
+    expect(row?.draftEdit).toBeNull();
+    expect(await store.retained()).toEqual([]);
+  });
+
+  property.prop(
+    [
+      fc.array(
+        fc.constantFrom(
+          'delta' as const,
+          'done' as const,
+          'snapshot' as const,
+          'edit' as const,
+          'copy' as const,
+        ),
+        { minLength: 1, maxLength: 8 },
+      ),
+    ],
+    { seed: 4242, numRuns: 40 },
+  )(
+    'whatever late writes reach a purged row, in any order, it holds no text again (CR-02)',
+    async (writes) => {
+      const db = await database();
+      const store = await draftedTicket(db);
+      expect(await store.purge('T1')).toBe(true);
+      let at = 3_700;
+      for (const write of writes) {
+        at += 100;
+        if (write === 'delta') await store.appendEvent('T1', late.delta(at));
+        else if (write === 'done') await store.appendEvent('T1', late.done(at));
+        else if (write === 'snapshot') await store.saveState(late.snapshot());
+        else if (write === 'edit') await store.saveDraftEdit('T1', LATE, at);
+        else await store.recordCopy('T1', { at, counted: true });
+      }
+      const row = await store.ticket('T1');
+      expect(JSON.stringify(row)).not.toContain('Grace');
+      expect(JSON.stringify(row)).not.toContain('too small');
+      expect(await store.retained()).toEqual([]);
+    },
+  );
 
   test('retained() lists the finalized tickets whose text is still on the device', async () => {
     const db = await database();
