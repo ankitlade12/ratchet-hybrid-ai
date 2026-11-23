@@ -82,9 +82,10 @@
   font-weight: var(--weight-strong);
 }
 
-/* A state: its words in its tone's ink, a 1px rule under the caution and critical states that
-   need a mark (finish review W2: no side stripe), and the 8px device dot before "On-device AI
-   ready". */
+/* A state: its words in its tone's ink, and the 8px device dot before "On-device AI ready". A
+   state that needs a mark (paused, offline, cloud blocked) is outlined as the "Example" and
+   "Sample" tags are, a 1px box in its tone's mark colour around the words, with no rule under them:
+   amber words over a rule read as a link (finish verdict 1; UI-SPEC A17). */
 .strip-state {
   display: inline-flex;
   align-items: center;
@@ -109,12 +110,16 @@
   color: var(--color-critical-ink);
 }
 
-.strip-state.has-rule {
-  border-block-end: 1px solid var(--color-caution-mark);
+.strip-state.is-marked {
+  box-sizing: border-box;
+  min-height: 20px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-caution-mark);
+  border-radius: var(--radius);
 }
 
-.strip-state.is-critical.has-rule {
-  border-block-end-color: var(--color-critical-mark);
+.strip-state.is-critical.is-marked {
+  border-color: var(--color-critical-mark);
 }
 
 .strip-dot {

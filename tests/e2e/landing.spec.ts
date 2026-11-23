@@ -316,6 +316,17 @@ test.describe('how it works (SS46)', () => {
     await expect(three.locator('.strip-more')).toHaveText(
       /^Offline\s*2 checks waiting for connection$/,
     );
+    // "Offline" is a state, not a link: outlined as the "Example" tag is, 1px on every side, with
+    // no rule under it (finish verdict 1; UI-SPEC A17).
+    expect(
+      await three
+        .locator('.strip-state', { hasText: /^Offline$/ })
+        .evaluate((element) =>
+          ['Top', 'Right', 'Bottom', 'Left'].map((side) =>
+            getComputedStyle(element).getPropertyValue(`border-${side.toLowerCase()}-width`),
+          ),
+        ),
+    ).toEqual(['1px', '1px', '1px', '1px']);
     await expect(three.locator('.receipt-who')).toHaveText('Answered by Nano on this device');
     await expect(three.locator('.receipt-where')).toHaveText(
       'Text stayed on this device; it will be checked in the cloud when you reconnect',

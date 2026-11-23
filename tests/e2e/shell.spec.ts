@@ -189,6 +189,38 @@ test.describe('the status strip (W1)', () => {
       /On-device AI ready\s*Offline\s*2 checks waiting for connection$/,
       { useInnerText: true },
     );
+
+    // "Offline" is outlined as the "Sample" tag is, 1px in the caution mark (#B57800) on every
+    // side, with no rule or underline under its words; the full-width test band keeps its one
+    // bottom rule (finish verdict 1; UI-SPEC A17).
+    const edges = (element: Element) => {
+      const style = getComputedStyle(element);
+      return {
+        widths: [
+          style.borderTopWidth,
+          style.borderRightWidth,
+          style.borderBottomWidth,
+          style.borderLeftWidth,
+        ],
+        colours: [...new Set([style.borderTopColor, style.borderBottomColor])],
+        underline: style.textDecorationLine,
+      };
+    };
+    expect(await strip.getByText('Offline', { exact: true }).evaluate(edges)).toEqual({
+      widths: ['1px', '1px', '1px', '1px'],
+      colours: ['rgb(181, 120, 0)'],
+      underline: 'none',
+    });
+    expect(
+      (await strip.getByText('2 checks waiting for connection', { exact: true }).evaluate(edges))
+        .widths,
+    ).toEqual(['0px', '0px', '0px', '0px']);
+    expect((await page.locator('.test-band').evaluate(edges)).widths).toEqual([
+      '0px',
+      '0px',
+      '1px',
+      '0px',
+    ]);
   });
 });
 
