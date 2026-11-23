@@ -1,15 +1,22 @@
 import { fc, test } from '@fast-check/vitest';
 import { expect } from 'vitest';
-import type { CapturedError, FinalizeReason, JobDisposition, JobSpec } from '../src/ports.ts';
+import type {
+  CapturedError,
+  DraftReason,
+  FinalizeReason,
+  JobDisposition,
+  JobSpec,
+} from '../src/ports.ts';
 import type { Router } from '../src/runtime/router.ts';
 import { CUE_TEXT, durableRig, MEDIUM } from './durable-rig.ts';
 
-// T-03-18 and D-23 across pages (plan 03-06): two router instances share one set of stores and
-// one durable queue, as the tab and the side panel share one IndexedDB partition. Whatever the
-// order of triages, connectivity flips, Nano availability, duplicate and cross-instance job
-// deliveries and finalizations, a ticket created Local only never produces a check.queued event,
-// a jobs row, a cloud adapter call, a CloudPermit or a ledger entry. Plan 03-13 extends this with
-// Local only turned on mid-ticket and with drafts.
+// T-03-18, T-03-40 and D-23 across pages (plans 03-06, 03-13): two router instances share one set
+// of stores and one durable queue, as the tab and the side panel share one IndexedDB partition.
+// Whatever the order of triages, connectivity flips, Nano availability, duplicate and
+// cross-instance job deliveries, finalizations, drafts and Regenerates, and Local only turned on
+// mid-ticket from either instance: a ticket created Local only never produces a check.queued event,
+// a jobs row, a cloud adapter call, a CloudPermit or a ledger entry, and a ticket turned Local only
+// produces none of them after it was turned on (a row queued before is cancelled when it is run).
 const TICKETS = ['T0', 'T1', 'T2', 'T3'] as const;
 const on = fc.constantFrom('a' as const, 'b' as const);
 const stepArb = fc.oneof(
@@ -36,6 +43,14 @@ const stepArb = fc.oneof(
     reason: fc.constantFrom<FinalizeReason>('confirmed', 'corrected', 'copied'),
   }),
   fc.record({ kind: fc.constant('wait' as const), ms: fc.constantFrom(1, 6_000, 30_001, 300_001) }),
+  // Plan 03-13: Local only turned on mid-ticket, and drafts and Regenerates, from either instance.
+  fc.record({ kind: fc.constant('localOnly' as const), ticket: fc.nat(TICKETS.length - 1), on }),
+  fc.record({
+    kind: fc.constant('draft' as const),
+    ticket: fc.nat(TICKETS.length - 1),
+    on,
+    reason: fc.constantFrom<DraftReason>('auto', 'retry', 'regenerate'),
+  }),
 );
 const cloudArb = fc.constantFrom('ok', '500', '429', '402', 'timeout');
 const runArb = fc.record({
@@ -75,8 +90,21 @@ async function runSequence(run: Run) {
   const isPrivate = (ticketId: string) =>
     run.localOnly[(TICKETS as readonly string[]).indexOf(ticketId)] === true;
   const rowsSeen: JobSpec[] = [];
+  // Where each ticket stood when Local only was turned on for it: everything after is checked.
+  const cuts = new Map<
+    string,
+    { events: number; requests: number; permits: number; enqueued: number; sends: number }
+  >();
+  // Runs of a job whose ticket was already turned Local only, with what they emitted.
+  const lateRuns: { disposition: JobDisposition; emitted: number }[] = [];
   const deliver = async (target: Router, job: JobSpec): Promise<JobDisposition> => {
+    const late = cuts.has(job.ticketId);
+    const from = r.events.length;
     const disposition = await r.run(target, job);
+    if (late) {
+      const emitted = r.events.slice(from).filter((event) => event.ticketId === job.ticketId);
+      lateRuns.push({ disposition, emitted: emitted.length });
+    }
     r.jobs.settle(job, disposition);
     return disposition;
   };
@@ -141,6 +169,27 @@ async function runSequence(run: Run) {
       case 'wait':
         await r.clock.runUntil(r.clock.sleep(step.ms));
         break;
+      case 'localOnly': {
+        const ticketId = TICKETS[step.ticket] ?? 'T0';
+        await r.clock.runUntil(routers[step.on].makeLocalOnly(ticketId, r.sink));
+        // A ticket with nothing saved yet (never triaged) has nothing to turn Local only.
+        const saved = (await r.tickets.loadState(ticketId))?.input.localOnly === true;
+        if (saved && !cuts.has(ticketId)) {
+          cuts.set(ticketId, {
+            events: r.events.length,
+            requests: r.requests.length,
+            permits: r.permits.length,
+            enqueued: r.jobs.enqueued().length,
+            sends: (await r.tickets.sends(ticketId)).length,
+          });
+        }
+        break;
+      }
+      case 'draft': {
+        const ticketId = TICKETS[step.ticket] ?? 'T0';
+        await r.clock.runUntil(routers[step.on].draft(ticketId, { reason: step.reason }, r.sink));
+        break;
+      }
     }
     rowsSeen.push(...r.jobs.rows());
   }
@@ -150,7 +199,7 @@ async function runSequence(run: Run) {
     await deliver(routers.a, job);
     await deliver(routers.b, job);
   }
-  return { r, isPrivate, rowsSeen };
+  return { r, isPrivate, rowsSeen, cuts, lateRuns };
 }
 
 test.prop([runArb], settings)(
@@ -167,6 +216,31 @@ test.prop([runArb], settings)(
     ).toEqual([]);
     expect(r.permits.filter((permit) => isPrivate(permit.ticketId))).toEqual([]);
     for (const ticketId of privateIds) expect(await r.tickets.sends(ticketId)).toEqual([]);
+  },
+  60_000,
+);
+
+test.prop([runArb], settings)(
+  'a ticket turned Local only mid-ticket queues, sends and is permitted nothing more, from either instance',
+  async (run) => {
+    const { r, cuts, lateRuns } = await runSequence(run);
+    for (const [ticketId, cut] of cuts) {
+      const mine = <T extends { ticketId: string }>(items: readonly T[]) =>
+        items.filter((item) => item.ticketId === ticketId);
+      expect(
+        mine(r.events.slice(cut.events)).filter((event) => event.type === 'check.queued'),
+      ).toEqual([]);
+      expect(mine(r.jobs.enqueued().slice(cut.enqueued))).toEqual([]);
+      expect(
+        mine(r.requests.slice(cut.requests)).filter((request) => request.tier === 'cloud'),
+      ).toEqual([]);
+      expect(mine(r.permits.slice(cut.permits))).toEqual([]);
+      expect(await r.tickets.sends(ticketId)).toHaveLength(cut.sends);
+    }
+    // A job queued before is never run: each delivery of it is cancelled, and says nothing.
+    for (const late of lateRuns) {
+      expect(late).toEqual({ disposition: { kind: 'cancelled' }, emitted: 0 });
+    }
   },
   60_000,
 );
@@ -191,4 +265,50 @@ test('the property is not vacuous: a ticket that is not Local only queues and se
   );
   expect(r.permits.some((permit) => permit.ticketId === 'T0')).toBe(true);
   expect(await r.tickets.sends('T0')).toHaveLength(1);
+});
+
+// The mid-ticket property is not vacuous either: without Local only the same Regenerate sends the
+// text to the cloud, and the queued check runs; with it, neither happens.
+test('the mid-ticket property is not vacuous: Local only stops a Regenerate and a queued check that would send', async () => {
+  const base = {
+    localOnly: [false, false, false, false] as [boolean, boolean, boolean, boolean],
+    online: true,
+    shadow: true,
+    trustGate: false,
+    draw: 0,
+    cloud: 'ok' as const,
+  };
+  const triage = {
+    kind: 'triage' as const,
+    ticket: 0,
+    on: 'a' as const,
+    cue: true,
+    available: true,
+    device: 'valid' as const,
+  };
+  const regenerate = {
+    kind: 'draft' as const,
+    ticket: 0,
+    on: 'b' as const,
+    reason: 'regenerate' as const,
+  };
+  const open = await runSequence({ ...base, steps: [triage, regenerate] });
+  expect(
+    open.r.requests.some((request) => request.tier === 'cloud' && request.task === 'draft'),
+  ).toBe(true);
+  expect(
+    open.r.requests.some((request) => request.tier === 'cloud' && request.task !== 'draft'),
+  ).toBe(true);
+  const closed = await runSequence({
+    ...base,
+    steps: [triage, { kind: 'localOnly', ticket: 0, on: 'b' }, regenerate],
+  });
+  expect(closed.r.requests.filter((request) => request.tier === 'cloud')).toEqual([]);
+  expect(closed.r.permits).toEqual([]);
+  expect(closed.lateRuns.length).toBeGreaterThan(0);
+  expect(
+    closed.r.events.filter(
+      (event) => event.type === 'draft.unavailable' && event.reason === 'local_only',
+    ),
+  ).toHaveLength(1);
 });

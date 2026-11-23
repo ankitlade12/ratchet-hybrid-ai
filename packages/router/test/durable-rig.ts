@@ -49,13 +49,17 @@ export type DurableQueue = JobQueue & {
   // A run's disposition committed as the IndexedDB queue does: a finished or cancelled job's row
   // goes, unless a newer revision has taken the slot since.
   settle(job: JobSpec, disposition: JobDisposition): void;
+  // Every job any instance asked to queue, in order (plan 03-13's Local only property).
+  enqueued(): JobSpec[];
 };
 
 export function createDurableMemoryQueue(): DurableQueue {
   const rows = new Map<string, JobSpec>();
+  const log: JobSpec[] = [];
   return {
     durable: true,
     async enqueue(job) {
+      log.push({ ...job });
       const existing = rows.get(job.id);
       // A newer revision's job takes over the slot; the same revision queues nothing twice.
       if (existing === undefined || (existing.revision ?? 0) < (job.revision ?? 0))
@@ -67,6 +71,7 @@ export function createDurableMemoryQueue(): DurableQueue {
       return all;
     },
     rows: () => [...rows.values()].map((job) => ({ ...job })),
+    enqueued: () => log.map((job) => ({ ...job })),
     settle(job, disposition) {
       const row = rows.get(job.id);
       if (disposition.kind !== 'done' && disposition.kind !== 'cancelled') return;

@@ -148,6 +148,8 @@ export type Router = {
   draft(ticketId: string, request: { reason: DraftReason }, sink: EventSink): Promise<void>;
   // Plan 03-12 (D-11): what the agent did with the draft, for draft trust, which is display only.
   draftOutcome(ticketId: string, outcome: DraftOutcomeInput, sink: EventSink): Promise<void>;
+  // Plan 03-13 (D-23, WORK-07): Local only turned on while the ticket is current.
+  makeLocalOnly(ticketId: string, sink: EventSink): Promise<void>;
 };
 
 // The lab's recorded adapter rejects a request it holds no recording for with an error of this name
@@ -1817,7 +1819,21 @@ export function createRouter(deps: RouterDeps): Router {
     });
   }
 
-  return { triage, finalize, laneIdle, runJob, evict, health, warm, draft, draftOutcome };
+  // Contract stub (plan 03-13 Task 3 RED): nothing changes yet.
+  async function makeLocalOnly(_ticketId: string, _sink: EventSink): Promise<void> {}
+
+  return {
+    triage,
+    finalize,
+    laneIdle,
+    runJob,
+    evict,
+    health,
+    warm,
+    draft,
+    draftOutcome,
+    makeLocalOnly,
+  };
 }
 
 // A draft that came back with no text is no draft.
