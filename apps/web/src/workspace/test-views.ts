@@ -376,13 +376,15 @@ export function cloudFailed(status: number | undefined, queued = true): Workspac
 
 // Every answer-label state, with the connectivity it is read under: the receipt, explainer and
 // meter tests, and the scan for internal identifiers, all read this one catalogue.
-export function answerStates(): Record<string, { view: WorkspaceView; online: boolean }> {
+export type AnswerState = { view: WorkspaceView; online: boolean };
+
+export function answerStates() {
   const cue: Step[] = [
     { type: 'check.queued', kind: 'cue' },
     ledger(sent('cue', START + 1_500)),
     { type: 'cloud.send', kind: 'cue', promptHash: 'h-cue' },
   ];
-  return {
+  const states = {
     R1: { view: deviceVerified(), online: true },
     R2: { view: doubleChecked(), online: true },
     R2a: { view: doubleChecked('same'), online: true },
@@ -404,5 +406,6 @@ export function answerStates(): Record<string, { view: WorkspaceView; online: bo
       view: cloudAnswered({ extra: [{ kind: 'local-only-on', at: START + 3_000 }] }),
       online: true,
     },
-  };
+  } satisfies Record<string, AnswerState>;
+  return states;
 }

@@ -42,7 +42,9 @@ test('a scripted cloud answer streams a provisional category, is labeled scripte
     card.getByText('Scripted: answered by Gemini in the cloud', { exact: true }),
   ).toBeVisible();
   await expect(card.getByText('Text sent to the cloud for triage', { exact: true })).toBeVisible();
-  await expect(card.getByText('Why the cloud: the example bank is still filling')).toBeVisible();
+  await expect(
+    card.getByText('Why the cloud: the example bank is still filling', { exact: true }),
+  ).toBeVisible();
 
   await card.getByRole('button', { name: 'Confirm triage' }).click();
   await expect(card.getByText(/^Confirmed \d{1,2}:\d{2} [AP]M$/)).toBeVisible();

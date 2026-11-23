@@ -1,15 +1,17 @@
 // The practice meter (UI-SPEC W10; WORK-10, D-22): on a cloud answer, inside the record card below
 // the receipt, Nano's practice on this device as a card-wide whisker and one line, from the live
-// triage trust snapshot. A live meter reads the trust store on mount and again whenever this
-// ticket's trust changes; a fixture takes its snapshot as a prop. Every word comes from
-// meterLines. Fixture-safe: types from the router and the runtime, values only from
+// triage trust snapshot, with the "Trust" help after its title. A live meter reads the trust store
+// on mount and again whenever this ticket's trust changes; a fixture takes its snapshot as a prop.
+// Every word comes from meterLines. Fixture-safe: types from the router and the runtime, values only from
 // dependency-free modules; with interactive false it holds no focusable control.
 import type { TrustSnapshot } from '@ratchet/router';
 import { useEffect, useId, useState } from 'preact/hooks';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { reportFailure } from '../platform/errors.ts';
+import { recordPolicy } from './explain-text.ts';
+import { formatNeeded } from './format.ts';
 import { meterLines } from './meter-text.ts';
-import { receiptPolicy } from './receipt-text.ts';
+import { TermHelp } from './term-help.tsx';
 import { TrustWhisker } from './trust-whisker.tsx';
 import type { WorkspaceView } from './view-model.ts';
 
@@ -39,7 +41,7 @@ export function PracticeMeter({ view, runtime, snapshot, interactive }: Practice
     };
   }, [runtime, changed]);
 
-  const policy = receiptPolicy(runtime?.policy.snapshot() ?? null);
+  const policy = recordPolicy(runtime?.policy.snapshot() ?? null);
   const meter = meterLines({
     view,
     snapshot: runtime === null ? (snapshot ?? null) : live,
@@ -55,6 +57,11 @@ export function PracticeMeter({ view, runtime, snapshot, interactive }: Practice
     >
       <p class="meter-title">
         <span id={titleId}>{meter.title}</span>
+        <TermHelp
+          term="Trust"
+          values={{ needed: formatNeeded(policy.tau) }}
+          interactive={interactive}
+        />
       </p>
       {meter.whisker !== null && (
         <TrustWhisker

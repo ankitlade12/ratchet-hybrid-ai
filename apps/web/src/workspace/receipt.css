@@ -21,10 +21,11 @@
   overflow-wrap: anywhere;
 }
 
-/* Line 1: the dot and who answered, in the arm's ink. */
+/* Line 1: the dot and who answered, in the arm's ink; the dot sits on the first line when the
+   words wrap. */
 .receipt-who {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-1);
 }
 
@@ -32,8 +33,19 @@
   flex: none;
   width: 8px;
   height: 8px;
+  margin-block-start: 5px;
   border-radius: 50%;
   background: var(--color-rule-strong);
+}
+
+/* A line's "?" stays with its last word, and its 24px box overhangs the 4px gaps between lines
+   instead of pushing them apart. */
+.receipt-keep {
+  white-space: nowrap;
+}
+
+.receipt-line .term-help {
+  margin-block: -3px;
 }
 
 .receipt-who.is-device {
@@ -52,17 +64,46 @@
   background: var(--color-cloud);
 }
 
-/* Line 3: the small whisker, then trust and its tags; it wraps under the whisker when narrow. */
+/* Line 3: the small whisker leads, centred on the first line; trust and its tags wrap beside it. */
 .receipt-trust {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-2);
-  row-gap: var(--space-1);
+  align-items: flex-start;
+  gap: var(--space-2);
 }
 
-.receipt-trust-text {
+.receipt-trust-words {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+/* Tap-to-explain for pointers: the whole receipt toggles the explainer, with a ground wash on
+   hover; the keyboard path is the "Explain this answer" text button at its end, and E. */
+.receipt.is-interactive {
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .receipt.is-interactive:hover {
+    background: var(--color-ground);
+  }
+}
+
+.receipt-explain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: start;
+  margin-block-start: var(--space-1);
+}
+
+.receipt-explain .chevron {
+  flex: none;
+  transition: rotate var(--dur-fast) var(--ease);
+}
+
+.receipt-explain[aria-expanded="true"] .chevron {
+  rotate: 180deg;
 }
 
 /* Calm and neutral tags read in secondary ink; caution tags in caution ink. "Verified" has no
@@ -81,6 +122,10 @@
 .whisker {
   display: block;
   flex: none;
+}
+
+.receipt-trust .whisker {
+  margin-block-start: 2px;
 }
 
 .whisker-axis {
@@ -153,4 +198,61 @@
 
 .meter-action {
   justify-self: start;
+}
+
+/* Tap-to-explain (W8): an inline disclosure inside the card, below the receipt, never a modal. Each
+   block is a small heading and its lines; snippets, notes and the footer read in secondary ink.
+   It fades in over --dur-fast. */
+.explainer {
+  display: grid;
+  gap: var(--space-3);
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: var(--rule-hair);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+  opacity: 1;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+@starting-style {
+  .explainer {
+    opacity: 0;
+  }
+}
+
+.explainer-block {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 72ch;
+}
+
+.explainer-heading {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.explainer-line,
+.explainer-footnote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.explainer-lead {
+  font-weight: var(--weight-strong);
+}
+
+.explainer-quote,
+.explainer-note,
+.explainer-footnote,
+.explainer-block.is-footer .explainer-line {
+  color: var(--color-ink-secondary);
+}
+
+.explainer-skeleton {
+  display: grid;
+  gap: var(--space-1);
 }

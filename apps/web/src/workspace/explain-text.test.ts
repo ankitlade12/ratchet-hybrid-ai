@@ -25,6 +25,7 @@ import { GLOSSARY, type GlossaryTerm, glossaryEntry } from './glossary.ts';
 import { DWELL_SECONDS, meterLines, WATCHDOG_SECONDS } from './meter-text.ts';
 import { receiptLines, receiptSentence } from './receipt-text.ts';
 import {
+  type AnswerState,
   answered,
   answerStates,
   cloudAnswered,
@@ -585,7 +586,7 @@ function forbiddenIn(text: string): string[] {
 
 function allStrings(): string[] {
   const out: string[] = [];
-  const views: { view: WorkspaceView; online: boolean }[] = [
+  const views: AnswerState[] = [
     ...Object.values(answerStates()),
     { view: cloudAnswered({ nano: WRONG, gate2: ['vote_disagreed'] }), online: true },
     { view: cloudAnswered({ gate2: ['vote_no_majority'] }), online: true },

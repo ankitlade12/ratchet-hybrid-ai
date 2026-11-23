@@ -1,0 +1,85 @@
+/* TermHelp (UI-SPEC §9.13), tokens only: a 24px "?" sitting 4px after its term, and a popover of at
+   most 280px, anchored below the "?" and flipped to the side with room. When neither side has room
+   (a "?" mid-line at 320px) it centres under its line across the viewport, so it never leaves the
+   screen. */
+
+.term-help {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: var(--space-1);
+  padding: 0;
+  background: var(--color-surface);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.term-help:hover {
+  background: var(--color-ground);
+}
+
+.term-help:active {
+  background: var(--color-rule);
+}
+
+.term-help.is-static {
+  cursor: default;
+}
+
+.term-help-popover {
+  position-area: block-end span-inline-end;
+  position-try-fallbacks:
+    flip-inline,
+    flip-block,
+    flip-block flip-inline,
+    --term-help-centred;
+  inset: auto;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(280px, 100vw - 2 * var(--space-2));
+  margin: var(--space-1) 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-regular);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: break-word;
+  cursor: auto;
+  opacity: 1;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    overlay var(--dur-fast) allow-discrete,
+    display var(--dur-fast) allow-discrete;
+}
+
+@position-try --term-help-centred {
+  position-area: block-end span-all;
+  margin: var(--space-1) var(--space-2);
+}
+
+@starting-style {
+  .term-help-popover:popover-open {
+    opacity: 0;
+  }
+}
+
+.term-help-title {
+  font-weight: var(--weight-strong);
+}

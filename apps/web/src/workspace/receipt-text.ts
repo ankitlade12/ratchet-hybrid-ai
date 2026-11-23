@@ -3,36 +3,29 @@
 // write-ahead send ledger and its cloud.* events, never from the route or the SDK's reported
 // source; the ledger is conservative, so every entry reads as sent. Line 3 gives trust with its n
 // (the snapshot the route was decided on) and the verification tags, or why the cloud answered.
-// Pure and fixture-safe: types from the router, values only from dependency-free modules.
-import type { Availability, EffectivePolicy, ReasonCode, SendKind } from '@ratchet/router';
-import { POLICY } from '../../../../packages/router/src/policy.ts';
+// The sentence form (W7d) reads the three lines aloud. Pure and fixture-safe: types from the
+// router, values only from dependency-free modules.
+import type { Availability } from '@ratchet/router';
+import {
+  deviceAnswered,
+  joinPhrases,
+  type LedgerKind,
+  type RecordPolicy,
+  sentKinds,
+  shortReason,
+  unverifiedCause,
+} from './explain-text.ts';
 import { formatCount, formatNeeded, formatSeconds } from './format.ts';
-import { CATEGORY_LABELS } from './labels.ts';
 import { isAppCheck } from './record-text.ts';
 import { type TrustNumbers, trustNumbers } from './trust-numbers.ts';
-import type { CloudView, WorkspaceView } from './view-model.ts';
+import type { WorkspaceView } from './view-model.ts';
 
-export type ReceiptPolicy = {
-  tau: number;
-  window: number;
-  cloudDeadlineMs: number;
-  shadowRate: number;
-};
-
-// The policy values the receipt reads: the runtime's clamped snapshot, or with no runtime (fixture
-// mode) the bundled defaults.
-export function receiptPolicy(policy: EffectivePolicy | null): ReceiptPolicy {
-  return {
-    tau: policy?.tau ?? POLICY.trust_tau.default,
-    window: policy?.window ?? POLICY.trust_window.default,
-    cloudDeadlineMs: policy?.cloudDeadlineMs ?? POLICY.cloud_deadline_ms.default,
-    shadowRate: policy?.shadowRate ?? POLICY.shadow_rate.default,
-  };
-}
+export type { LedgerKind } from './explain-text.ts';
+export type ReceiptPolicy = RecordPolicy;
 
 export type ReceiptInput = {
   view: WorkspaceView;
-  policy: ReceiptPolicy;
+  policy: RecordPolicy;
   // The browser's connectivity now: queued cloud work waits for it.
   online: boolean;
   // The scripted test adapter labels every answer (AF-17); null in fixture mode.
@@ -56,9 +49,6 @@ export type ReceiptLines = {
   line3: Line3;
 };
 
-// A ledger entry's kind; drafts join the ledger with plan 03-12.
-export type LedgerKind = SendKind | 'draft';
-
 const KIND_ORDER: readonly LedgerKind[] = ['triage', 'shadow', 'cue', 'draft'];
 const KIND_PHRASES: Readonly<Record<LedgerKind, string>> = {
   triage: 'triage',
@@ -80,12 +70,6 @@ export const CAUTION_TAGS: ReadonlySet<string> = new Set([
 
 const NO_LINE3: Line3 = { whisker: null, text: '', tags: [], help: null };
 
-// "a", "a and b", "a, b and c".
-export function joinPhrases(phrases: readonly string[]): string {
-  if (phrases.length <= 1) return phrases.join('');
-  return `${phrases.slice(0, -1).join(', ')} and ${phrases.at(-1)}`;
-}
-
 // The kinds in W7b's fixed order, each once, except that drafts are counted after a Regenerate:
 // "triage, a double-check and an urgency check", "triage and 2 drafts".
 export function kindsPhrase(kinds: readonly LedgerKind[]): string {
@@ -97,24 +81,10 @@ export function kindsPhrase(kinds: readonly LedgerKind[]): string {
   );
 }
 
-// Every kind the text went to the cloud for: each ledger entry, plus any kind whose cloud.send
-// event arrived before the ledger read did, so line 2 never understates a send (T-03-11).
-export function sentKinds(view: WorkspaceView): LedgerKind[] {
-  const kinds: LedgerKind[] = view.ledger.map((entry) => entry.kind);
-  for (const [kind, cloud] of Object.entries(view.cloud) as [SendKind, CloudView][]) {
-    if (cloud.sent && !kinds.includes(kind)) kinds.push(kind);
-  }
-  return kinds;
-}
-
 const CLOUD_WORK = ['shadow', 'cue', 'cloud_triage'] as const;
 
 function queuedCloudWork(view: WorkspaceView): boolean {
   return CLOUD_WORK.some((kind) => view.checks[kind]?.state === 'queued');
-}
-
-function deviceAnswered(view: WorkspaceView): boolean {
-  return view.answer?.source === 'on_device' || view.answer?.source === 'vote';
 }
 
 // Why the triage a device answer stands in for got no cloud answer once it was sent, or null.
@@ -124,11 +94,6 @@ function triageFailure(view: WorkspaceView, kinds: readonly LedgerKind[]): strin
   if (triage === undefined) return null;
   if (triage.timeoutMs !== null) return `no reply in ${formatSeconds(triage.timeoutMs)}`;
   return triage.unavailable === null ? null : 'request failed';
-}
-
-// The cloud was known down before anything was sent (backoff, a spend cap, App Check).
-function cloudPaused(view: WorkspaceView): boolean {
-  return (view.cloud.triage?.unavailable ?? null) !== null && !sentKinds(view).includes('triage');
 }
 
 // W7a.
@@ -200,50 +165,6 @@ function whereTextWent({ view, online }: ReceiptInput): ReceiptLines['line2'] {
   return { text: `Text sent to the cloud for ${kindsPhrase(kinds)}${later}`, help };
 }
 
-// W8's short forms, for "Why the cloud: …".
-export function shortReason(reason: ReasonCode, view: WorkspaceView): string {
-  switch (reason) {
-    case 'trust_low':
-      return 'Nano is still practicing';
-    case 'bank_too_small':
-      return 'the example bank is still filling';
-    case 'category_demoted': {
-      const category = view.device.category;
-      return category === null
-        ? 'this category is in the cloud for now'
-        : `${CATEGORY_LABELS[category]} tickets are in the cloud for now`;
-    }
-    case 'vote_disagreed':
-      return 'similar past tickets disagreed with Nano';
-    case 'vote_no_majority':
-      return 'similar past tickets had no majority';
-    case 'invalid_output':
-      return 'Nano’s answer was incomplete';
-    case 'ungrounded_value':
-      return 'Nano gave a value that isn’t in the ticket';
-    case 'kill_switch':
-      return 'on-device answers are paused by policy';
-    case 'local_only':
-      return 'Local only';
-    case 'offline':
-      return 'offline';
-    case 'nano_missing':
-      return 'Nano isn’t available in this browser';
-    case 'nano_unavailable':
-      return 'Nano couldn’t run just now';
-    case 'too_long_for_device':
-      return 'the ticket is too long for Nano';
-    case 'cloud_unavailable':
-      return 'the cloud is unavailable';
-    case 'cloud_timeout': {
-      const ms = view.cloud.triage?.timeoutMs ?? null;
-      return ms === null
-        ? 'the cloud didn’t reply in time'
-        : `the cloud didn’t reply in ${formatSeconds(ms)}`;
-    }
-  }
-}
-
 // W7c's trust text: the low end floored, always with n; at n = 0 never the prior's 10%.
 export function trustText(numbers: TrustNumbers, tau: number): string {
   if (numbers.n === 0) return 'no practice yet (n=0)';
@@ -253,22 +174,39 @@ export function trustText(numbers: TrustNumbers, tau: number): string {
     : `practicing: ${numbers.low}% of ${formatNeeded(tau)} (n=${n})`;
 }
 
+// W7c's verification tag for an unverified device answer; line 2 already says it after the cloud
+// timed out or failed once the text was sent.
+function unverifiedTag(view: WorkspaceView): string | null {
+  switch (unverifiedCause(view)?.kind) {
+    case 'local-only':
+      return 'local only, unverified';
+    case 'offline':
+      return 'local, unverified';
+    case 'timeout':
+    case 'failed':
+      return null;
+    default:
+      return 'unverified';
+  }
+}
+
 // W7c's tags for a device answer, in order: how it is verified, the double-check, the cloud.
 function deviceTags({ view, online }: ReceiptInput): string[] {
   const tags: string[] = [];
   const shadow = view.checks.shadow;
-  if (shadow?.state === 'done' && shadow.result === 'changed') tags.push('changed after review');
-  else if (view.answer?.verified === true) tags.push('verified');
-  else if (view.routeReasons.includes('local_only')) tags.push('local only, unverified');
-  else if (view.routeReasons.includes('offline')) tags.push('local, unverified');
-  // Line 2 already says "unverified" after a timeout or a failed request.
-  else if (triageFailure(view, sentKinds(view)) === null) tags.push('unverified');
+  const verification =
+    shadow?.state === 'done' && shadow.result === 'changed'
+      ? 'changed after review'
+      : view.answer?.verified === true
+        ? 'verified'
+        : unverifiedTag(view);
+  if (verification !== null) tags.push(verification);
   if (shadow?.state === 'queued') {
     tags.push(online ? 'double-checking' : 'double-check waits for connection');
   } else if (shadow?.state === 'done' && shadow.result === 'same') {
     tags.push('double-check matched');
   }
-  if (cloudPaused(view)) tags.push('cloud paused');
+  if (unverifiedCause(view)?.kind === 'paused') tags.push('cloud paused');
   return tags;
 }
 
@@ -303,7 +241,7 @@ function trustOrReason(input: ReceiptInput): Line3 {
   if (answer?.source === 'in_cloud' || (streaming && view.routedTier === 'cloud')) {
     const reason = view.routeReasons[0];
     if (reason === undefined) return NO_LINE3;
-    return { ...NO_LINE3, text: `Why the cloud: ${shortReason(reason, view)}` };
+    return { ...NO_LINE3, text: `Why the cloud: ${shortReason(reason, view, policy)}` };
   }
   if (deviceAnswered(view) || (streaming && view.routedTier === 'device')) {
     const trust = view.trustAtRouting;
@@ -330,7 +268,24 @@ export function line3Text(line3: Line3): string {
   return [line3.text, ...line3.tags].filter((part) => part !== '').join(' · ');
 }
 
-// RED stub: the sentence form (W7d) arrives with plan 03-04 Task 2.
-export function receiptSentence(_lines: ReceiptLines): string {
-  return '';
+// W7d's spoken form of one line: " · " reads as a comma, "(n=180)" as "from 180 tickets" and "%"
+// as " percent"; the whisker has no words.
+function spoken(line: string): string {
+  const text = line
+    .replaceAll(' · ', ', ')
+    .replace(
+      / ?\(n=([\d,]+)\)/g,
+      (_, n: string) => ` from ${n} ${n === '1' ? 'ticket' : 'tickets'}`,
+    )
+    .replace(/(\d)%/g, '$1 percent');
+  const sentence = `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+  return /[.…!?]$/.test(sentence) ? sentence : `${sentence}.`;
+}
+
+// The sentence form (W7d): the three lines read as sentences, for screen readers (TS-27).
+export function receiptSentence(lines: ReceiptLines): string {
+  return [lines.line1.text, lines.line2.text, line3Text(lines.line3)]
+    .filter((line) => line !== '')
+    .map(spoken)
+    .join(' ');
 }

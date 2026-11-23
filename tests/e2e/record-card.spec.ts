@@ -233,7 +233,9 @@ test('a cue ticket answered medium shows High? (check pending); Alt+Enter asks f
   });
   await seedTrusted(page, 'billing_charge', BILLING_SEEDS);
   const card = await triage(page, CUE_TICKET);
-  await expect(card.getByText('Scripted: answered by Nano on this device')).toBeVisible();
+  await expect(
+    card.getByText('Scripted: answered by Nano on this device', { exact: true }),
+  ).toBeVisible();
   const chip = card.getByRole('button', { name: 'Urgency: High, check pending. Change urgency' });
   await expect(chip).toBeVisible();
   await expect(chip).toContainText('High? (check pending)');
@@ -424,11 +426,13 @@ test('a device answer escalated to the cloud strikes its provisional chips throu
   await seedTrusted(page, 'damaged_item', DAMAGED_SEEDS);
   const card = await triage(page, KETTLE);
 
-  await expect(card.getByText('Gemini is answering in the cloud…')).toBeVisible();
+  await expect(card.getByText('Scripted: Gemini is answering in the cloud…', { exact: true })).toBeVisible();
   await expect(
     card.getByRole('button', { name: 'Category: Damaged item. Change category' }),
   ).toBeVisible();
-  await expect(card.getByText('Scripted: answered by Gemini in the cloud')).toBeVisible();
+  await expect(
+    card.getByText('Scripted: answered by Gemini in the cloud', { exact: true }),
+  ).toBeVisible();
   expect(
     await page.evaluate(() => (window as Window & { __struck?: string[] }).__struck),
   ).toContain('Category: Wrong item');

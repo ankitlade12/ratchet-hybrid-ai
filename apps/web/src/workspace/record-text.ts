@@ -101,7 +101,7 @@ export function urgencyChip(view: WorkspaceView): UrgencyChipText | null {
 }
 
 // W8's cloud_unavailable causes, and the deadline for a timeout.
-function cloudCause(view: WorkspaceView): string {
+export function cloudCause(view: WorkspaceView): string {
   const triage = view.cloud.triage;
   if (triage?.timeoutMs !== null && triage?.timeoutMs !== undefined) {
     return `it didn’t reply in ${formatSeconds(triage.timeoutMs)}`;

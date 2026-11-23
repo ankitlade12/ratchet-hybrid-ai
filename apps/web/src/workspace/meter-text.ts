@@ -6,11 +6,13 @@
 // fixture-safe: types from the router, values only from dependency-free modules.
 import type { Availability, Category, TrustSnapshot } from '@ratchet/router';
 import { RECOVERY_STREAK } from '../../../../packages/router/src/core/trust.ts';
+import { nanoDetail, shortReason } from './explain-text.ts';
 import { formatCount, formatNeeded, observedZero, plural } from './format.ts';
 import { CATEGORY_LABELS } from './labels.ts';
-import { shortReason } from './receipt-text.ts';
 import { STRAIGHT_CAP, type TrustNumbers, trustNumbers } from './trust-numbers.ts';
-import type { DeviceView, WorkspaceView } from './view-model.ts';
+import type { WorkspaceView } from './view-model.ts';
+
+export { WATCHDOG_SECONDS } from './explain-text.ts';
 
 export type MeterInput = {
   view: WorkspaceView;
@@ -39,24 +41,9 @@ export type MeterLines = {
 export const METER_TITLE = 'Nano practiced on this device';
 const SET_UP = { label: 'Set up on-device AI', href: '/app/settings#on-device-ai' } as const;
 
-// The router's triage watchdog (runtime/lane.ts TRIAGE_WATCHDOG_MS; a test pins them equal) and
-// the Copy dwell (core/finalize.ts MIN_DWELL_MS), in seconds: neither module is fixture-safe.
-export const WATCHDOG_SECONDS = 20;
+// The Copy dwell in seconds (core/finalize.ts MIN_DWELL_MS, which is not fixture-safe; a test pins
+// them equal).
 export const DWELL_SECONDS = 5;
-
-// W8's {detail} for a device call that couldn't run.
-export function nanoDetail(detail: NonNullable<DeviceView['unavailable']>['detail']): string {
-  switch (detail) {
-    case 'watchdog':
-      return `it didn’t answer within ${WATCHDOG_SECONDS} s`;
-    case 'error':
-      return 'Chrome reported an on-device error';
-    case 'zombie':
-      return 'it was still finishing an earlier ticket';
-    case 'missing':
-      return 'on-device AI isn’t available in this browser';
-  }
-}
 
 type NanoState = 'available' | 'downloadable' | 'downloading' | 'unavailable';
 
@@ -84,7 +71,7 @@ function toGo(k: number): string {
 function practiceLine(numbers: TrustNumbers, view: WorkspaceView, tau: number): string {
   if (numbers.trusted) {
     const reason = view.routeReasons[0];
-    const because = reason === undefined ? '' : ` because ${shortReason(reason, view)}`;
+    const because = reason === undefined ? '' : ` because ${shortReason(reason, view, { tau })}`;
     return `${matched(numbers)} · trusted ${numbers.low}% (n=${formatCount(numbers.n)}) · trusted enough, but this ticket went to the cloud${because}`;
   }
   return `${matched(numbers)} · trust ${numbers.low}% of the ${formatNeeded(tau)} needed · ${toGo(numbers.k)}`;
