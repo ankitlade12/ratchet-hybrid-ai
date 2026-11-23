@@ -246,6 +246,56 @@ test('excluding a reviewed ticket from its record card keeps it out, and Setting
   await expect(row.getByRole('button', { name: 'Exclude example' })).toHaveCount(0);
 });
 
+// E11: an exclusion the store couldn't write gives way to the button and its note; focus goes back
+// to the button, never to the page (code review B WR-10).
+test('an exclusion that couldn’t be written leaves focus on Exclude, beside its note', async ({
+  page,
+}) => {
+  await agreeing(page);
+  await page.goto('/app');
+  await confirmAll(page, TICKETS.slice(0, 1));
+  const record = card(page);
+  const exclude = record.getByRole('button', { name: 'Exclude from example bank' });
+  await expect(exclude).toBeVisible();
+  // The examples store refuses the write, as a full or failing disk would.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      this: IDBObjectStore,
+      ...args: [unknown, IDBValidKey?]
+    ) {
+      if (this.name === 'examples') throw new DOMException('The write failed.', 'UnknownError');
+      return put.apply(this, args);
+    };
+  });
+  await exclude.click();
+  await record.getByRole('button', { name: 'Exclude example' }).click();
+  const failed = 'Ratchet couldn’t remove this example. It’s still in the example bank.';
+  await expect(record.getByText(failed, { exact: true })).toBeVisible();
+  await expect(exclude).toBeFocused();
+
+  // The same in Settings' example bank list, whose store refuses the write too.
+  await page.goto('/app/settings');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      this: IDBObjectStore,
+      ...args: [unknown, IDBValidKey?]
+    ) {
+      if (this.name === 'examples') throw new DOMException('The write failed.', 'UnknownError');
+      return put.apply(this, args);
+    };
+  });
+  const row = page
+    .getByRole('region', { name: 'Example bank' })
+    .getByRole('listitem', { name: 'Damaged item' });
+  const action = row.getByRole('button', { name: 'Exclude example' });
+  await action.click();
+  await row.getByRole('button', { name: 'Exclude example' }).click();
+  await expect(row.getByText(failed, { exact: true })).toBeVisible();
+  await expect(action).toBeFocused();
+});
+
 test('a new Chrome version restarts trust with a notice that stays until dismissed, and then for good', async ({
   page,
 }) => {

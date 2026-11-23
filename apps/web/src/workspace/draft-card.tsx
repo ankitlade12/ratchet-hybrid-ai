@@ -287,6 +287,9 @@ function Card({
   const explainerId = useId();
   const card = useRef<HTMLElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
+  // The buttons an inline confirm gives way to: focus goes back to them (code review B WR-10).
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const regenerateButton = useRef<HTMLButtonElement>(null);
   const live = interactive && runtime !== null;
   const draft = view.draft;
   const state = draftCardState(view, purged);
@@ -418,7 +421,11 @@ function Card({
       setConfirming(true);
       return;
     }
-    if (acknowledged) setAccepted(key);
+    if (acknowledged) {
+      setAccepted(key);
+      // "Copy anyway" goes with the click; focus goes to Copy draft, back in its place.
+      requestAnimationFrame(() => copyButton.current?.focus());
+    }
     setConfirming(false);
     setBusy(true);
     // Synchronously inside the click: the runtime writes the clipboard before anything else.
@@ -464,6 +471,8 @@ function Card({
       return;
     }
     setReplacing(false);
+    // The confirm goes with the click; focus goes to Regenerate, back in its place.
+    if (confirmed) requestAnimationFrame(() => regenerateButton.current?.focus());
     void runtime.regenerateDraft();
   }
 
@@ -734,6 +743,7 @@ function Card({
               <div class="draft-actions">
                 {writing && (
                   <button
+                    ref={copyButton}
                     type="button"
                     class="button button-primary"
                     aria-disabled={copyReason === null ? undefined : 'true'}
@@ -755,6 +765,7 @@ function Card({
                   </button>
                 )}
                 <button
+                  ref={regenerateButton}
                   type="button"
                   class="button button-secondary"
                   aria-disabled={regenerateReason === null ? undefined : 'true'}

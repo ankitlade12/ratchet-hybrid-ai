@@ -179,3 +179,22 @@ test('the paste well, the draft editor and a field’s editor are never spellche
     'false',
   );
 });
+
+// "Keep using the cloud" while a ticket is current: the card goes with the click and focus goes to
+// the record, as there is no paste well to take it (code review B WR-10).
+test('Keep using the cloud with a ticket open moves focus to the record, not the page', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'downloadable',
+    calls: [{ task: 'triage', tier: 'cloud', text: ANSWER, chunks: 2, delayMs: 50 }],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  await draftDone(page);
+  const consent = page.getByRole('region', { name: 'Run tickets on this device' });
+  await consent.getByRole('button', { name: 'Keep using the cloud' }).click();
+  await expect(consent).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Triage' })).toBeFocused();
+});

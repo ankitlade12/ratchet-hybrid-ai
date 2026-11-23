@@ -306,8 +306,10 @@ function Card({
     setExcluding('busy');
     const outcome = await onExclude();
     setExcluding(outcome === 'failed' ? 'failed' : 'idle');
-    // The button gave way to "Kept out of the example bank": focus stays on the card.
+    // The button gave way to "Kept out of the example bank": focus stays on the card. One that
+    // couldn't be written comes back beside its note, and focus with it (code review B WR-10).
     if (outcome === 'excluded') card.current?.focus();
+    else requestAnimationFrame(() => excludeButton.current?.focus());
   }
 
   function keepExample() {

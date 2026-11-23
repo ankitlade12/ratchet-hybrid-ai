@@ -397,8 +397,9 @@ export default function Workspace() {
               onEnable={() => void runtime.enableOnDevice()}
               onKeepCloud={() => {
                 void runtime.keepUsingCloud();
-                // The card goes with the click; the keyboard moves on to the paste well.
-                input.current?.focus();
+                // The card goes with the click; the keyboard moves on to the paste well, or with a
+                // ticket open, to its record (code review B WR-10).
+                (input.current ?? document.querySelector<HTMLElement>('.record-card'))?.focus();
               }}
             />
           )}

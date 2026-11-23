@@ -66,6 +66,10 @@ function BankRow({
       onChanged();
       // The action goes with the exclusion; the keyboard stays on this row.
       row.current?.focus();
+    } else {
+      // One that couldn't be written: the action comes back beside its note, and focus with it
+      // (code review B WR-10).
+      requestAnimationFrame(() => action.current?.focus());
     }
   }
 
