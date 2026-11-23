@@ -156,7 +156,8 @@ export type TicketSnapshot = {
   // The trust snapshot the first test read, so a reopened receipt shows the trust its route was
   // decided on (UI-SPEC §20 item 4).
   trustAtRouting: TrustSnapshot | null;
-  // Plan 03-06: an offline cue check queued for reconnect instead of skipped.
+  // Plan 03-06: the cue check was queued while it could not run (offline, or a cloud backoff), for
+  // when it can, instead of skipped. Written only when true.
   cueDeferred?: boolean;
 };
 
@@ -173,11 +174,33 @@ export interface TicketStore {
 // the leased queue that retries background Nano runs is ROUTE-08 in Phase 3. It is in the v1 union
 // now so that Phase 3 needs no v2 (ARCHITECTURE §2 lists it).
 export type JobKind = 'shadow' | 'cue' | 'cloud_triage' | 'device_sample';
-export type JobSpec = { id: string; ticketId: string; kind: JobKind; notBefore: number };
+// The lane a job runs in: the cloud, or the device's one model lane.
+export type JobLane = 'cloud' | 'device';
+export type JobSpec = {
+  id: string;
+  ticketId: string;
+  kind: JobKind;
+  notBefore: number;
+  // Plan 03-06: the triage revision the job belongs to, so any router instance can tell a stale
+  // token from a live one, and the lane it runs in. The router stamps both on every job it queues.
+  revision?: number;
+  lane?: JobLane;
+};
 
-// Used from plan 02-11.
+// What a run of one job came to, for a durable queue to commit (D-14): finished, no longer wanted
+// (a stale revision, a finalized or Local only ticket), due again later, or waiting for connection.
+export type JobDisposition =
+  | { kind: 'done' }
+  | { kind: 'cancelled' }
+  | { kind: 'retry'; notBefore: number }
+  | { kind: 'blocked'; reason: 'offline' };
+
+// Used from plan 02-11. A durable queue (plan 03-06's IndexedDB queue) keeps jobs across pages and
+// reloads: with it the router queues checks that cannot run yet instead of skipping them, and
+// runJob returns instead of sleeping. The lab and Phase 2's rigs never set it.
 export interface JobQueue {
   enqueue(job: JobSpec): Promise<void>;
+  readonly durable?: true;
 }
 
 export type EffectivePolicy = {

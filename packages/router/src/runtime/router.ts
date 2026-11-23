@@ -106,6 +106,8 @@ export type Router = {
   // Drops this instance's state for a ticket, so its next finalize reads the saved snapshot. Keeps
   // it, and returns false, while this instance is triaging or finalizing the ticket.
   evict(ticketId: string): boolean;
+  // RED stub (plan 03-06): the cloud's health as this router holds it.
+  health(): { blockedUntil: number; retry: boolean; shedShadowUntil: number; deviceZombie: boolean };
 };
 
 // The lab's recorded adapter rejects a request it holds no recording for with an error of this name
@@ -1013,7 +1015,8 @@ export function createRouter(deps: RouterDeps): Router {
       }).at;
     }
   }
-  return { triage, finalize, laneIdle, runJob, evict };
+  const health = () => ({ blockedUntil: 0, retry: true, shedShadowUntil: 0, deviceZombie: false });
+  return { triage, finalize, laneIdle, runJob, evict, health };
 }
 
 export async function cueCheckRequest(

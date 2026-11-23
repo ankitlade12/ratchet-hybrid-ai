@@ -1,0 +1,202 @@
+import { createHash } from 'node:crypto';
+import { expect } from 'vitest';
+import type { TicketEvent } from '../src/events.ts';
+import {
+  createMemoryExampleStore,
+  createMemoryTicketStore,
+  createMemoryTrustStore,
+} from '../src/lab/memory-stores.ts';
+import { createVirtualClock } from '../src/lab/virtual-clock.ts';
+import {
+  type Availability,
+  type CapturedError,
+  type EffectivePolicy,
+  type JobQueue,
+  type JobSpec,
+  type ModelAdapter,
+  ModelCallError,
+  type ModelRequest,
+  type RouterConfig,
+  type TriageInput,
+} from '../src/ports.ts';
+import type { TriageAnswer, Urgency } from '../src/prompts/taxonomy.ts';
+import { createRouter, type Router } from '../src/runtime/router.ts';
+
+// Plan 03-06's rig: router instances that share one set of memory stores and one durable queue, as
+// a tab and the side panel share one IndexedDB partition (D-14, D-18). The queue keeps one row per
+// job ID, as the IndexedDB queue does, and a newer revision's job replaces an older one's. Each call
+// to `router()` is a new instance (another page, or this page after a reload).
+export const MEDIUM: TriageAnswer = {
+  category: 'refund_request',
+  urgency: 'medium',
+  sentiment: 'neutral',
+  order_id: '',
+  product: '',
+  customer_name: '',
+  amount: '',
+};
+// "wedding" fires the urgency cue (core/cue.ts), so a medium answer needs a check.
+export const CUE_TEXT = 'Refund before my wedding tomorrow';
+
+export type DurableQueue = JobQueue & {
+  readonly durable: true;
+  // Hands over every queued job, oldest first, and empties the queue.
+  take(): JobSpec[];
+  rows(): JobSpec[];
+};
+
+export function createDurableMemoryQueue(): DurableQueue {
+  const rows = new Map<string, JobSpec>();
+  return {
+    durable: true,
+    async enqueue(job) {
+      const existing = rows.get(job.id);
+      // A newer revision's job takes over the slot; the same revision queues nothing twice.
+      if (existing === undefined || (existing.revision ?? 0) < (job.revision ?? 0))
+        rows.set(job.id, { ...job });
+    },
+    take() {
+      const all = [...rows.values()];
+      rows.clear();
+      return all;
+    },
+    rows: () => [...rows.values()].map((job) => ({ ...job })),
+  };
+}
+
+export type DurableOptions = {
+  // Connectivity as the router reads it when work runs; also each triage's input.online unless
+  // the call says otherwise.
+  online?: boolean;
+  availability?: Availability;
+  device?: TriageAnswer;
+  deviceText?: string;
+  cloudAnswer?: TriageAnswer;
+  cloudUrgency?: Urgency;
+  cloudError?: CapturedError;
+  cloudMs?: number;
+  draw?: () => number;
+  shadow?: boolean;
+  // The trust gate on: with an empty trust store every online ticket goes to the cloud.
+  trustGate?: boolean;
+};
+
+export function durableRig(options: DurableOptions = {}) {
+  const clock = createVirtualClock();
+  const tickets = createMemoryTicketStore();
+  const examples = createMemoryExampleStore();
+  const trust = createMemoryTrustStore({ window: 200 });
+  const jobs = createDurableMemoryQueue();
+  const events: TicketEvent[] = [];
+  const requests: ModelRequest[] = [];
+  const settings = { ...options, online: options.online ?? true };
+  const policy: EffectivePolicy = {
+    tau: 0.9,
+    window: 200,
+    shadowRate: 0.2,
+    bankMinSize: 20,
+    cloudDeadlineMs: 8000,
+    draftHeavyEditRatio: 0.3,
+    cloudModelId: 'test-cloud',
+    thinkingLevel: 'LOW',
+    promptVersion: 'v1',
+    killSwitch: false,
+  };
+  const hash = async (text: string) => createHash('sha256').update(text).digest('hex');
+  const adapter: ModelAdapter = {
+    kind: 'recorded',
+    availability: async () => settings.availability ?? 'available',
+    async generate(request, io) {
+      requests.push(request);
+      if (request.tier === 'cloud') {
+        // Every cloud call carries its own ticket's permit, after the write-ahead ledger entry.
+        expect(io.permit?.ticketId).toBe(request.ticketId);
+        expect((await tickets.sends(request.ticketId)).at(-1)?.promptHash).toBe(request.promptHash);
+        await clock.sleep(settings.cloudMs ?? 1, io.signal);
+        if (settings.cloudError !== undefined) throw new ModelCallError(settings.cloudError);
+      }
+      const text =
+        request.tier === 'device'
+          ? (settings.deviceText ?? JSON.stringify(settings.device ?? MEDIUM))
+          : request.task === 'urgency_check'
+            ? JSON.stringify({ urgency: settings.cloudUrgency ?? 'high' })
+            : JSON.stringify(settings.cloudAnswer ?? MEDIUM);
+      return {
+        text,
+        source: request.tier === 'device' ? 'on_device' : 'in_cloud',
+        latencyMs: 1,
+        firstTextMs: 1,
+        finishReason: 'STOP',
+        usage: null,
+      };
+    },
+  };
+  const config: RouterConfig = {
+    name: 'durable-test',
+    route: 'device-first',
+    answerer: 'model',
+    retrieval: false,
+    shadow: settings.shadow ?? false,
+    gates: { trust: settings.trustGate ?? false, vote: false, validity: true },
+  };
+  const router = (): Router =>
+    createRouter({
+      adapter,
+      examples,
+      retriever: examples.retriever(),
+      tickets,
+      jobs,
+      trust,
+      policy: { snapshot: () => policy },
+      config,
+      clock,
+      hash,
+      rng: { next: settings.draw ?? (() => 0.99) },
+      versionKeys: { triage: 'v1', urgency: 'v1', draft: 'v1' },
+      connectivity: () => settings.online,
+    });
+  const sink = (event: TicketEvent) => {
+    events.push(event);
+  };
+  const triage = (on: Router, extra: Partial<TriageInput> = {}) =>
+    clock.runUntil(
+      on.triage(
+        {
+          ticketId: 'T',
+          text: CUE_TEXT,
+          localOnly: false,
+          online: settings.online,
+          ...extra,
+        },
+        sink,
+      ),
+    );
+  const run = (on: Router, job: JobSpec) => clock.runUntil(on.runJob(job, sink));
+  const types = (ticketId = 'T', from = 0) =>
+    events
+      .slice(from)
+      .filter((event) => event.ticketId === ticketId)
+      .map((event) => event.type);
+  return {
+    clock,
+    tickets,
+    examples,
+    trust,
+    jobs,
+    events,
+    requests,
+    settings,
+    policy,
+    hash,
+    router,
+    sink,
+    triage,
+    run,
+    types,
+    setOnline(value: boolean) {
+      settings.online = value;
+    },
+    cloudSends: (ticketId = 'T') =>
+      requests.filter((request) => request.tier === 'cloud' && request.ticketId === ticketId),
+  };
+}
