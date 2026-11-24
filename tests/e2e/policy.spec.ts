@@ -468,6 +468,54 @@ test.describe('a closed select shows its whole label', () => {
     expect(short.text).toBe('90% (Ratchet’s default)');
     expect(short.height).toBeCloseTo(36, 0);
   });
+
+  // 04-UI-SPEC Amendment 6: the open list marks its current option as DESIGN.md's popovers and the
+  // panel's Menu do, weight 600 and a 12px ink check, never a bar, and no other option shows a check.
+  test('the open list marks the current option with weight 600 and a 12px check, and no other', async ({
+    page,
+  }) => {
+    await open(page, { identity: LEAD, docs: sandbox() }, '/app/dashboard');
+    const supported = await page.evaluate(() => CSS.supports('appearance', 'base-select'));
+    test.skip(!supported, 'this browser draws the list natively, with its own check');
+    const trust = card(page).getByLabel('Trust needed before Nano answers on its own');
+    await trust.click();
+    await expect(page.locator('select:open')).toHaveCount(1);
+    const marks = await trust.evaluate((select) =>
+      [...select.querySelectorAll('option')].map((option) => {
+        const own = getComputedStyle(option);
+        const check = getComputedStyle(option, '::checkmark');
+        return {
+          text: option.textContent,
+          checked: option.selected,
+          weight: own.fontWeight,
+          checkVisibility: check.visibility,
+          checkWidth: check.width,
+          checkHeight: check.height,
+          checkColor: check.backgroundColor,
+          ink: own.color,
+          borderLeft: own.borderInlineStartWidth,
+        };
+      }),
+    );
+    const current = marks.filter((mark) => mark.checked);
+    expect(current).toHaveLength(1);
+    expect(current[0]).toMatchObject({
+      text: '90% (Ratchet’s default)',
+      weight: '600',
+      checkVisibility: 'visible',
+      checkWidth: '12px',
+      checkHeight: '12px',
+    });
+    // The check is drawn in the row's own ink (a mask over currentColor), never a side border.
+    expect(current[0]?.checkColor).toBe(current[0]?.ink);
+    expect(current[0]?.borderLeft).toBe('0px');
+    for (const other of marks.filter((mark) => !mark.checked)) {
+      expect(other.weight).toBe('400');
+      expect(other.checkVisibility).toBe('hidden');
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('select:open')).toHaveCount(0);
+  });
 });
 
 test.describe('real-time Remote Config and the kill switch (D-30, D-33; DASH-04)', () => {

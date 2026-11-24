@@ -861,6 +861,21 @@ states('SS4-12', 'policy form being edited', [...FOUR, M_LIGHT, M_DARK], async (
   ).toBeVisible();
   await ctx.shot(page, 'form', { focus: card });
   await ctx.shot(page, 'form-end', { focus: card, block: 'end' });
+  // The open list (finish round 3, fix 6): the current option in 600 with its 12px ink check at the
+  // end of its row, as the panel's Menu marks its current page. Chrome's customizable select draws
+  // the list in the page, so the capture holds it.
+  const trust = trustSelect(page);
+  await trust.scrollIntoViewIfNeeded();
+  await trust.click();
+  await expect(page.locator('select:open')).toHaveCount(1);
+  const current = trust.locator('option:checked');
+  await expect(current).toHaveText('97%');
+  // 600 for the current option, and its check drawn (the picker's other rows keep their check hidden).
+  await expect(current).toHaveCSS('font-weight', '600');
+  await expect(trust.locator('option:not(:checked)').first()).toHaveCSS('font-weight', '400');
+  await ctx.shot(page, 'picker', { focus: trust, block: 'start' });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('select:open')).toHaveCount(0);
 });
 
 states('SS4-13', 'saved, and save failed', FOUR, async (ctx) => {
