@@ -316,12 +316,25 @@ test.describe('Google’s terms, who processes data, and what you can do', () =>
   });
 });
 
-// Deep links (§7.1, §13 P6): the place a link names is marked with a 2px ink outline round its title.
-// 04-UI-SPEC draws a bar on the title's left, which DESIGN.md's No Side Stripe Rule refuses.
+// Deep links (§7.1, §13 P6): the place a link names is marked as the world marks a state, a flat
+// sage-ground field across its heading's row inside a 1px outline-grey edge all round (04-UI-SPEC
+// Amendment 4). The spec's 2px ink bar on the left is refused by DESIGN.md's No Side Stripe Rule, and
+// a 2px ink ring read as the keyboard focus ring.
 test.describe('deep links', () => {
   const marked = (page: Page) => page.locator('.inv-group[data-targeted="true"]');
 
-  test('#gemini marks that group’s title with a 2px ink outline, scrolls to it, and marks no other', async ({
+  // A colour token as the browser resolves it, whatever the theme.
+  const tokenColor = (page: Page, token: string) =>
+    page.evaluate((name) => {
+      const probe = document.createElement('i');
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const resolved = getComputedStyle(probe).color;
+      probe.remove();
+      return resolved;
+    }, token);
+
+  test('#gemini marks that group’s heading row with a sage field in a 1px outline-grey edge, scrolls to it, and marks no other', async ({
     page,
   }) => {
     await page.goto(`${PRIVACY}#gemini`);
@@ -329,18 +342,49 @@ test.describe('deep links', () => {
     await expect(marked(page)).toHaveCount(1);
     await expect(group).toHaveAttribute('data-targeted', 'true');
     const title = group.locator('.inv-group-title');
-    await expect(title).toHaveCSS('outline-style', 'solid');
-    await expect(title).toHaveCSS('outline-width', '2px');
-    // Ink, whatever the theme: the h1's own colour.
-    const ink = await title
-      .page()
-      .getByRole('heading', { name: 'Privacy', level: 1 })
-      .evaluate((heading) => getComputedStyle(heading).color);
-    await expect(title).toHaveCSS('outline-color', ink);
-    // Never a side stripe: the title has no side border, and the mark is all the way round.
-    await expect(title).toHaveCSS('border-left-width', '0px');
-    await expect(title).toHaveCSS('border-right-width', '0px');
+    // The field is the page's own ground, and the edge is the outline grey, 1px all the way round.
+    const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await expect(title).toHaveCSS('background-color', ground);
+    const edge = await tokenColor(page, '--color-rule-strong');
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      await expect(title).toHaveCSS(`border-${side}-width`, '1px');
+      await expect(title).toHaveCSS(`border-${side}-style`, 'solid');
+      await expect(title).toHaveCSS(`border-${side}-color`, edge);
+    }
+    // It never reads as keyboard focus, which is a 2px ink ring: no outline, and no offset ring.
+    await expect(title).toHaveCSS('outline-style', 'none');
     await expect(title).toBeInViewport();
+  });
+
+  test('the mark spans the whole heading row and moves nothing', async ({ page }) => {
+    // Unmarked: where the group's dot, its words and the heading row sit.
+    await page.goto(PRIVACY);
+    const geometry = async () => {
+      const dot = await page.locator('#gemini .inv-dot').boundingBox();
+      const title = await page.locator('#gemini .inv-group-title').boundingBox();
+      const note = await page.locator('#gemini .inv-note').boundingBox();
+      const table = await page.locator('table.inventory').boundingBox();
+      if (dot === null || title === null || note === null || table === null) {
+        throw new Error('the Gemini group is not drawn');
+      }
+      return { dot, title, note, table };
+    };
+    const before = await geometry();
+    await page.evaluate(() => {
+      location.hash = 'gemini';
+    });
+    await expect(page.locator('#gemini')).toHaveAttribute('data-targeted', 'true');
+    // The page scrolled to the group, so compare each box with the same page's other boxes: the
+    // heading's size, the dot's place inside it and the note's distance under it.
+    const after = await geometry();
+    expect(after.title.width).toBeCloseTo(before.title.width, 0);
+    expect(after.title.height).toBeCloseTo(before.title.height, 0);
+    expect(after.dot.x - after.title.x).toBeCloseTo(before.dot.x - before.title.x, 0);
+    expect(after.dot.y - after.title.y).toBeCloseTo(before.dot.y - before.title.y, 0);
+    expect(after.note.y - after.title.y).toBeCloseTo(before.note.y - before.title.y, 0);
+    // The field runs the table's whole width and 8px past it on each side (the heading's room).
+    expect(after.title.x).toBeCloseTo(after.table.x - 8, 0);
+    expect(after.title.x + after.title.width).toBeCloseTo(after.table.x + after.table.width + 8, 0);
   });
 
   test('each of the four places is a deep link to itself', async ({ page }) => {

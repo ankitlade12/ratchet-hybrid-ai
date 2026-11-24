@@ -3,10 +3,11 @@
    panel each row is a stacked block of the same four facts; from 900px the same rows are a table at
    most 960px wide with columns of 30%, 20%, 22% and 28%, hairline row rules only, and no cell boxes
    or vertical rules. Prose keeps a 72ch measure. Dense cells stay at 13px and rank by weight and
-   hairlines; every number sets tabular lining figures (§4). The place a link names is marked with a
-   2px ink outline all round its title: 04-UI-SPEC §13 P6 draws that mark as a bar on the title's
-   left, which DESIGN.md's No Side Stripe Rule and tests/repo/craft-floor.test.ts refuse, so the
-   same ink at the same weight goes round the words instead. */
+   hairlines; every number sets tabular lining figures (§4). The place a link names is marked as the
+   world marks a state: a flat sage-ground field across its heading's row inside a 1px outline-grey
+   edge (04-UI-SPEC Amendment 4). §13 P6 drew that mark as a 2px ink bar on the title's left, which
+   DESIGN.md's No Side Stripe Rule and tests/repo/craft-floor.test.ts refuse; a 2px ink ring read as
+   the keyboard focus ring, so it is not that either. */
 
 .privacy {
   display: grid;
@@ -155,16 +156,24 @@
   background: var(--color-cloud);
 }
 
+/* A heading is a block that spans its row, so the mark the group a link names takes (below) fills
+   the whole row. Every heading keeps the room that mark needs (4px above and below the words, 8px
+   to each side) and gives it back in margin, so no heading's words ever move when one is marked. */
 .inv-group-title {
-  display: inline-block;
+  display: block;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
 }
 
-/* The group a link names: a 2px ink outline round its title, 2px clear of the words. An outline
-   takes no room, so nothing moves, and it holds in forced colours. */
+/* The group a link names (04-UI-SPEC Amendment 4): the world's state mark, a flat sage-ground field
+   across the heading's whole row inside a 1px outline-grey edge all round, with no offset and no
+   second ring. It is never ink at 2px, which is the keyboard focus ring. The edge is taken from the
+   padding, so the marked heading is exactly the box the others reserve. */
 .inv-group[data-targeted="true"] .inv-group-title {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 2px;
-  border-radius: var(--radius);
+  padding: calc(var(--space-1) - 1px) calc(var(--space-2) - 1px);
+  background: var(--color-ground);
+  border: var(--rule-outline);
 }
 
 .inv-note td,
@@ -306,8 +315,11 @@
     margin-block-start: 0;
   }
 
+  /* The heading cell spans the table, so it keeps no right padding: the marked group's field then
+     runs the same 8px past the table's edge on both sides. */
   .inv-group-head th {
     padding-block: var(--space-5) var(--space-1);
+    padding-inline-end: 0;
   }
 
   .inventory thead th {
