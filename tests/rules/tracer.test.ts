@@ -7,6 +7,7 @@ import {
   HOUR_DETAIL_KEYS,
   HOURS_KEYS,
   hourKey,
+  hourStartMs,
   sumCounters,
   type TicketEvent,
   type TicketEventBody,
@@ -157,7 +158,8 @@ describe('the tracer: one copied ticket, one count, through the real rules', () 
     expect((await owner.query(`teams/${UID}/members`, [])).map((m) => m.id)).toEqual([UID]);
     expect(await owner.get(`users/${UID}`)).toMatchObject({ teamId: UID });
 
-    const at = Date.now() - 2 * 3_600_000;
+    // Half past the hour, so the draft shown 6 s before the review counts in the review's hour too.
+    const at = hourStartMs(hourKey(Date.now() - 2 * 3_600_000)) + 30 * 60_000;
     await review('T1', at, UID);
     expect(await flusherFor(port).flushPass()).toEqual({ kind: 'done', batches: 2, failed: 0 });
 
@@ -213,7 +215,8 @@ describe('the tracer: one copied ticket, one count, through the real rules', () 
       },
     ]);
     const flusher = flusherFor(port);
-    const now = Date.now();
+    // Half past the hour before this one: each review and the draft shown before it share an hour.
+    const now = hourStartMs(hourKey(Date.now())) - 30 * 60_000;
 
     await review('S1', now - 2 * 3_600_000, UID);
     expect(await flusher.flushPass()).toMatchObject({ batches: 2, failed: 0 });
