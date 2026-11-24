@@ -16,7 +16,9 @@ service cloud.firestore {
     }
     function teamPath(t) { return /databases/$(database)/documents/teams/$(t); }
     function memberPath(t, u) { return /databases/$(database)/documents/teams/$(t)/members/$(u); }
+    function invitePath(c) { return /databases/$(database)/documents/invites/$(c); }
     function isMember(t) { return signedIn() && exists(memberPath(t, uid())); }
+    function leadOf(t) { return signedIn() && get(memberPath(t, uid())).data.role == 'lead'; }
     function nameOk(s, max) { return s is string && s.size() >= 1 && s.size() <= max; }
     // A real team's ID is a 20-character Firestore auto ID; a sandbox's is its user's uid, which is
     // 28 characters, so no real team can squat on a user's sandbox (Pitfall 7).
@@ -224,6 +226,13 @@ service cloud.firestore {
         && hourStart(h) <= request.time + duration.value(1, 'h');
     }
 
+    // A join code of team t that is still valid: it exists (a revoked one is deleted) and was made
+    // less than 7 days ago. Expiry comes from createdAt, the server's time, never from a client clock.
+    function inviteOk(t, code) {
+      let inv = get(invitePath(code)).data;
+      return inv.teamId == t && request.time < inv.createdAt + duration.value(7, 'd');
+    }
+
     // The current-team pointer: the user's own, holding only an ID shape (their own uid for the
     // sandbox, or a real team's 20-character ID), never anything that could carry text.
     match /users/{u} {
@@ -253,19 +262,38 @@ service cloud.firestore {
       allow update, delete: if false;
 
       match /members/{m} {
+        // Members read whole member documents: names, roles, when each joined and with which code.
         allow read: if isMember(t);
-        // Self only, and the lead only in the batch that creates the team: the team must not exist
-        // before the batch and must name this user as its creator after it. No one can update a
-        // membership, so no one can grant a role, their own included.
+        // Self only: the lead only in the batch that creates the team (the team must not exist
+        // before the batch and must name this user as its creator after it), and an agent only
+        // after a Google sign-in, with a code of this team that is still valid (D-10). No one can
+        // update a membership, so no one can grant a role, their own included.
         allow create: if signedIn() && m == uid()
           && request.resource.data.joinedAt == request.time
           && nameOk(request.resource.data.name, 40)
-          && request.resource.data.keys().hasOnly(['role', 'joinedAt', 'name'])
-          && request.resource.data.keys().hasAll(['role', 'joinedAt', 'name'])
-          && request.resource.data.role == 'lead'
-          && !exists(teamPath(t))
-          && getAfter(teamPath(t)).data.createdBy == uid();
+          && ((request.resource.data.keys().hasOnly(['role', 'joinedAt', 'name'])
+               && request.resource.data.keys().hasAll(['role', 'joinedAt', 'name'])
+               && request.resource.data.role == 'lead'
+               && !exists(teamPath(t))
+               && getAfter(teamPath(t)).data.createdBy == uid())
+           || (request.resource.data.keys().hasOnly(['role', 'joinedAt', 'name', 'inviteCode'])
+               && request.resource.data.keys().hasAll(['role', 'joinedAt', 'name', 'inviteCode'])
+               && request.resource.data.role == 'agent'
+               && isGoogle()
+               && request.resource.data.inviteCode is string
+               && inviteOk(t, request.resource.data.inviteCode)));
         allow update: if false;
+        // An agent leaves, or the lead removes an agent (D-12). Nobody removes a lead, so a lead
+        // cannot leave its own team in v1.
+        allow delete: if signedIn() && resource.data.role == 'agent' && (m == uid() || leadOf(t));
+      }
+
+      // The team's policy (D-31, D-32): written by its lead within POLICY's bounds (policyOk, in the
+      // generated block), read by its members; deleting it goes back to Ratchet's defaults.
+      match /policy/{d} {
+        allow read: if isMember(t);
+        allow create, update: if d == 'current' && leadOf(t) && policyOk(request.resource.data);
+        allow delete: if d == 'current' && leadOf(t);
       }
 
       // Hourly counts: members add to them, increase only and within each key's cap, in an hour no
@@ -301,6 +329,26 @@ service cloud.firestore {
           && request.resource.data.seq == resource.data.seq + 1;
         allow delete: if false;
       }
+    }
+
+    // A real team's join codes (D-09): 16 Crockford base32 characters, made by the team's lead with
+    // the team's own name. A Google user who knows a code may read it; only the lead may list them,
+    // and only through a query constrained by the team's ID; the lead revokes one by deleting it.
+    // There is no mirror collection.
+    match /invites/{code} {
+      allow get: if isGoogle();
+      allow list: if leadOf(resource.data.teamId);
+      allow create: if isGoogle() && code.matches('^[0-9A-HJKMNP-TV-Z]{16}$')
+        && request.resource.data.keys().hasOnly(['teamId', 'teamName', 'createdBy', 'createdAt'])
+        && request.resource.data.keys().hasAll(['teamId', 'teamName', 'createdBy', 'createdAt'])
+        && request.resource.data.teamId is string
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.createdAt == request.time
+        && leadOf(request.resource.data.teamId)
+        && get(teamPath(request.resource.data.teamId)).data.sandbox == false
+        && request.resource.data.teamName == get(teamPath(request.resource.data.teamId)).data.name;
+      allow update: if false;
+      allow delete: if leadOf(resource.data.teamId);
     }
   }
 }

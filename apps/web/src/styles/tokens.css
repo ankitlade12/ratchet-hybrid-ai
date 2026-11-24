@@ -140,3 +140,24 @@ body {
 /* The mark (§23): token colours give the light and dark pairs from 03-DESIGN.md §8 */
 .mark-tile { fill: var(--color-brand); }
 .mark-teeth { fill: var(--color-on-brand); }
+
+/* Phase 4 */
+/* Phase 4: chart roles and control height. Aliases and tints of existing tokens; no new hue. */
+:root {
+  --chart-local: var(--color-device);
+  --chart-agree: var(--color-ink);
+  --chart-cloud: var(--color-cloud);
+  --chart-grid: var(--color-rule);
+  --chart-axis: var(--color-rule-strong);
+  --chart-ring: var(--color-surface);
+  --chart-band-local: color-mix(in srgb, var(--color-device) 16%, transparent);
+  --chart-band-agree: color-mix(in srgb, var(--color-ink) 10%, transparent);
+  --control-h: 32px;
+}
+@media (min-width: 900px) { :root { --control-h: 36px; } }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chart-band-local: color-mix(in srgb, var(--color-device) 20%, transparent);
+    --chart-band-agree: color-mix(in srgb, var(--color-ink) 12%, transparent);
+  }
+}

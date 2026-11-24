@@ -9,7 +9,11 @@ import { readFileSync } from 'node:fs';
 import { deleteApp, type FirebaseApp, initializeApp } from 'firebase/app';
 import * as lite from 'firebase/firestore/lite';
 import { expect } from 'vitest';
-import { type DocData, portCode, type TeamDataPort } from '../../apps/web/src/platform/data-port.ts';
+import {
+  type DocData,
+  portCode,
+  type TeamDataPort,
+} from '../../apps/web/src/platform/data-port.ts';
 import { createFirestorePort } from '../../apps/web/src/platform/firestore.ts';
 
 export const PROJECT = 'demo-ratchet';
