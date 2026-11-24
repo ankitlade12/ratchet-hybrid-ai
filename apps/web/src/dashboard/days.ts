@@ -15,6 +15,7 @@ import {
   hourStartMs,
   type RangeAggregate,
 } from '@ratchet/router';
+import { noReviewedTickets, noReviewedTicketsYet } from './dashboard-text.ts';
 
 // A day on the calendar: its ID ("2026-11-22"), its parts (month 1 to 12) and its weekday (0 is
 // Sunday).
@@ -226,4 +227,50 @@ export function rangeView(
     })),
     hours: hourSeries(rangeHours).map((point) => ({ ...point, day: dayOf(point.key, tz) })),
   };
+}
+
+// D7's rows, newest first: each day with reviewed tickets (today's "so far"); today with none reads
+// "no reviewed tickets yet"; other empty days fold, consecutive ones into one line ("Nov 18 – 19: no
+// reviewed tickets") and a single one under its own name. Keys follow the days, so a live update
+// changes only today's row, in place, and rows never reorder.
+export type DayLogRow =
+  | { kind: 'day'; key: string; label: string; soFar: boolean; aggregate: RangeAggregate }
+  | { kind: 'empty'; key: string; text: string };
+
+export function dayLogRows(byDay: readonly DayView[], today: LocalDay): DayLogRow[] {
+  const rows: DayLogRow[] = [];
+  // A run of empty days before today, newest first.
+  let run: LocalDay[] = [];
+  const fold = () => {
+    const newest = run[0];
+    const oldest = run.at(-1);
+    if (newest === undefined || oldest === undefined) return;
+    const name = run.length === 1 ? dayLabel(newest, today) : daySpan(oldest, newest, today);
+    rows.push({ kind: 'empty', key: oldest.id, text: noReviewedTickets(name) });
+    run = [];
+  };
+  for (const entry of [...byDay].reverse()) {
+    const isToday = entry.day.id === today.id;
+    if (entry.aggregate.reviewed > 0) {
+      fold();
+      rows.push({
+        kind: 'day',
+        key: entry.day.id,
+        label: dayLabel(entry.day, today),
+        soFar: isToday,
+        aggregate: entry.aggregate,
+      });
+    } else if (isToday) {
+      fold();
+      rows.push({
+        kind: 'empty',
+        key: entry.day.id,
+        text: noReviewedTicketsYet(dayLabel(entry.day, today)),
+      });
+    } else {
+      run.push(entry.day);
+    }
+  }
+  fold();
+  return rows;
 }

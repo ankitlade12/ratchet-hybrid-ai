@@ -24,7 +24,7 @@ import {
   type OnDeviceId,
   onDeviceState,
 } from '../workspace/on-device-state.ts';
-import { backOnlineMessage, offlineMessage } from '../workspace/strip-items.ts';
+import { backOnlineMessage, killSwitchMessage, offlineMessage } from '../workspace/strip-items.ts';
 import { parseHint } from './runtime.ts';
 
 export type PendingCounts = { queued: number; retryWaiting: number };
@@ -78,6 +78,9 @@ export type ShellView = {
   appCheckStuck: boolean;
   // The team plane's notices, once a page started the plane (Phase 4).
   team?: TeamShell;
+  // The resolved policy pauses on-device answers for everyone (D-33); off until a runtime attaches,
+  // the bundled default. A fixture view leaves it out.
+  killSwitch?: boolean;
 };
 
 // What the live root learns while it boots (E7 to E9, D-44): IndexedDB blocked, blocking or not
@@ -99,6 +102,11 @@ export type ShellRuntime = {
   clock: Clock;
   jobs: Pick<IdbJobQueue, 'counts' | 'earliestNotBefore'>;
   router: Pick<Router, 'health'>;
+  // The page's policy source (D-29, D-30): what it resolves now, and a way to hear it change.
+  policy: {
+    snapshot(): { readonly killSwitch: boolean };
+    subscribe(listener: () => void): () => void;
+  };
 };
 
 export type ShellDeps = {
@@ -125,7 +133,8 @@ export type ShellState = {
   updateReady: ReadonlySignal<boolean>;
   appCheckStuck: ReadonlySignal<boolean>;
   team: ReadonlySignal<TeamShell>;
-  // Connects the runtime: its events, its queue and its availability. Once per shell.
+  killSwitch: ReadonlySignal<boolean>;
+  // Connects the runtime: its events, its queue, its availability and its policy. Once per shell.
   attach(runtime: ShellRuntime): void;
   // Connects the page's team plane: its notices. Once per shell, as the plane is one per page.
   attachTeam(plane: { notices: ReadonlySignal<TeamShell> }): void;
@@ -186,6 +195,8 @@ export function createShellState(deps: ShellDeps): ShellState {
   const teamSource = signal<ReadonlySignal<TeamShell> | null>(null);
   const team = computed(() => teamSource.value?.value ?? NO_TEAM_SHELL);
   const pending = signal<PendingCounts>(NOTHING_PENDING);
+  // Off until a runtime brings its resolved policy: the bundled default, so nothing flashes.
+  const killSwitch = signal(false);
   const backOnline = signal<{ count: number } | null>(null);
   const devicePaused = signal(false);
   const cloud = signal<CloudHealth>(CLOUD_CLEAR);
@@ -365,10 +376,22 @@ export function createShellState(deps: ShellDeps): ShellState {
     updateReady: deps.updateReady ?? signal(false),
     appCheckStuck: deps.appCheckStuck ?? signal(false),
     team,
+    killSwitch,
     attach(next) {
       if (runtime.peek() !== null) return;
       runtime.value = next;
       cleanups.push(next.onEvent(onEvent));
+      // The kill switch as the policy resolves it now is state, not news; each later turn, on or
+      // off, is said once (§16), whatever else a policy change carried.
+      killSwitch.value = next.policy.snapshot().killSwitch;
+      cleanups.push(
+        next.policy.subscribe(() => {
+          const on = next.policy.snapshot().killSwitch;
+          if (on === killSwitch.peek()) return;
+          killSwitch.value = on;
+          say(killSwitchMessage(on));
+        }),
+      );
       void recount();
     },
     attachTeam(plane) {
@@ -393,5 +416,6 @@ export function readShell(shell: ShellState): ShellView {
     updateReady: shell.updateReady.value,
     appCheckStuck: shell.appCheckStuck.value,
     team: shell.team.value,
+    killSwitch: shell.killSwitch.value,
   };
 }

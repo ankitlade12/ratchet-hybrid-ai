@@ -270,3 +270,353 @@
 .chart-table tbody th {
   font-weight: var(--weight-regular);
 }
+
+/* D5: by task, the forest rows (§10.4). Dense: 13px, ranked by weight and hairlines. */
+.forest {
+  position: relative;
+}
+
+.forest-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a different table’s cells, never the same element */
+.forest-table th,
+.forest-table td {
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  text-align: start;
+  vertical-align: middle;
+  font-weight: var(--weight-regular);
+}
+
+.forest-table thead th {
+  font-weight: var(--weight-strong);
+  color: var(--color-ink-secondary);
+}
+
+.forest-heading {
+  display: inline-flex;
+  align-items: center;
+}
+
+.forest-axis td {
+  padding-block: 0;
+}
+
+/* The labels sit centred on the whisker's 0, 50 and 100% marks, which share the 240px scale. */
+.forest-axis-labels {
+  position: relative;
+  display: block;
+  width: 240px;
+  height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.forest-axis-labels > span {
+  position: absolute;
+  inset-block-start: 0;
+  transform: translateX(-50%);
+}
+
+.forest-axis-labels > span:nth-child(1) {
+  inset-inline-start: 0;
+}
+
+.forest-axis-labels > span:nth-child(2) {
+  inset-inline-start: 50%;
+}
+
+.forest-axis-labels > span:nth-child(3) {
+  inset-inline-start: 100%;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a different table’s cells, never the same element */
+.forest-group th {
+  padding-block-start: var(--space-3);
+  border-block-end: var(--rule-hair);
+}
+
+.forest-group-name {
+  font-weight: var(--weight-strong);
+}
+
+.forest-group-note {
+  color: var(--color-ink-secondary);
+}
+
+.forest-whisker-row > *,
+.forest-table.is-tab .forest-row > * {
+  border-block-end: var(--rule-hair);
+}
+
+.forest-table .forest-row.is-summary th {
+  font-weight: var(--weight-strong);
+}
+
+.forest-agreement {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.forest-whisker {
+  display: block;
+  flex: none;
+  width: 240px;
+}
+
+.forest-table.is-panel .forest-row > * {
+  padding-block-end: 0;
+}
+
+/* A panel row with nothing to draw has no whisker row under it, so it keeps its own rule. */
+.forest-table.is-panel .forest-row.is-bare > * {
+  padding-block-end: var(--space-1);
+  border-block-end: var(--rule-hair);
+}
+
+.forest-table.is-panel .forest-whisker {
+  width: 100%;
+}
+
+.forest-after td {
+  color: var(--color-ink-secondary);
+}
+
+.agreement-whisker {
+  display: block;
+  overflow: visible;
+}
+
+.agreement-interval {
+  transition:
+    x var(--dur-base) var(--ease),
+    width var(--dur-base) var(--ease);
+}
+
+.agreement-marker {
+  stroke: var(--chart-ring);
+  stroke-width: 2;
+  paint-order: stroke;
+}
+
+.agreement-whisker.is-device .agreement-interval,
+.agreement-whisker.is-device .agreement-marker {
+  fill: var(--chart-local);
+}
+
+.agreement-whisker.is-cloud .agreement-interval,
+.agreement-whisker.is-cloud .agreement-marker {
+  fill: var(--chart-cloud);
+}
+
+.agreement-whisker.is-summary .agreement-interval,
+.agreement-whisker.is-summary .agreement-marker {
+  fill: var(--chart-agree);
+}
+
+/* D6: the tiles. The two money tiles share a row from 640px; time to category spans under them. */
+.tiles,
+.tiles-pair {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .tiles-pair {
+    grid-template-columns: repeat(auto-fit, minmax(232px, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .tiles,
+  .tiles-pair {
+    gap: var(--space-3);
+  }
+}
+
+.stat-tile {
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.stat-tile-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.stat-tile-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.stat-tile-value {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.stat-tile-line {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+  text-wrap: pretty;
+}
+
+/* §10.5: time to category, device first, side by side where both fit. */
+.latency-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(216px, 1fr));
+  gap: var(--space-3);
+  margin-block: var(--space-2);
+}
+
+.latency-row {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-width: 0;
+}
+
+.latency-tier {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.latency-tier .arm-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  border-radius: 50%;
+}
+
+.latency-row.is-device .arm-dot {
+  background: var(--color-device);
+}
+
+.latency-row.is-cloud .arm-dot {
+  background: var(--color-cloud);
+}
+
+.latency-histogram {
+  position: relative;
+}
+
+.latency-svg {
+  display: block;
+  overflow: visible;
+}
+
+.latency-svg.is-device .latency-bar {
+  fill: var(--chart-local);
+}
+
+.latency-svg.is-cloud .latency-bar {
+  fill: var(--chart-cloud);
+}
+
+.latency-hit {
+  fill: transparent;
+}
+
+/* D7: by day. Its rail is the container: a table where it is at least 360px wide, list rows below. */
+.day-log-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.day-log-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.day-log-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a different table’s cells, never the same element */
+.day-log-table th,
+.day-log-table td {
+  padding: var(--space-1) 0 var(--space-1) var(--space-2);
+  border-block-end: var(--rule-hair);
+  text-align: end;
+  vertical-align: top;
+  font-weight: var(--weight-regular);
+}
+
+.day-log-table th:first-child,
+.day-log-table td:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a different table’s cells, never the same element */
+.day-log-table thead th {
+  font-weight: var(--weight-strong);
+  color: var(--color-ink-secondary);
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a different table’s cells, never the same element */
+.day-log-table .is-today th {
+  font-weight: var(--weight-strong);
+}
+
+.day-log-day {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.day-log-table .is-empty td,
+.day-log-empty {
+  color: var(--color-ink-secondary);
+}
+
+.day-log-empty {
+  min-height: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+@container (min-width: 360px) {
+  .day-log-list {
+    display: none;
+  }
+}
+
+@container (max-width: 359.98px) {
+  .day-log-table {
+    display: none;
+  }
+}
+
+/* D9's still skeleton rows. */
+.skeleton-rows {
+  display: grid;
+  gap: var(--space-2);
+}

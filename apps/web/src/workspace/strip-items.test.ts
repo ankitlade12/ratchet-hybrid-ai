@@ -416,7 +416,9 @@ describe('the kill switch (D-33, 04-UI-SPEC §14)', () => {
     const panel = stripItems(shell({ killSwitch: true }), 'panel').find(
       (candidate) => candidate.id === 'kill-switch',
     );
-    expect(panel?.action).toMatchObject({ href: '/app/settings?surface=panel#how-ratchet-decides' });
+    expect(panel?.action).toMatchObject({
+      href: '/app/settings?surface=panel#how-ratchet-decides',
+    });
   });
 
   test('it leads the panel’s second row: right after the on-device state, before the other states', () => {
@@ -427,7 +429,9 @@ describe('the kill switch (D-33, 04-UI-SPEC §14)', () => {
     const html = renderToString(
       h(StatusStrip, { items: stripItems(shell({ killSwitch: true }), 'panel'), surface: 'panel' }),
     );
-    expect(html).toMatch(/<ul class="strip-more"><li><a [^>]*>On-device answers paused by Ratchet<\/a>/);
+    expect(html).toMatch(
+      /<ul class="strip-more"><li><a [^>]*>On-device answers paused by Ratchet<\/a>/,
+    );
   });
 
   test('the polite region says each change once: paused, then back on', () => {

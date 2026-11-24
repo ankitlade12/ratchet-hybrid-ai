@@ -7,7 +7,10 @@
 //   1%" under half a percent;
 // - dollars come from integer micro-USD, rounded to cents only here, and always say "estimated at
 //   list price" where they appear.
-// Team names are inserted by the components as text. Fixture-safe: no Firebase import.
+// Team names are inserted by the components as text. Fixture-safe: no Firebase import; from the
+// router only the interval and the bucket quantile, so the Workspace's notices can share the
+// Dashboard's two notice texts.
+import { bucketQuantile, type RangeAggregate, type Ratio, wilson } from '@ratchet/router';
 import type { MetricsPending } from '../metrics/outbox.ts';
 import { formatCount, formatTime, plural } from '../workspace/format.ts';
 import type { GlossaryEntry } from '../workspace/glossary.ts';
@@ -326,3 +329,385 @@ export function dashboardAnnouncement(
 ): string {
   return `Dashboard: ${reviewedTitle(reviewed)} in the last ${range} days. ${formatCount(onDevice)} answered on device; ${formatCount(neverLeft)} never left the device.`;
 }
+
+// ---- D5: by task (DASH-01) ----
+
+export const FOREST_TITLE = 'By task';
+export const FOREST_COLUMNS = ['Who answered', 'Agreement', 'Local share'] as const;
+
+export type ForestGroup = 'triage' | 'urgency' | 'drafts';
+
+// Each group's heading, its note, and what its n = 0 means (each group counts something different).
+export const FOREST_GROUPS: Readonly<
+  Record<ForestGroup, { name: string; note: string; none: string }>
+> = {
+  triage: {
+    name: 'Triage',
+    note: 'Category and key fields. A copied ticket counts as matching.',
+    none: 'no tickets yet',
+  },
+  urgency: {
+    name: 'Urgency',
+    note: 'Only tickets where an agent confirmed or changed the urgency.',
+    none: 'no confirmed or changed urgencies yet',
+  },
+  drafts: {
+    name: 'Drafts',
+    note: 'Copied drafts. A draft matches when it was copied with light edits.',
+    none: 'no copied drafts yet',
+  },
+};
+
+export const ROW_LABELS = {
+  all: 'All answers',
+  nanoV: 'Nano on its own',
+  nanoU: 'Nano, unverified',
+  cloud: 'Gemini in the cloud',
+  allDrafts: 'All copied drafts',
+  draftDevice: 'Drafted on device',
+  draftCloud: 'Drafted in the cloud',
+} as const;
+
+// D5's rows, assembled: the three fixed groups, each with its summary row first (an ink diamond)
+// and its rows by who answered or drafted (device or cloud squares), with what each says.
+export type ForestRow = {
+  label: string;
+  rate: Ratio;
+  arm: 'summary' | 'device' | 'cloud';
+  agreement: string;
+  // Summary rows only.
+  localShare: string | null;
+};
+export type ForestGroupRows = {
+  group: ForestGroup;
+  name: string;
+  note: string;
+  rows: readonly ForestRow[];
+  // Under Drafts: the regenerated drafts, when any.
+  after: string | null;
+};
+
+export function forestGroups(range: RangeAggregate): ForestGroupRows[] {
+  const row = (
+    group: ForestGroup,
+    label: string,
+    rate: Ratio,
+    arm: ForestRow['arm'],
+    localShare: string | null = null,
+  ): ForestRow => ({
+    label,
+    rate,
+    arm,
+    agreement: agreementCell(group, rate.a, rate.n),
+    localShare,
+  });
+  const { triage, urgency, drafts } = range;
+  const head = (group: ForestGroup) => ({ group, ...FOREST_GROUPS[group] });
+  return [
+    {
+      ...head('triage'),
+      rows: [
+        row(
+          'triage',
+          ROW_LABELS.all,
+          triage.all,
+          'summary',
+          triageLocalShare(range.localShare.a, range.reviewed),
+        ),
+        row('triage', ROW_LABELS.nanoV, triage.nanoV, 'device'),
+        row('triage', ROW_LABELS.nanoU, triage.nanoU, 'device'),
+        row('triage', ROW_LABELS.cloud, triage.cloud, 'cloud'),
+      ],
+      after: null,
+    },
+    {
+      ...head('urgency'),
+      rows: [
+        row('urgency', ROW_LABELS.all, urgency.all, 'summary', URGENCY_LOCAL_SHARE),
+        row('urgency', ROW_LABELS.nanoV, urgency.nanoV, 'device'),
+        row('urgency', ROW_LABELS.nanoU, urgency.nanoU, 'device'),
+        row('urgency', ROW_LABELS.cloud, urgency.cloud, 'cloud'),
+      ],
+      after: null,
+    },
+    {
+      ...head('drafts'),
+      rows: [
+        row(
+          'drafts',
+          ROW_LABELS.allDrafts,
+          drafts.all,
+          'summary',
+          draftsLocalShare(drafts.shownOnDevice.a, drafts.shownOnDevice.n),
+        ),
+        row('drafts', ROW_LABELS.draftDevice, drafts.device, 'device'),
+        row('drafts', ROW_LABELS.draftCloud, drafts.cloud, 'cloud'),
+      ],
+      after: regeneratedLine(drafts.regenerated),
+    },
+  ];
+}
+
+// A row's agreement: its group's n = 0 wording, else the share with its n.
+export function agreementCell(group: ForestGroup, a: number, n: number): string {
+  return n === 0 ? FOREST_GROUPS[group].none : rateText(a, n);
+}
+
+// A local-share cell with nothing to count (no answer of that kind yet), as §19 E4 words it.
+export const NOT_ANSWERED_HERE = 'not answered on this device yet';
+
+// The Triage summary row's local share: answers Nano gave on its own, of reviewed tickets.
+export function triageLocalShare(onItsOwn: number, reviewed: number): string {
+  return reviewed === 0 ? NOT_ANSWERED_HERE : rateText(onItsOwn, reviewed);
+}
+
+export const URGENCY_LOCAL_SHARE = 'same as triage';
+
+// The Drafts summary row's local share: drafted on device, of the drafts shown.
+export function draftsLocalShare(onDevice: number, shown: number): string {
+  if (shown === 0) return NOT_ANSWERED_HERE;
+  if (onDevice === 0) return `drafted on device: ${observedZero(shown)}`;
+  if (shown < SMALL_N) return `${fraction(onDevice, shown)} drafted on device`;
+  return `${pct(onDevice, shown)} drafted on device (${fraction(onDevice, shown)})`;
+}
+
+// "{r} drafts regenerated in the cloud", only when any were.
+export function regeneratedLine(regenerated: number): string | null {
+  if (regenerated === 0) return null;
+  return `${plural(regenerated, 'draft regenerated', 'drafts regenerated')} in the cloud`;
+}
+
+// The agreement whisker's tooltip (§10.4): "96% agreement · likely 93–97% (395 of 412)"; below 10
+// the fraction alone; a zero from 10 keeps its likely range.
+export function whiskerTip(a: number, n: number): string {
+  if (n === 0) return '';
+  if (a === 0) {
+    const zero = `agreement: ${observedZero(n)}`;
+    if (n < SMALL_N) return zero;
+    const [lo, hi] = wilson(0, n);
+    return `${zero} · ${likelyRange(lo, hi)}`;
+  }
+  if (n < SMALL_N) return `agreement ${fraction(a, n)}`;
+  const [lo, hi] = wilson(a, n);
+  return `${pct(a, n)} agreement · ${likelyRange(lo, hi)} (${fraction(a, n)})`;
+}
+
+export const AGREEMENT_RANGE_HELP: GlossaryEntry = {
+  label: 'Agreement range',
+  question: 'What is the agreement range?',
+  title: 'Agreement range.',
+  body: 'The line shows where the true rate likely is, with 95% confidence. It’s wide when few tickets were reviewed and narrows as more are. The marker grows with the number of tickets.',
+};
+
+// {ratio} is the policy's draft edit threshold, as a whole percent.
+export function lightEditsHelp(ratio: number): GlossaryEntry {
+  return {
+    label: 'Light edits',
+    question: 'What are light edits?',
+    title: 'Light edits.',
+    body: `The agent changed ${Math.round(ratio * 100)}% of the draft’s words or fewer before copying it.`,
+  };
+}
+
+// ---- D6: the tiles (DASH-02, D-25, D-26) ----
+
+export type TileText = { title: string; value: string; line: string };
+
+// "about $12.40", or "less than $0.01" as it stands: an estimate under a cent is already a bound.
+function approx(micro: number): string {
+  const text = usd(micro);
+  return text.startsWith('less than') ? text : `about ${text}`;
+}
+
+// Calls avoided, with its estimated savings; a negative count is "Extra cloud calls" with its own
+// sentence, never a bare minus sign; zero says the counts are the same.
+export function callsTile(avoided: number, savedMicro: number): TileText {
+  if (avoided > 0) {
+    return {
+      title: 'Cloud calls avoided',
+      value: formatCount(avoided),
+      line: `${approx(savedMicro)} saved, estimated at list price`,
+    };
+  }
+  if (avoided < 0) {
+    return {
+      title: 'Extra cloud calls',
+      value: formatCount(-avoided),
+      line: `more than a cloud-only setup would have made, ${approx(-savedMicro)} more, estimated at list price. Double-checks and urgency checks add calls while Nano practices.`,
+    };
+  }
+  return {
+    title: 'Cloud calls avoided',
+    value: '0',
+    line: 'the same number of cloud calls as a cloud-only setup',
+  };
+}
+
+// The spend estimate: never a bill, always "at list price".
+export function spendTile(costMicro: number, calls: number, reviewed: number): TileText {
+  const title = 'Estimated cloud spend';
+  if (calls === 0) {
+    return { title, value: '$0', line: `observed 0 cloud calls in ${reviewedTitle(reviewed)}` };
+  }
+  const perTicket = usd(Math.round(costMicro / Math.max(1, reviewed)));
+  return {
+    title,
+    value: usd(costMicro),
+    line: `for ${plural(calls, 'cloud call', 'cloud calls')} at list price · ${perTicket} per reviewed ticket`,
+  };
+}
+
+export const LATENCY_TITLE = 'Time to category';
+export const TIER_NAMES = { device: 'On device', cloud: 'In the cloud' } as const;
+export const BUCKET_LABELS = [
+  'under 1 s',
+  '1–2 s',
+  '2–3 s',
+  '3–4 s',
+  '4–5 s',
+  '5–6 s',
+  '6–8 s',
+  '8–12 s',
+  '12 s or more',
+] as const;
+// The edges the histogram labels under its slots: after the first, the sixth and the eighth.
+export const EDGE_LABELS = [
+  { after: 0, text: '1 s' },
+  { after: 5, text: '6 s' },
+  { after: 7, text: '12 s' },
+] as const;
+export const LATENCY_CAPTION = 'Time to category by tier';
+export const LATENCY_COLUMNS = ['Time to category', 'On device', 'In the cloud'] as const;
+
+// A bucket's upper edge as the time it reads: "6 s"; the top bucket has none: "over 12 s".
+function edgeText(ms: number): string {
+  return ms === Number.POSITIVE_INFINITY ? 'over 12 s' : `${formatCount(ms / 1000)} s`;
+}
+
+// A tier's line (D6): "half within {p50} · 19 in 20 within {p95} (n={n})" at the buckets'
+// resolution; with the top bucket "… · more than 1 in 20 took over 12 s"; below 10 answers the count
+// and the slowest bucket; none: "observed 0 … answers in {reviewed}".
+export function latencyLine(
+  counts: readonly number[],
+  tier: 'device' | 'cloud',
+  reviewed: number,
+): string {
+  const n = counts.reduce((sum, count) => sum + count, 0);
+  if (n === 0) {
+    const answers = tier === 'device' ? 'on-device answers' : 'cloud answers';
+    return `observed 0 ${answers} in ${formatCount(reviewed)}`;
+  }
+  if (n < SMALL_N) {
+    const slowest = bucketQuantile(counts, 1) ?? Number.POSITIVE_INFINITY;
+    const top = slowest === Number.POSITIVE_INFINITY;
+    if (n === 1) return top ? '1 ticket, over 12 s' : `1 ticket, within ${edgeText(slowest)}`;
+    const tickets = plural(n, 'ticket', 'tickets');
+    return top
+      ? `${tickets}, the slowest over 12 s`
+      : `${tickets}, the slowest within ${edgeText(slowest)}`;
+  }
+  const p50 = bucketQuantile(counts, 0.5) ?? Number.POSITIVE_INFINITY;
+  const p95 = bucketQuantile(counts, 0.95) ?? Number.POSITIVE_INFINITY;
+  if (p50 === Number.POSITIVE_INFINITY) return `half took over 12 s (n=${formatCount(n)})`;
+  const tail =
+    p95 === Number.POSITIVE_INFINITY
+      ? 'more than 1 in 20 took over 12 s'
+      : `19 in 20 within ${edgeText(p95)}`;
+  return `half within ${edgeText(p50)} · ${tail} (n=${formatCount(n)})`;
+}
+
+// The histogram's tooltip (§10.5): "5–6 s: 48 of 236 (20%)"; "5–6 s: 2 of 4" below 10.
+export function bucketTip(bucket: number, count: number, n: number): string {
+  const label = BUCKET_LABELS[bucket] ?? '';
+  if (count === 0) return `${label}: ${observedZero(n)}`;
+  if (n < SMALL_N) return `${label}: ${fraction(count, n)}`;
+  return `${label}: ${fraction(count, n)} (${pct(count, n)})`;
+}
+
+// A bucket's cell in the table view.
+export function bucketCell(count: number, n: number): string {
+  return n === 0 ? 'observed 0' : rateText(count, n);
+}
+
+export const LIST_PRICE_HELP: GlossaryEntry = {
+  label: 'Estimated at list price',
+  question: 'What does estimated at list price mean?',
+  title: 'Estimated at list price.',
+  body: 'Ratchet estimates each cloud call from typical token counts for that kind of call, scaled by ticket length, at Google’s list price for the model on the day of the call. It isn’t your bill. A cloud-only setup sends every ticket’s triage and draft to the cloud.',
+};
+
+export const TIME_TO_CATEGORY_HELP: GlossaryEntry = {
+  label: 'Time to category',
+  question: 'What is time to category?',
+  title: 'Time to category.',
+  body: 'From the moment a ticket arrives to the moment its category shows, for the tier whose answer was shown. Ratchet counts it in steps of 1, 2, 3, 4, 5, 6, 8 and 12 seconds, so times read as ‘within’.',
+};
+
+// ---- D7: by day ----
+
+export const DAY_LOG_TITLE = 'By day';
+export const DAY_LOG_NOTE = 'Newest first. Days follow this computer’s time zone.';
+export const DAY_COLUMNS = ['Day', 'Reviewed', 'On device', 'Never left', 'Agreement'] as const;
+export const SO_FAR = 'so far';
+
+// A count beside the row's n in "Reviewed" [UIR]: "observed 0" for a zero, "{a} of {n}" below 10.
+export function countCell(a: number, n: number): string {
+  if (a === 0) return 'observed 0';
+  if (n < SMALL_N) return fraction(a, n);
+  return formatCount(a);
+}
+
+// A day's agreement: its percent, with its n in "Reviewed".
+export function dayAgreementCell(a: number, n: number): string {
+  if (a === 0) return 'observed 0';
+  if (n < SMALL_N) return fraction(a, n);
+  return pct(a, n);
+}
+
+// A narrow row's line 2: "{r} reviewed · {d} on device · {nl} never left · agreement {pct}".
+export function dayFacts(day: {
+  reviewed: number;
+  onDevice: number;
+  neverLeft: number;
+  agreement: number;
+}): string {
+  const { reviewed } = day;
+  const count = (a: number, label: string) =>
+    a === 0
+      ? `observed 0 ${label}`
+      : reviewed < SMALL_N
+        ? `${fraction(a, reviewed)} ${label}`
+        : `${formatCount(a)} ${label}`;
+  const agreement =
+    day.agreement === 0
+      ? 'agreement: observed 0'
+      : reviewed < SMALL_N
+        ? `agreement ${fraction(day.agreement, reviewed)}`
+        : `agreement ${pct(day.agreement, reviewed)}`;
+  return `${formatCount(reviewed)} reviewed · ${count(day.onDevice, 'on device')} · ${count(day.neverLeft, 'never left')} · ${agreement}`;
+}
+
+// "Nov 18 – 19: no reviewed tickets", "Wed, Nov 18: no reviewed tickets".
+export function noReviewedTickets(days: string): string {
+  return `${days}: no reviewed tickets`;
+}
+
+// "Today, Nov 22: no reviewed tickets yet".
+export function noReviewedTicketsYet(today: string): string {
+  return `${today}: no reviewed tickets yet`;
+}
+
+// ---- D2: the Dashboard's own notices (§15) ----
+
+export type NoticeText = { first: string; rest: string };
+
+export const KILL_SWITCH_NOTICE: NoticeText = {
+  first: 'On-device answers are paused by Ratchet for everyone.',
+  rest: 'The cloud answers every ticket and Nano keeps practicing, so local share stays at 0 until they’re back.',
+};
+
+// E20.
+export const COUNTS_DROPPED: NoticeText = {
+  first: 'Some counts from more than 29 days ago couldn’t be sent and were dropped.',
+  rest: 'Newer counts are unaffected.',
+};

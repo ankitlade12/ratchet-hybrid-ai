@@ -642,7 +642,10 @@ describe('the kill switch from the resolved policy (D-33)', () => {
     setKillSwitch(true);
     setKillSwitch(false);
     expect(shell.killSwitch.value).toBe(false);
-    expect(said.filter((message) => message === PAUSED || message === BACK)).toEqual([PAUSED, BACK]);
+    expect(said.filter((message) => message === PAUSED || message === BACK)).toEqual([
+      PAUSED,
+      BACK,
+    ]);
   });
 
   test('a kill switch already on when the runtime attaches is shown, not announced', async () => {

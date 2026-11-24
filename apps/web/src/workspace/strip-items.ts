@@ -18,6 +18,7 @@ export type StripAction =
 export type StripItem = {
   id:
     | 'on-device'
+    | 'kill-switch'
     | 'connectivity'
     | 'pending'
     | 'back-online'
@@ -45,6 +46,14 @@ export function offlineMessage(withNano: boolean): string {
   return withNano
     ? 'Offline. Nano answers on this device; checks wait for connection.'
     : 'Offline. New tickets wait on this device until you reconnect.';
+}
+
+// D-33's moments, said once each way in the polite region when the kill switch turns on or off
+// (04-UI-SPEC §16).
+export function killSwitchMessage(on: boolean): string {
+  return on
+    ? 'On-device answers are paused by Ratchet. The cloud answers every ticket; Nano keeps practicing.'
+    : 'On-device answers are back on.';
 }
 
 export function backOnlineMessage(waiting: number): string {
@@ -172,8 +181,30 @@ function pendingItem({ online, pending }: ShellView): StripItem | null {
   return null;
 }
 
+// The kill switch (D-33, 04-UI-SPEC §14): while the resolved policy pauses on-device answers for
+// everyone, an item in caution ink with no mark, as "Cloud paused", linking to Settings' "How Ratchet
+// decides". It leads the panel's second row. Before Remote Config resolves, the bundled default (off)
+// applies, so it never flashes; a fixture view carries no kill switch.
+export const KILL_SWITCH_ITEM = 'On-device answers paused by Ratchet';
+
+function killSwitchItem(surface: StripSurface): StripItem {
+  return {
+    id: 'kill-switch',
+    text: KILL_SWITCH_ITEM,
+    tone: 'caution',
+    marked: false,
+    dot: false,
+    action: {
+      kind: 'link',
+      href: settingsHref(surface, '#how-ratchet-decides'),
+      label: `${KILL_SWITCH_ITEM}. See how Ratchet decides in Settings`,
+    },
+  };
+}
+
 export function stripItems(state: ShellView, surface: StripSurface): StripItem[] {
   const items = [onDeviceItem(state.onDevice, surface)];
+  if (state.killSwitch === true) items.push(killSwitchItem(surface));
   if (!state.online) {
     items.push({
       id: 'connectivity',

@@ -176,7 +176,9 @@ describe('the day log (D7): newest first, today so far, empty days folded', () =
     return dayLogRows(rangeView(hours, [], days, CHICAGO).byDay, today);
   }
   const shape = (rows: ReturnType<typeof dayLogRows>) =>
-    rows.map((row) => (row.kind === 'day' ? `${row.label}${row.soFar ? ' (so far)' : ''}` : row.text));
+    rows.map((row) =>
+      row.kind === 'day' ? `${row.label}${row.soFar ? ' (so far)' : ''}` : row.text,
+    );
 
   test('consecutive empty days fold into one line; a single one keeps its name', () => {
     expect(shape(log([30, 40, 0, 0, 50, 0, 41]))).toEqual([

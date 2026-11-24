@@ -12,31 +12,32 @@ import {
   dayAgreementCell,
   dayFacts,
   draftsLocalShare,
+  emptyTitle,
+  finalizationLine,
+  forestGroups,
+  fraction,
+  hourTooltip,
   KILL_SWITCH_NOTICE,
   latencyLine,
   lightEditsHelp,
-  noReviewedTickets,
-  noReviewedTicketsYet,
-  regeneratedLine,
-  spendTile,
-  triageLocalShare,
-  URGENCY_LOCAL_SHARE,
-  whiskerTip,
-  emptyTitle,
-  finalizationLine,
-  fraction,
-  hourTooltip,
   likelyRange,
   noAnswerLine,
+  noReviewedTickets,
+  noReviewedTicketsYet,
   observedZero,
   pct,
   pendingLine,
   rateText,
+  regeneratedLine,
   reviewedTitle,
+  spendTile,
   statusLine,
   teamLine,
   timelineSummary,
+  triageLocalShare,
+  URGENCY_LOCAL_SHARE,
   usd,
+  whiskerTip,
 } from './dashboard-text.ts';
 
 // The dashboard's words and numbers (04-UI-SPEC §11, §18.4, §18.5): every percentage with its n,
@@ -320,6 +321,49 @@ describe('by task (D5, DASH-01)', () => {
   });
 });
 
+describe('the forest’s three fixed groups (D5, UIC E4)', () => {
+  test('always three groups, summary rows first, the regenerated line under Drafts', async () => {
+    const { aggregateTotals, sumCounters } = await import('@ratchet/router');
+    const groups = forestGroups(
+      aggregateTotals(
+        sumCounters([
+          {
+            reviewed: 3,
+            byNanoV: 1,
+            byCloud: 2,
+            triAgNanoV: 1,
+            triAgCloud: 2,
+            drShownCloud: 2,
+            drCopiedCloud: 1,
+            drLightCloud: 1,
+            drRegenCloud: 1,
+          },
+        ]),
+      ),
+    );
+    expect(groups.map((group) => [group.name, group.rows.map((row) => row.label)])).toEqual([
+      ['Triage', ['All answers', 'Nano on its own', 'Nano, unverified', 'Gemini in the cloud']],
+      ['Urgency', ['All answers', 'Nano on its own', 'Nano, unverified', 'Gemini in the cloud']],
+      ['Drafts', ['All copied drafts', 'Drafted on device', 'Drafted in the cloud']],
+    ]);
+    const [triage, urgency, drafts] = groups;
+    expect(triage?.rows.map((row) => row.agreement)).toEqual([
+      '3 of 3',
+      '1 of 1',
+      'no tickets yet',
+      '2 of 2',
+    ]);
+    expect(triage?.rows[0]?.localShare).toBe('1 of 3');
+    expect(urgency?.rows[0]).toMatchObject({
+      agreement: 'no confirmed or changed urgencies yet',
+      localShare: 'same as triage',
+    });
+    expect(drafts?.rows[0]?.localShare).toBe('drafted on device: observed 0 in 2');
+    expect(drafts?.rows[1]?.agreement).toBe('no copied drafts yet');
+    expect(drafts?.after).toBe('1 draft regenerated in the cloud');
+  });
+});
+
 describe('the tiles (D6, DASH-02)', () => {
   test('calls avoided with its estimated savings, at list price', () => {
     expect(callsTile(22, 222_720)).toEqual({
@@ -335,7 +379,9 @@ describe('the tiles (D6, DASH-02)', () => {
     expect(extra).toEqual({
       title: 'Extra cloud calls',
       value: '3',
-      line: 'more than a cloud-only setup would have made, about $0.03 more. Double-checks and urgency checks add calls while Nano practices.',
+      // Every dollar figure says it is an estimate at list price (the plan's DASH-02 truth), the
+      // negative tile's included.
+      line: 'more than a cloud-only setup would have made, about $0.03 more, estimated at list price. Double-checks and urgency checks add calls while Nano practices.',
     });
     expect(extra.value).not.toMatch(/-|−/);
   });

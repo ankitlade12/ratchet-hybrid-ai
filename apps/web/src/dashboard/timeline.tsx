@@ -29,6 +29,7 @@ import {
 } from './dashboard-text.ts';
 import {
   type ChartSurface,
+  diamondPoints,
   LABEL_BAND,
   nearestHour,
   type TimelineDay,
@@ -147,13 +148,6 @@ function Legend() {
   );
 }
 
-// A diamond whose box is a little wider than the square of the same n, as a forest plot's pooled
-// estimate is drawn.
-function diamond(x: number, y: number, side: number): string {
-  const half = side * 0.6;
-  return `${x},${y - half} ${x + half},${y} ${x},${y + half} ${x - half},${y}`;
-}
-
 function Plot({
   layout,
   hover,
@@ -247,7 +241,7 @@ function Plot({
           <polygon
             key={`m-agree-${marker.hour}`}
             class="timeline-marker is-agree"
-            points={diamond(marker.x, marker.y, marker.side)}
+            points={diamondPoints(marker.x, marker.y, marker.side)}
           />
         ) : (
           <rect

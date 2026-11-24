@@ -4,24 +4,32 @@
 // (the anonymous sandbox, D-01) and the metrics, asks the flusher for a pass on open, and listens to
 // the range's `hours` and `hourDetail` documents only while it is open. The page head (D1) holds the
 // team line, the range (?range=30), the status, the population and this device's pending counts;
-// then the open entry for the range: the count record (D3) and the timeline (D4); the team policy
-// card (D8, plan 04-04) in the right rail. A range switch holds the last render at half opacity until
-// the new range's documents arrive; the polite region says the range's summary once, on the first
-// data and on each range change, never on a live update (§16). Numbers come from aggregate.ts,
-// days from days.ts, words from dashboard-text.ts.
+// then D2's notices; then the open entry for the range: the count record (D3), the timeline (D4), by
+// task (D5) and the tiles (D6); in the right rail, by day (D7) and the team policy card (D8, plan
+// 04-04). Every D9 state has its form: skeletons while loading, the empty card, nothing while no
+// count can load (E21, or offline with nothing loaded), and the last render held under E13 or E14. A
+// range switch holds the last render at half opacity until the new range's documents arrive; the
+// polite region says the range's summary once, on the first data and on each range change, never on
+// a live update (§16). Every member sees the same team totals; only D8 differs by role (AF-11).
+// Numbers come from aggregate.ts, days from days.ts, words from dashboard-text.ts.
 import type { HourDoc } from '@ratchet/router';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
-import { pageShell } from '../app/page-shell.ts';
+import { pageShell, updateOpened } from '../app/page-shell.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { readShell } from '../app/shell-state.ts';
+import { dismissTrustNotice, NOTICE_PREFIX, trustNotices } from '../app/trust-notices.ts';
 import { type MetricsHandle, type MetricsPending, startMetrics } from '../metrics/metrics-root.ts';
 import { type DocEntry, PortError } from '../platform/data-port.ts';
-import { errorCode } from '../platform/errors.ts';
+import { errorCode, reportFailure } from '../platform/errors.ts';
+import { hasJudgeToken } from '../platform/judge-token.ts';
 import { bundledPolicy } from '../platform/policy-source.ts';
+import { swUpdate } from '../platform/sw-update.ts';
 import { startTeamPlane, type TeamPlane } from '../team/team-plane.ts';
 import { SegmentedControl } from '../ui/segmented-control.tsx';
 import { announce } from '../workspace/live-regions.tsx';
+import { NoticeStack } from '../workspace/notice-stack.tsx';
+import { type Notice, type NoticeId, shellNotices } from '../workspace/notices.ts';
 import { SAMPLES } from '../workspace/samples.ts';
 import { StatusStrip } from '../workspace/status-strip.tsx';
 import { type StripSurface, stripItems } from '../workspace/strip-items.ts';
@@ -47,8 +55,10 @@ import {
   teamLine,
   timelineSummary,
 } from './dashboard-text.ts';
+import { DayLog, DayLogSkeleton } from './day-log.tsx';
 import {
   calendarDay,
+  dayLogRows,
   daySpan,
   hourLabel,
   localDays,
@@ -58,7 +68,9 @@ import {
   rangeView,
   shortDate,
 } from './days.ts';
+import { ForestSkeleton, ForestTable } from './forest-table.tsx';
 import { PolicyCard } from './policy-card.tsx';
+import { Tiles, TilesSkeleton } from './tiles.tsx';
 import { Timeline, TimelineSkeleton } from './timeline.tsx';
 import type { TimelineDay } from './timeline-geometry.ts';
 import './charts.css';
@@ -95,6 +107,9 @@ function keepRange(range: RangeLength): void {
 const withSurface = (path: string, surface: StripSurface) =>
   surface === 'panel' ? `${path}${path.includes('?') ? '&' : '?'}surface=panel` : path;
 
+// The dropped-row count (E20) this device has already shown on a Dashboard, so the notice shows once.
+const DROPPED_SEEN_KEY = 'dashboard:dropped-seen';
+
 const NOTHING_PENDING: MetricsPending = {
   reviewed: 0,
   onlyLaterUpdates: false,
@@ -113,6 +128,15 @@ export function Dashboard() {
   );
   const title = useRef<HTMLHeadingElement>(null);
   const announced = useRef<string | null>(null);
+  // E13's "Try again" asks the listeners for a fresh start.
+  const [attempt, setAttempt] = useState(0);
+  // "{n} more notices" asked to show every re-proving notice (W18).
+  const [allReproving, setAllReproving] = useState(false);
+  const [judgeToken] = useState(() => hasJudgeToken());
+  const [focusRequest, setFocusRequest] = useState<{ id: NoticeId } | null>(null);
+  // E20: the dropped count already shown, from meta, and whether this view shows the notice.
+  const [droppedSeen, setDroppedSeen] = useState<number | null>(null);
+  const [droppedShown, setDroppedShown] = useState(false);
 
   // After an in-app navigation, the page's h1 takes focus (UI-SPEC §7.2). Settings' "Change team
   // policy" names #team-policy: the browser's own jump ran before this page drew the card, so the
@@ -210,7 +234,33 @@ export function Dashboard() {
       live = false;
       for (const stop of stops) stop();
     };
-  }, [plane, teamId, range]);
+  }, [plane, teamId, range, attempt]);
+
+  // E20 shows once for each new drop: the count shown is kept in meta as soon as it shows, and the
+  // notice stays in this view until it is dismissed.
+  useEffect(() => {
+    if (runtime === null) return;
+    runtime.db.get('meta', DROPPED_SEEN_KEY).then(
+      (row) => setDroppedSeen(typeof row?.value === 'number' ? row.value : 0),
+      (error: unknown) => {
+        reportFailure('dropped counts read', error);
+        setDroppedSeen(0);
+      },
+    );
+  }, [runtime]);
+  useEffect(() => {
+    if (runtime === null || droppedSeen === null || pending.dropped <= droppedSeen) return;
+    setDroppedShown(true);
+    setDroppedSeen(pending.dropped);
+    runtime.db
+      .put('meta', { key: DROPPED_SEEN_KEY, value: pending.dropped })
+      .catch((error: unknown) => reportFailure('dropped counts mark', error));
+  }, [runtime, droppedSeen, pending.dropped]);
+
+  useEffect(() => {
+    if (focusRequest === null) return;
+    document.querySelector<HTMLElement>(`[data-notice="${focusRequest.id}"]`)?.focus();
+  }, [focusRequest]);
 
   // The snapshot shown: this team's; another range's is held (at half opacity) until this one's
   // arrives. Another team's is never shown under this one's name.
@@ -266,6 +316,48 @@ export function Dashboard() {
                 ? { kind: 'loading' }
                 : { kind: 'live', at: (current ?? held)?.at ?? now };
   const pendingText = pendingLine(pending, shellView.online, now);
+  const switching = held !== null && current === null;
+  const lightEditRatio = (runtime?.policy ?? bundled).snapshot().draftHeavyEditRatio;
+
+  // D2: the shell's notices for the Dashboard, in D2's order.
+  const notices = shellNotices(
+    {
+      ...shellView,
+      judgeToken,
+      updateOpened: updateOpened.value,
+      updateFailed: swUpdate.failed.value,
+      workspaceFailed: boot.kind === 'failed' && !boot.storage,
+      start: [],
+      reproving: trustNotices.value,
+      allReproving,
+      route: 'dashboard',
+      teamData: readFailed,
+      countsDropped: droppedShown,
+    },
+    null,
+  );
+
+  // A notice's one action, only ever from a click (§9.7).
+  function runNoticeAction(notice: Notice): void {
+    if (notice.action === 'update') void swUpdate.reload();
+    else if (notice.action === 'reload') location.reload();
+    else if (notice.action === 'expand') setAllReproving(true);
+    else if (notice.action === 'retry') {
+      setAttempt((count) => count + 1);
+      void plane?.retrySignIn().catch((error: unknown) => reportFailure('team retry', error));
+    } else if (notice.id === 'counts-dropped') setDroppedShown(false);
+    else if (
+      notice.id === 'membership-lost' ||
+      notice.id === 'account-switched' ||
+      notice.id === 'signed-in-elsewhere'
+    ) {
+      plane?.dismissNotice(notice.id);
+    } else if (notice.id.startsWith(NOTICE_PREFIX) && runtime !== null) {
+      void dismissTrustNotice(runtime.db, notice.id).catch((error: unknown) =>
+        reportFailure('notice dismissal', error),
+      );
+    }
+  }
 
   const switchRange = (next: RangeLength) => {
     keepRange(next);
@@ -275,7 +367,16 @@ export function Dashboard() {
   return (
     <>
       <TestAdapterBand adapterKind={runtime?.adapterKind ?? null} />
-      <StatusStrip items={stripItems(shellView, surface)} page="dashboard" surface={surface} />
+      <StatusStrip
+        items={stripItems(shellView, surface)}
+        page="dashboard"
+        surface={surface}
+        onOpenUpdate={() => {
+          updateOpened.value = true;
+          setFocusRequest({ id: 'update' });
+        }}
+        onFocusNotice={(id) => setFocusRequest({ id })}
+      />
       <main class="dashboard">
         <header class="dashboard-head">
           <div class="dashboard-head-row">
@@ -314,12 +415,9 @@ export function Dashboard() {
             </p>
           )}
         </header>
+        <NoticeStack notices={notices} onAction={runNoticeAction} class="dashboard-notices" />
         <div class="dashboard-grid">
-          <div
-            class={
-              held !== null && current === null ? 'dashboard-main is-switching' : 'dashboard-main'
-            }
-          >
+          <div class={switching ? 'dashboard-main is-switching' : 'dashboard-main'}>
             <Record
               status={status}
               view={view}
@@ -327,9 +425,13 @@ export function Dashboard() {
               sandbox={team?.sandbox === true}
               surface={surface}
               today={today}
+              lightEditRatio={lightEditRatio}
             />
           </div>
           <div class="dashboard-rail">
+            <div class={switching ? 'dashboard-log is-switching' : 'dashboard-log'}>
+              <ByDay status={status} view={view} today={today} />
+            </div>
             <PolicyCard
               // A new current team starts a new form: no unsaved choice crosses teams.
               key={team?.teamId ?? 'none'}
@@ -349,7 +451,13 @@ export function Dashboard() {
   );
 }
 
-// The open entry (D3, D4), or what stands in for it: the loading skeletons, the empty card, or
+// No count can load: E21 (no session), or offline with nothing loaded yet. D3 to D7 then give way
+// to the notice or the status line.
+function nothingToShow(status: DashboardStatus): boolean {
+  return status.kind === 'no-session' || (status.kind === 'offline' && status.at === null);
+}
+
+// The open entry (D3 to D6), or what stands in for it: the loading skeletons, the empty card, or
 // nothing while no count can load.
 function Record({
   status,
@@ -358,6 +466,7 @@ function Record({
   sandbox,
   surface,
   today,
+  lightEditRatio,
 }: {
   status: DashboardStatus;
   view: RangeView | null;
@@ -365,13 +474,9 @@ function Record({
   sandbox: boolean;
   surface: StripSurface;
   today: ReturnType<typeof calendarDay>;
+  lightEditRatio: number;
 }) {
-  if (view === null) {
-    if (status.kind === 'no-session' || (status.kind === 'offline' && status.at === null)) {
-      return null;
-    }
-    return <RecordSkeleton />;
-  }
+  if (view === null) return nothingToShow(status) ? null : <RecordSkeleton />;
   if (view.range.reviewed === 0) {
     return <EmptyRecord range={range} sandbox={sandbox} surface={surface} />;
   }
@@ -406,8 +511,25 @@ function Record({
         )}
         hourName={(key) => hourLabel(key, today)}
       />
+      <ForestTable range={view.range} lightEditRatio={lightEditRatio} />
+      <Tiles range={view.range} />
     </>
   );
+}
+
+// D7 in the rail: the day log, its loading rows, or nothing (the empty card or no count to load).
+function ByDay({
+  status,
+  view,
+  today,
+}: {
+  status: DashboardStatus;
+  view: RangeView | null;
+  today: ReturnType<typeof calendarDay>;
+}) {
+  if (view === null) return nothingToShow(status) ? null : <DayLogSkeleton />;
+  if (view.range.reviewed === 0) return null;
+  return <DayLog rows={dayLogRows(view.byDay, today)} />;
 }
 
 // D9's loading record: a 160 × 16 title skeleton, the two 8px tracks and four 13px lines; then the
@@ -433,6 +555,8 @@ function RecordSkeleton() {
         </div>
       </section>
       <TimelineSkeleton />
+      <ForestSkeleton />
+      <TilesSkeleton />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  diamondPoints,
   hourMarkerSide,
   LABEL_BAND,
   nearestHour,
@@ -62,6 +63,13 @@ describe('the ramps', () => {
 
   test('the whisker keeps 03’s n ramp: below 20, 20–99, 100–199, 200 or more', () => {
     expect([1, 19, 20, 99, 100, 199, 200].map(whiskerMarkerSide)).toEqual([4, 4, 6, 6, 8, 8, 10]);
+  });
+});
+
+describe('the diamond (the pooled estimate on the timeline and in the forest rows)', () => {
+  test('is centred on its point, with a box 1.2 times the square of the same size', () => {
+    expect(diamondPoints(10, 20, 10)).toBe('10,14 16,20 10,26 4,20');
+    expect(diamondPoints(0, 7.5, 4)).toBe('0,5.1 2.4,7.5 0,9.9 -2.4,7.5');
   });
 });
 

@@ -8,6 +8,7 @@
 import type { FieldGroup } from '@ratchet/router';
 import type { ShellView, TeamShell } from '../app/shell-state.ts';
 import type { TrustNotice } from '../app/trust-notices.ts';
+import { COUNTS_DROPPED, KILL_SWITCH_NOTICE } from '../dashboard/dashboard-text.ts';
 import {
   ACCOUNT_SWITCHED,
   membershipLost,
@@ -46,7 +47,10 @@ export type NoticeId =
   | 'account-switched'
   | 'team-unreachable'
   | 'team-denied'
-  | 'sandbox-failed';
+  | 'sandbox-failed'
+  // The Dashboard's own (04-UI-SPEC D2): the kill switch (D-33) and E20's dropped counts.
+  | 'kill-switch'
+  | 'counts-dropped';
 
 // reload: "Reload Ratchet" reloads the page; update: "Reload Ratchet" applies the waiting update;
 // dismiss: "Dismiss notice"; expand: "{n} more notices" shows the rest; retry: "Try again" (E13,
@@ -95,8 +99,11 @@ export type NoticeState = ShellView & {
   reproving?: readonly TrustNotice[];
   allReproving?: boolean;
   route?: NoticeRoute;
-  // The page's own read of the team's data was refused while the membership stands (E15).
-  teamData?: 'denied' | null;
+  // The page's own read of the team's data: refused while the membership stands (E15), or out of
+  // reach (E13, as the plane's own load says it).
+  teamData?: 'denied' | 'unreachable' | null;
+  // This device dropped counts too old to send that the Dashboard hasn't shown yet (E20).
+  countsDropped?: boolean;
 };
 
 // The second sentence of every re-proving notice (W18).
@@ -401,7 +408,7 @@ function teamCautionNotices(state: NoticeState, team: TeamShell): Notice[] {
   const notices: Notice[] = [];
   if (team.sandboxFailed) {
     notices.push(teamNotice('sandbox-failed', 'caution', SANDBOX_FAILED, 'retry', team.retrying));
-  } else if (team.unreachable) {
+  } else if (team.unreachable || state.teamData === 'unreachable') {
     notices.push(
       teamNotice('team-unreachable', 'caution', TEAM_UNREACHABLE, 'retry', team.retrying),
     );
@@ -436,14 +443,46 @@ function teamNeutralNotices(state: NoticeState, team: TeamShell): Notice[] {
   return notices;
 }
 
-// `ticketReviewed` is null when no ticket is current, else whether it has been reviewed.
+// The Dashboard's caution notice while the kill switch is on (D-33, D2). The shell says the change
+// itself in the polite region, once each way, so the notice asks for no announcement of its own.
+function killSwitchNotice(state: NoticeState): Notice | null {
+  if (state.route !== 'dashboard' || state.killSwitch !== true) return null;
+  return {
+    id: 'kill-switch',
+    tone: 'caution',
+    ...KILL_SWITCH_NOTICE,
+    note: null,
+    action: null,
+    announce: null,
+  };
+}
+
+// E20 on the Dashboard: counts more than 29 days old were dropped (D-18), shown once and dismissable.
+function countsDroppedNotice(state: NoticeState): Notice | null {
+  if (state.route !== 'dashboard' || state.countsDropped !== true) return null;
+  return {
+    id: 'counts-dropped',
+    tone: 'neutral',
+    ...COUNTS_DROPPED,
+    note: null,
+    action: 'dismiss',
+    announce: 'polite',
+  };
+}
+
+// `ticketReviewed` is null when no ticket is current, else whether it has been reviewed. On the
+// Dashboard the order is D2's: critical, then caution (E21 or E13, then the kill switch), then
+// neutral (E15, T12, then E20).
 export function shellNotices(state: NoticeState, ticketReviewed: boolean | null): Notice[] {
   const withNano = state.onDevice.availability === 'available';
   const team = state.team;
   const notices = [...criticalNotices(state, withNano), ...cautionNotices(state, withNano)];
-  if (team !== undefined) {
-    notices.push(...teamCautionNotices(state, team), ...teamNeutralNotices(state, team));
-  }
+  if (team !== undefined) notices.push(...teamCautionNotices(state, team));
+  const kill = killSwitchNotice(state);
+  if (kill !== null) notices.push(kill);
+  if (team !== undefined) notices.push(...teamNeutralNotices(state, team));
+  const dropped = countsDroppedNotice(state);
+  if (dropped !== null) notices.push(dropped);
   const update = updateNotice(state, ticketReviewed);
   if (update !== null) notices.push(update);
   notices.push(...reprovingNotices(state));

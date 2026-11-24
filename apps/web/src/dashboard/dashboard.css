@@ -75,6 +75,11 @@
   min-width: 0;
 }
 
+/* The rail is D7's container: its width picks the day log's form. */
+.dashboard-rail {
+  container-type: inline-size;
+}
+
 @media (min-width: 900px) {
   .dashboard-grid {
     grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
@@ -89,12 +94,18 @@
 
 /* §10.1: a range switch holds the last render at half opacity until the new range arrives; no
    skeleton flashes. */
-.dashboard-main {
+.dashboard-main,
+.dashboard-log {
   transition: opacity var(--dur-fast) var(--ease);
 }
 
-.dashboard-main.is-switching {
+.dashboard-main.is-switching,
+.dashboard-log.is-switching {
   opacity: 0.5;
+}
+
+.dashboard-log:empty {
+  display: none;
 }
 
 /* D3: the count record. Two columns at every width, 16px apart: "Who answered" beside "Where the

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
-import { expect, script, type TeamScript, teamScript, test } from './fixtures.ts';
+import type { ScriptedCall } from '../../apps/web/src/app/scripted-model.ts';
+import { expect, script, type TeamScript, teamDocs, teamScript, test } from './fixtures.ts';
 
 // The dashboard in the test build (04-UI-SPEC §11; DASH-01, DASH-02, PRIV-03): seven days of a
 // sandbox's hour documents, seeded in the scripted team store, read through the same listeners the
@@ -10,6 +11,21 @@ const NOW = Date.parse('2026-11-22T15:30:00Z');
 const DAY = 86_400_000;
 const LEAD_UID = 'leadUid'.padEnd(28, '0');
 const LEAD = { uid: LEAD_UID, isAnonymous: true, displayName: null };
+
+const KETTLE =
+  'Kettle arrived cracked\nHi, my new kettle arrived cracked down the side. Order NW-20417.';
+const KETTLE_ANSWER = JSON.stringify({
+  category: 'damaged_item',
+  urgency: 'medium',
+  sentiment: 'negative',
+  order_id: 'NW-20417',
+  product: 'kettle',
+  customer_name: '',
+  amount: '',
+});
+const TEAM_ID = 'TeamAutoId0000000001';
+const MAYA_UID = 'mayaUid'.padEnd(28, '0');
+const MAYA = { uid: MAYA_UID, isAnonymous: false, displayName: 'Maya Okafor' };
 
 test.use({ timezoneId: 'America/Chicago' });
 
@@ -41,6 +57,42 @@ function sandbox(
     docs[`teams/${LEAD_UID}/hourDetail/${key}`] = { v: 1, ...counts };
   }
   return docs;
+}
+
+// A real team as plan 04-03 leaves it: Dana leads Northwind support and Maya, an agent, joined it;
+// Maya's own sandbox stays hers.
+function northwind(): NonNullable<TeamScript['docs']> {
+  return {
+    [`teams/${TEAM_ID}`]: {
+      name: 'Northwind support',
+      createdBy: LEAD_UID,
+      createdAt: NOW - 5 * DAY,
+      sandbox: false,
+    },
+    [`teams/${TEAM_ID}/members/${LEAD_UID}`]: {
+      role: 'lead',
+      joinedAt: NOW - 5 * DAY,
+      name: 'Dana',
+    },
+    [`teams/${TEAM_ID}/members/${MAYA_UID}`]: {
+      role: 'agent',
+      joinedAt: NOW - 4 * DAY,
+      name: 'Maya',
+      inviteCode: '7K3M9QXR2B5T8VWZ',
+    },
+    [`teams/${MAYA_UID}`]: {
+      name: 'Sandbox',
+      createdBy: MAYA_UID,
+      createdAt: NOW - 9 * DAY,
+      sandbox: true,
+    },
+    [`teams/${MAYA_UID}/members/${MAYA_UID}`]: {
+      role: 'lead',
+      joinedAt: NOW - 9 * DAY,
+      name: 'You',
+    },
+    [`users/${MAYA_UID}`]: { teamId: TEAM_ID, updatedAt: NOW - 4 * DAY },
+  };
 }
 
 // Seven days in Chicago (UTC−6): one hour each at 10 AM (16:00 UTC), two this morning, and nothing
@@ -97,6 +149,19 @@ const WEEK: Record<string, Counts> = {
     finCorrected: 2,
     neverSent: 36,
     afterSent: 1,
+    // The week's calls, costs and explicit urgency labels, kept in one hour for the test's sums.
+    urgAgNanoV: 20,
+    urgDisNanoV: 1,
+    urgAgCloud: 9,
+    urgDisCloud: 2,
+    callTriage: 89,
+    callShadow: 20,
+    callCue: 6,
+    callDraft: 60,
+    baseTriage: 221,
+    baseDraft: 150,
+    costMicro: 41_234_500,
+    baseCostMicro: 102_500_000,
   },
   '2026112214': {
     reviewed: 25,
@@ -123,6 +188,31 @@ const WEEK: Record<string, Counts> = {
   },
 };
 
+// The week's drafts and times to category (hourDetail), in the same hour.
+const WEEK_DETAILS: Record<string, Counts> = {
+  '2026112116': {
+    drShownDev: 40,
+    drShownCloud: 110,
+    drCopiedDev: 30,
+    drCopiedCloud: 80,
+    drLightDev: 24,
+    drLightCloud: 66,
+    drRegenCloud: 5,
+    latDev2: 2,
+    latDev3: 10,
+    latDev4: 30,
+    latDev5: 40,
+    latDev6: 46,
+    latDev7: 4,
+    latCloud1: 30,
+    latCloud2: 40,
+    latCloud3: 10,
+    latCloud4: 5,
+    latCloud5: 2,
+    latCloud6: 2,
+  },
+};
+
 // A judge's sandbox after one copied sample answered and drafted in the cloud (SS4-05).
 const ONE_SAMPLE: Record<string, Counts> = {
   '2026112215': {
@@ -138,10 +228,15 @@ const ONE_SAMPLE: Record<string, Counts> = {
   },
 };
 
-async function openDashboard(page: Page, docs: TeamScript['docs'], path = '/app/dashboard') {
+async function openDashboard(
+  page: Page,
+  docs: TeamScript['docs'],
+  path = '/app/dashboard',
+  failures?: TeamScript['failures'],
+) {
   await page.clock.install({ time: NOW });
   await script(page, { availability: 'unavailable', calls: [] });
-  await teamScript(page, { identity: LEAD, docs });
+  await teamScript(page, { identity: LEAD, docs, ...(failures === undefined ? {} : { failures }) });
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 }
@@ -341,5 +436,398 @@ test.describe('the range (D1, §7.1)', () => {
         .getByRole('dialog', { name: 'Reviewed tickets' })
         .getByText(/A ticket counts once, in the hour it’s first confirmed, corrected or copied\./),
     ).toBeVisible();
+  });
+});
+
+const rail = (page: Page) => main(page).locator('.dashboard-rail');
+const forest = (page: Page) => main(page).locator('section.forest');
+const tiles = (page: Page) => main(page).locator('.tiles');
+const dayLog = (page: Page) => main(page).locator('section.day-log');
+
+test.describe('by task, the tiles and by day (D5, D6, D7; DASH-01, DASH-02)', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('by task: three fixed groups with each row’s agreement, n and local share', async ({
+    page,
+  }) => {
+    await openDashboard(page, sandbox(WEEK, WEEK_DETAILS));
+    const table = forest(page).getByRole('table');
+    await expect(table.locator('thead tr').first().locator('th')).toHaveText([
+      'Who answered',
+      /^Agreement/,
+      'Local share',
+    ]);
+    await expect(table.locator('th[scope="rowgroup"]')).toHaveText([
+      'Triage Category and key fields. A copied ticket counts as matching.',
+      'Urgency Only tickets where an agent confirmed or changed the urgency.',
+      /^Drafts Copied drafts\. A draft matches when it was copied with light edits\./,
+    ]);
+    await expect(table.locator('tr.forest-row')).toHaveText([
+      /^All answers96% \(213 of 221\)52% \(116 of 221\)$/,
+      /^Nano on its own100% \(116 of 116\)$/,
+      /^Nano, unverified75% \(12 of 16\)$/,
+      /^Gemini in the cloud96% \(85 of 89\)$/,
+      /^All answers91% \(29 of 32\)same as triage$/,
+      /^Nano on its own95% \(20 of 21\)$/,
+      /^Nano, unverifiedno confirmed or changed urgencies yet$/,
+      /^Gemini in the cloud82% \(9 of 11\)$/,
+      /^All copied drafts82% \(90 of 110\)27% drafted on device \(40 of 150\)$/,
+      /^Drafted on device80% \(24 of 30\)$/,
+      /^Drafted in the cloud83% \(66 of 80\)$/,
+    ]);
+    await expect(forest(page).getByText('5 drafts regenerated in the cloud')).toBeVisible();
+    // A row with n = 0 draws no whisker; every other row draws one, hidden from screen readers.
+    await expect(table.locator('tr.forest-row svg.agreement-whisker')).toHaveCount(10);
+    await expect(table.locator('svg.agreement-whisker').first()).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    await expect(table.locator('tr.forest-row.is-summary polygon.agreement-marker')).toHaveCount(3);
+  });
+
+  test('the tiles: calls avoided, the spend at list price, and time to category by tier', async ({
+    page,
+  }) => {
+    await openDashboard(page, sandbox(WEEK, WEEK_DETAILS));
+    const avoided = tiles(page).getByRole('region', { name: 'Cloud calls avoided' });
+    await expect(avoided.locator('.stat-tile-value')).toHaveText('196');
+    await expect(avoided.getByText('about $61.27 saved, estimated at list price')).toBeVisible();
+    const spend = tiles(page).getByRole('region', { name: 'Estimated cloud spend' });
+    await expect(spend.locator('.stat-tile-value')).toHaveText('$41.23');
+    await expect(
+      spend.getByText('for 175 cloud calls at list price · $0.19 per reviewed ticket'),
+    ).toBeVisible();
+    const latency = tiles(page).getByRole('region', { name: 'Time to category' });
+    await expect(latency.locator('.latency-tier')).toHaveText(['On device', 'In the cloud']);
+    await expect(latency.locator('.latency-row .stat-tile-line')).toHaveText([
+      'half within 6 s · 19 in 20 within 8 s (n=132)',
+      'half within 3 s · 19 in 20 within 5 s (n=89)',
+    ]);
+    await expect(latency.locator('svg.latency-svg').first()).toHaveAttribute('aria-hidden', 'true');
+    await latency.getByRole('button', { name: 'Show as table' }).click();
+    const table = latency.getByRole('table', { name: 'Time to category by tier' });
+    await expect(table.locator('tbody tr').nth(5)).toHaveText('5–6 s30% (40 of 132)2% (2 of 89)');
+  });
+
+  test('by day: newest first, today so far, the empty days folded into one line', async ({
+    page,
+  }) => {
+    await openDashboard(page, sandbox(WEEK, WEEK_DETAILS));
+    await expect(
+      dayLog(page).getByText('Newest first. Days follow this computer’s time zone.'),
+    ).toBeVisible();
+    const table = dayLog(page).getByRole('table');
+    await expect(table.locator('thead th')).toHaveText([
+      'Day',
+      'Reviewed',
+      'On device',
+      'Never left',
+      'Agreement',
+    ]);
+    await expect(table.locator('tbody tr')).toHaveText([
+      'Today, Nov 22so far41272798%',
+      'Yesterday, Nov 2160363597%',
+      'Fri, Nov 2050302896%',
+      'Nov 18 – 19: no reviewed tickets',
+      'Tue, Nov 1740242395%',
+      'Mon, Nov 1630151597%',
+    ]);
+    // D7 sits in the rail, beside the open entry, above the team policy.
+    await expect(rail(page).locator('section.day-log')).toHaveCount(1);
+  });
+
+  test('at 360 px the day log is list rows, the forest rows reflow to two lines', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await openDashboard(page, sandbox(WEEK, WEEK_DETAILS));
+    await expect(dayLog(page).getByRole('table')).toHaveCount(0);
+    const first = dayLog(page).locator('li.list-row').first();
+    await expect(first).toContainText('Today, Nov 22');
+    await expect(first.locator('.tag')).toHaveText('so far');
+    await expect(first).toContainText('41 reviewed · 27 on device · 27 never left · agreement 98%');
+    await expect(forest(page).locator('tr.forest-whisker-row')).toHaveCount(10);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
+  test('more calls than a cloud-only setup read “Extra cloud calls” with their own sentence', async ({
+    page,
+  }) => {
+    await openDashboard(
+      page,
+      sandbox({
+        '2026112215': {
+          reviewed: 2,
+          byCloud: 2,
+          triAgCloud: 2,
+          callTriage: 2,
+          callShadow: 2,
+          callCue: 1,
+          baseTriage: 2,
+          costMicro: 4_464,
+          baseCostMicro: 1_786,
+        },
+      }),
+    );
+    const extra = tiles(page).getByRole('region', { name: 'Extra cloud calls' });
+    await expect(extra.locator('.stat-tile-value')).toHaveText('3');
+    await expect(
+      extra.getByText(
+        'more than a cloud-only setup would have made, less than $0.01 more, estimated at list price. Double-checks and urgency checks add calls while Nano practices.',
+      ),
+    ).toBeVisible();
+    await expect(tiles(page).getByRole('region', { name: 'Cloud calls avoided' })).toHaveCount(0);
+  });
+});
+
+test.describe('every state of the page (D9)', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('empty: one card in place of the record, with both ways to get a count', async ({
+    page,
+  }) => {
+    await openDashboard(page, sandbox({}));
+    const empty = main(page).getByRole('region', {
+      name: 'No reviewed tickets in the last 7 days',
+    });
+    await expect(
+      empty.getByText('Counts appear after you confirm, correct or copy a ticket.'),
+    ).toBeVisible();
+    await expect(
+      empty.getByText('This is your sandbox, so only your own tickets count here.'),
+    ).toBeVisible();
+    await expect(empty.getByRole('link', { name: 'Open the Workspace' })).toHaveAttribute(
+      'href',
+      '/app',
+    );
+    await expect(empty.getByRole('link', { name: 'Try a sample ticket' })).toHaveAttribute(
+      'href',
+      '/app?sample=charged-twice',
+    );
+    await expect(
+      main(page).locator('section.timeline, section.forest, section.day-log'),
+    ).toHaveCount(0);
+    await expect(main(page).locator('#team-policy')).toBeVisible();
+  });
+
+  test('starting: “Starting your sandbox…” over still skeletons, then live', async ({ page }) => {
+    await page.clock.install({ time: NOW });
+    await script(page, { availability: 'unavailable', calls: [] });
+    await teamScript(page, { identity: 'none', signIn: { uid: LEAD_UID, delayMs: 1_500 } });
+    await page.goto('/app/dashboard');
+    await expect(main(page).getByText('Starting your sandbox…', { exact: true })).toBeVisible();
+    for (const card of [
+      'section.count-record',
+      'section.timeline',
+      'section.forest',
+      'section.day-log',
+    ]) {
+      await expect(main(page).locator(`${card}[aria-busy="true"]`)).toBeVisible();
+    }
+    await expect(main(page).getByText(/^Live · updated /)).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('E21: the sandbox can’t start, so its notice stands in for the record', async ({ page }) => {
+    await page.clock.install({ time: NOW });
+    await script(page, { availability: 'unavailable', calls: [] });
+    await teamScript(page, { identity: 'none', signIn: { code: 'auth/too-many-requests' } });
+    await page.goto('/app/dashboard');
+    await expect(page.locator('[data-notice="sandbox-failed"]')).toContainText(
+      'Ratchet couldn’t start your sandbox, so team counts can’t load right now.',
+    );
+    await expect(main(page).getByText('Team counts can’t load yet', { exact: true })).toBeVisible();
+    await expect(main(page).locator('.count-record, section.timeline')).toHaveCount(0);
+    await expect(
+      main(page).getByText('You can set a team policy once your sandbox starts.'),
+    ).toBeVisible();
+  });
+
+  test('E13 holds the last render: “Paused · counts as of …” under the notice', async ({
+    page,
+  }) => {
+    // A first visit leaves the sandbox cached on this device; the second can't reach the team's
+    // data (every read refused as unavailable) but still knows its team, and its counts listen on.
+    await openDashboard(page, sandbox(WEEK));
+    await expect(record(page).getByRole('heading', { name: '221 reviewed tickets' })).toBeVisible();
+    await page.addInitScript(() => {
+      const given = (globalThis as { __RATCHET_TEAM_SCRIPT__?: object }).__RATCHET_TEAM_SCRIPT__;
+      Object.assign(globalThis, {
+        __RATCHET_TEAM_SCRIPT__: { ...given, failures: [{ op: 'get', code: 'unavailable' }] },
+      });
+    });
+    await page.reload();
+    await expect(page.locator('[data-notice="team-unreachable"]')).toContainText(
+      'Ratchet couldn’t reach your team’s data.',
+    );
+    await expect(main(page).getByText(/^Paused · counts as of 9:3\d AM$/)).toBeVisible();
+    await expect(record(page).getByRole('heading', { name: '221 reviewed tickets' })).toBeVisible();
+    await expect(
+      page.locator('[data-notice="team-unreachable"]').getByRole('button', { name: 'Try again' }),
+    ).toBeVisible();
+  });
+
+  test('E14 holds the last render: a cloud 403 on the Workspace, then the Dashboard says Paused under the alert', async ({
+    page,
+  }) => {
+    const refused: ScriptedCall[] = [
+      { task: 'triage', tier: 'device', text: KETTLE_ANSWER, chunks: 2, delayMs: 50 },
+      {
+        task: 'triage',
+        tier: 'cloud',
+        text: '',
+        error: {
+          tier: 'cloud',
+          name: 'FirebaseError',
+          code: 'fetch-error',
+          status: 403,
+          message: '',
+        },
+      },
+    ];
+    await page.clock.install({ time: NOW });
+    await script(page, { availability: 'available', calls: refused });
+    await teamScript(page, { identity: LEAD, docs: sandbox(WEEK) });
+    await page.goto('/app');
+    await page.getByLabel('Ticket text').fill(KETTLE);
+    await page.getByRole('button', { name: /^Triage ticket/ }).click();
+    const strip = page.getByRole('banner');
+    await expect(strip.getByRole('button', { name: 'Cloud blocked' })).toBeVisible();
+    // The nav is in-app: the page, and what it knows about App Check, stay.
+    await strip.getByRole('link', { name: 'Dashboard' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(page.locator('[data-notice="app-check"]')).toHaveAttribute('role', 'alert');
+    await expect(main(page).getByText(/^Paused · counts as of 9:3\d AM$/)).toBeVisible();
+    await expect(record(page).getByRole('heading', { name: '221 reviewed tickets' })).toBeVisible();
+  });
+
+  test('offline: the counts hold as of their time, and the strip says Offline', async ({
+    page,
+    context,
+  }) => {
+    await openDashboard(page, sandbox(WEEK));
+    await expect(main(page).getByText(/^Live · updated /)).toBeVisible();
+    await context.setOffline(true);
+    await expect(main(page).getByText(/^Offline · counts as of 9:3\d AM$/)).toBeVisible();
+    await expect(
+      page.locator('header.status-strip').getByText('Offline', { exact: true }),
+    ).toBeVisible();
+    await expect(record(page).getByRole('heading', { name: '221 reviewed tickets' })).toBeVisible();
+    await context.setOffline(false);
+  });
+
+  test('an agent sees the same team totals, and the policy read-only (AF-11)', async ({ page }) => {
+    const docs = northwind();
+    for (const [key, counts] of Object.entries(WEEK)) {
+      docs[`teams/${TEAM_ID}/hours/${key}`] = { v: 1, ...counts };
+    }
+    await page.clock.install({ time: NOW });
+    await script(page, { availability: 'unavailable', calls: [] });
+    await teamScript(page, { identity: MAYA, docs });
+    await page.goto('/app/dashboard');
+    await expect(
+      main(page).getByText('Northwind support · 2 members · you’re an agent', { exact: true }),
+    ).toBeVisible();
+    await expect(record(page).getByRole('heading', { name: '221 reviewed tickets' })).toBeVisible();
+    await expect(
+      main(page).locator('#team-policy').getByText('Your team lead sets these.'),
+    ).toBeVisible();
+    await expect(main(page).locator('#team-policy select')).toHaveCount(0);
+  });
+
+  test('T12: the membership vanishes elsewhere, so the notice says so and the page counts the sandbox', async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install({ time: NOW });
+    await script(page, { availability: 'unavailable', calls: [] });
+    await teamScript(page, { identity: MAYA, docs: northwind() });
+    await page.goto('/app/dashboard');
+    await expect(
+      main(page).getByText('Northwind support · 2 members · you’re an agent', { exact: true }),
+    ).toBeVisible();
+    // The lead's removal lands in the shared store from another page of this context.
+    const elsewhere = await context.newPage();
+    await elsewhere.goto('/');
+    await elsewhere.evaluate((path) => {
+      const store = JSON.parse(localStorage.getItem('ratchet-test:team') ?? '{}');
+      delete store.docs[path];
+      localStorage.setItem('ratchet-test:team', JSON.stringify(store));
+    }, `teams/${TEAM_ID}/members/${MAYA_UID}`);
+    const notice = page.locator('[data-notice="membership-lost"]');
+    await expect(notice).toContainText(
+      'You’re no longer in Northwind support. Ratchet counts your tickets in your own sandbox.',
+    );
+    await expect(
+      main(page).getByText('Your sandbox · only your own tickets count here', { exact: false }),
+    ).toBeVisible();
+    await notice.getByRole('button', { name: 'Dismiss notice' }).click();
+    await expect(notice).toHaveCount(0);
+    await elsewhere.close();
+  });
+
+  test('E19 and E20: counts stuck on this device, and dropped counts said once', async ({
+    page,
+  }) => {
+    const docs = sandbox(WEEK);
+    // Every write of an hour document is refused as unavailable from the first load, so no pass of
+    // the flusher, early or late, can send the row below.
+    await openDashboard(page, docs, '/app/dashboard', [
+      { op: 'commit', path: `teams/${LEAD_UID}/hours`, code: 'unavailable' },
+    ]);
+    // The app's own database exists once the page is live; opening it sooner would create it empty.
+    await expect(main(page).getByText(/^Live · updated /)).toBeVisible();
+    // This device's outbox holds a row from three hours ago that can't reach the team, and the
+    // metrics dropped two rows too old to send.
+    const threeHoursAgo = new Date(NOW - 3 * 3_600_000);
+    const key = threeHoursAgo.toISOString().replace(/[-:T]/g, '').slice(0, 10);
+    await page.evaluate(
+      ({ teamId, hourKey }) =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open('ratchet');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            try {
+              const tx = db.transaction(['outbox', 'meta'], 'readwrite');
+              tx.objectStore('outbox').put({
+                teamId,
+                hourKey,
+                hours: { reviewed: 1 },
+                hourDetail: {},
+              });
+              tx.objectStore('meta').put({ key: 'metrics:dropped', value: 2 });
+              tx.oncomplete = () => {
+                db.close();
+                resolve();
+              };
+              tx.onerror = () => reject(tx.error);
+            } catch (error) {
+              db.close();
+              reject(error);
+            }
+          };
+        }),
+      { teamId: LEAD_UID, hourKey: key },
+    );
+    await page.reload();
+    await expect(
+      main(page).getByText(
+        /^This device’s counts haven’t reached your team since 6:00 AM\. Ratchet keeps trying, and the Workspace isn’t affected\.$/,
+      ),
+    ).toBeVisible();
+    const dropped = page.locator('[data-notice="counts-dropped"]');
+    await expect(dropped).toContainText(
+      'Some counts from more than 29 days ago couldn’t be sent and were dropped. Newer counts are unaffected.',
+    );
+    await dropped.getByRole('button', { name: 'Dismiss notice' }).click();
+    await expect(dropped).toHaveCount(0);
+    // Once: the next visit doesn't say it again.
+    await page.reload();
+    await expect(main(page).getByText(/^Live · updated |^Paused/)).toBeVisible();
+    await expect(page.locator('[data-notice="counts-dropped"]')).toHaveCount(0);
+    expect(Object.keys(await teamDocs(page)).some((path) => path.includes('/hours/'))).toBe(true);
   });
 });

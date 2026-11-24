@@ -30,6 +30,13 @@ export function whiskerMarkerSide(n: number): number {
   return 4;
 }
 
+// A diamond whose box is a little wider than the square of the same size, as a forest plot draws its
+// pooled estimate: the timeline's agreement markers and the forest's summary rows.
+export function diamondPoints(x: number, y: number, side: number): string {
+  const half = side * 0.6;
+  return `${x},${y - half} ${x + half},${y} ${x},${y + half} ${x - half},${y}`;
+}
+
 // Three to six clean ticks from 0 to the total (steps of 1, 2 or 5 × 10^k): the smallest step that
 // fits at most six. A total of 1 has the two ticks it can hold.
 export function xTicks(total: number): number[] {
