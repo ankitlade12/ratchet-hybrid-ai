@@ -690,3 +690,34 @@ test.describe('signing in from the side panel (D-04, T2)', () => {
     await expect(notice.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
   });
 });
+
+// The Team page links to the privacy page (04-UI-SPEC §7.2; the 04-06 sweep): its last line says what
+// the team's data holds, in the privacy page's own words, and where to read the rest.
+test.describe('the link to the privacy page', () => {
+  const NOTE =
+    'Your team’s data holds names, roles, invite codes, the team policy and counts, never ticket text.';
+
+  test('the page ends with what its data holds and a link to the privacy page', async ({
+    page,
+  }) => {
+    await openTeam(page, { identity: DANA, docs: seededTeam() });
+    const foot = page.locator('.team-foot');
+    await expect(foot).toHaveText(`${NOTE} What Ratchet stores where`);
+    await expect(foot.getByRole('link', { name: 'What Ratchet stores where' })).toHaveAttribute(
+      'href',
+      '/app/privacy',
+    );
+    // Last in the page: after the account card.
+    expect(await main(page).locator(':scope > *').last().getAttribute('class')).toContain(
+      'team-foot',
+    );
+  });
+
+  test('in the panel the link keeps the panel hint', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await openTeam(page, { identity: DANA, docs: seededTeam() }, '/app/team?surface=panel');
+    await expect(
+      page.locator('.team-foot').getByRole('link', { name: 'What Ratchet stores where' }),
+    ).toHaveAttribute('href', '/app/privacy?surface=panel');
+  });
+});

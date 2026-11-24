@@ -67,6 +67,8 @@ import {
   leaveQuestion,
   left,
   OPEN_DASHBOARD,
+  PRIVACY_LINK,
+  PRIVACY_NOTE,
   roleLine,
   SANDBOX_BODY,
   SANDBOX_TITLE,
@@ -122,6 +124,10 @@ export function dropParam(name: string): void {
 
 export function dashboardHref(surface: StripSurface): string {
   return surface === 'panel' ? '/app/dashboard?surface=panel' : '/app/dashboard';
+}
+
+export function privacyHref(surface: StripSurface): string {
+  return surface === 'panel' ? '/app/privacy?surface=panel' : '/app/privacy';
 }
 
 function SandboxSection({ surface }: { surface: StripSurface }) {
@@ -613,6 +619,13 @@ export function TeamPage() {
             title.current?.focus();
           }}
         />
+        {/* The page's last line: what its data holds, and the way to the privacy page (04-06 sweep). */}
+        <p class="team-line is-secondary team-foot">
+          {PRIVACY_NOTE}{' '}
+          <a class="text-button" href={privacyHref(surface)}>
+            {PRIVACY_LINK}
+          </a>
+        </p>
       </main>
     </>
   );

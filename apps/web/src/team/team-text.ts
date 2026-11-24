@@ -206,6 +206,13 @@ export function copyByHand(mac: boolean): string {
 
 // T10 ------------------------------------------------------------------------------------------
 
+// The page's last line, with the link to the privacy page (04-06's sweep; 04-UI-SPEC §7.2 says the
+// Team page links to it and places no link). It says what this page's data holds, in the privacy
+// page's own words, and where to read the rest.
+export const PRIVACY_NOTE =
+  'Your team’s data holds names, roles, invite codes, the team policy and counts, never ticket text.';
+export const PRIVACY_LINK = 'What Ratchet stores where';
+
 export const SANDBOX_TITLE = 'Your sandbox';
 export const SANDBOX_BODY =
   'Until you create or join a team, Ratchet counts your reviewed tickets in your own sandbox. Only you can see them, and you can try the dashboard and team policy there.';

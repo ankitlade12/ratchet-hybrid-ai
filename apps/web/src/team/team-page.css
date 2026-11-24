@@ -61,6 +61,11 @@
   color: var(--color-ink-secondary);
 }
 
+/* The page's last line, a step below the account card. */
+.team-foot {
+  margin-block-start: var(--space-2);
+}
+
 /* A task's "Next: …" line, re-signed after each step. */
 .team-next {
   font-weight: var(--weight-strong);
