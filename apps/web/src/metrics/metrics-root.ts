@@ -1,77 +1,89 @@
 // The page's metrics, wired once (D-24, D-27): the recorder the Workspace hands each committed event
-// to, the flusher with its triggers, and what this device still has to send. It starts after the
-// Workspace's first paint, beside the team plane, and loads no Firebase itself: the flusher asks the
-// plane for its port only when a pass has something to send.
+// to, the boot sweep, the flusher with its triggers, the team plane's identity and membership hooks,
+// and what this device still has to send. It starts after the Workspace's first paint, beside the
+// team plane, and loads no Firebase itself: the flusher asks the plane for its port only when a pass
+// has something to send, and it never blocks the Workspace.
+//
+// The plane's hooks (04-01 defines them, 04-03 fires them): before a new identity, one best-effort
+// pass under the identity still signed in (D-03); after it, a new client ID and the rows still
+// waiting move to the new user's current team (D-03, D-06); a lost membership moves that team's
+// rows to the team current after the fallback, the sandbox (D-14).
 import { effect, type ReadonlySignal, signal } from '@preact/signals';
-import { hourStartMs, POLICY } from '@ratchet/router';
+import { POLICY } from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
 import { isOnline } from '../platform/connectivity.ts';
 import { portCode } from '../platform/data-port.ts';
 import type { TeamPlane } from '../team/team-plane.ts';
-import { createFlusher } from './flusher.ts';
-import { asOutboxRow } from './outbox.ts';
-import { type RecordOutcome, recordTicket } from './recorder.ts';
+import { createFlusher, type FlushLocks } from './flusher.ts';
+import { type MetricsPending, readPending } from './outbox.ts';
+import { type RecordOutcome, recordTicket, sweep } from './recorder.ts';
 
-// What this device has recorded and not yet sent (UI-SPEC D1's pending line): reviewed tickets
-// waiting, whether only later updates wait, the start of the oldest hour waiting, and rows dropped
-// as too old (plan 04-02 fills `dropped`).
-export type MetricsPending = {
-  reviewed: number;
-  onlyLaterUpdates: boolean;
-  oldestAt: number | null;
-  dropped: number;
-};
+export type { MetricsPending } from './outbox.ts';
+export { readPending } from './outbox.ts';
 
 export type MetricsHandle = {
   recordTicket(ticketId: string): Promise<RecordOutcome>;
   // Asks for a flush pass, within the one-pass-per-30-seconds limit (D-27; UI-SPEC D1).
   requestFlush(): void;
   pending: ReadonlySignal<MetricsPending>;
+  // Settles once the boot sweep has run.
+  ready: Promise<void>;
+  stop(): void;
 };
 
-const report = (where: string, error: unknown) =>
-  console.error(`Ratchet: ${where} failed (${portCode(error)})`);
+// What the metrics use of the team plane.
+export type MetricsPlane = Pick<
+  TeamPlane,
+  | 'session'
+  | 'current'
+  | 'data'
+  | 'fallBackToSandbox'
+  | 'onMembershipLost'
+  | 'onIdentityChange'
+  | 'beforeIdentityChange'
+>;
+
+export type MetricsDeps = {
+  db: IDBPDatabase<RatchetDB>;
+  plane: MetricsPlane;
+  online(): boolean;
+  locks: FlushLocks;
+  clock: { now(): number };
+  // Calls `run` whenever a pass should go at once (the connection came back, the page went hidden);
+  // returns what stops it.
+  wake(run: () => void): () => void;
+  newClientId?(): string;
+  report(where: string, error: unknown): void;
+  log(code: string): void;
+};
 
 const BUNDLED_POLICY = {
   draftHeavyEditRatio: POLICY.draft_heavy_edit_ratio.default,
   cloudModelId: POLICY.cloud_model_id.default,
 };
 
-export async function readPending(db: IDBPDatabase<RatchetDB>): Promise<MetricsPending> {
-  const rows = (await db.getAll('outbox')).map(asOutboxRow).filter((row) => row !== null);
-  const reviewed = rows.reduce((sum, row) => sum + row.hours.reviewed, 0);
-  const starts = rows.map((row) => hourStartMs(row.hourKey)).filter((ms) => !Number.isNaN(ms));
-  return {
-    reviewed,
-    onlyLaterUpdates: rows.length > 0 && reviewed === 0,
-    oldestAt: starts.length === 0 ? null : Math.min(...starts),
-    dropped: 0,
-  };
-}
+// How long the plane waits for the best-effort pass before a new identity: a commit can wait on a
+// poor connection, and the sign-in never should. The pass itself goes on.
+export const BEST_EFFORT_MS = 5_000;
 
-let handle: MetricsHandle | null = null;
+const NOTHING_PENDING: MetricsPending = {
+  reviewed: 0,
+  onlyLaterUpdates: false,
+  oldestAt: null,
+  dropped: 0,
+};
 
-export function startMetrics({
-  db,
-  plane,
-}: {
-  db: IDBPDatabase<RatchetDB>;
-  plane: TeamPlane;
-}): MetricsHandle {
-  if (handle !== null) return handle;
-  const pending = signal<MetricsPending>({
-    reviewed: 0,
-    onlyLaterUpdates: false,
-    oldestAt: null,
-    dropped: 0,
-  });
+export function createMetrics(deps: MetricsDeps): MetricsHandle {
+  const { db, plane } = deps;
+  const recorderDeps = { policy: () => BUNDLED_POLICY };
+  const pending = signal<MetricsPending>(NOTHING_PENDING);
   const refresh = () =>
     readPending(db).then(
       (next) => {
         pending.value = next;
       },
-      (error: unknown) => report('pending counts read', error),
+      (error: unknown) => deps.report('pending counts read', error),
     );
   const flusher = createFlusher({
     db,
@@ -80,27 +92,66 @@ export function startMetrics({
       const session = plane.session.peek();
       return session.kind === 'ready' ? session.uid : null;
     },
-    online: isOnline,
-    locks: navigator.locks,
-    clock: { now: () => Date.now() },
-    report,
+    online: deps.online,
+    locks: deps.locks,
+    clock: deps.clock,
+    newClientId: deps.newClientId,
+    report: deps.report,
+    log: deps.log,
+    currentTeam: () => plane.current.peek()?.teamId ?? null,
+    membershipLost: (teamId) => plane.fallBackToSandbox(teamId),
     afterPass: () => void refresh(),
   });
-  // A pass as soon as the session and its team are known (boot), whenever the connection comes
-  // back, and when the page is hidden, so counts leave before a closed panel takes them along.
-  effect(() => {
-    const session = plane.session.value;
-    const team = plane.current.value;
-    if (session.kind === 'ready' && team !== null) flusher.request(true);
-  });
-  window.addEventListener('online', () => flusher.request(true));
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flusher.request(true);
-  });
+  const stops: (() => unknown)[] = [
+    plane.beforeIdentityChange(async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, BEST_EFFORT_MS);
+      });
+      const flushed = flusher.flushPass().then(
+        () => {},
+        (error: unknown) => deps.report('flush before identity change', error),
+      );
+      await Promise.race([flushed, waited]);
+      clearTimeout(timer);
+    }),
+    plane.onIdentityChange(({ to }) => {
+      flusher.identityChanged(to).then(
+        () => flusher.request(true),
+        (error: unknown) => deps.report('identity change', error),
+      );
+    }),
+    plane.onMembershipLost((team) => {
+      flusher.moveTeam(team.teamId).then(
+        () => {
+          void refresh();
+          flusher.request(true);
+        },
+        (error: unknown) => deps.report('membership move', error),
+      );
+    }),
+    // A pass as soon as the session and its team are known (boot, a new team).
+    effect(() => {
+      const session = plane.session.value;
+      const team = plane.current.value;
+      if (session.kind === 'ready' && team !== null) flusher.request(true);
+    }),
+    // Whenever the connection comes back, and when the page is hidden, so counts leave before a
+    // closed panel takes them along.
+    deps.wake(() => flusher.request(true)),
+  ];
   void refresh();
-  handle = {
+  // The boot sweep (D-24): tickets a page reviewed but died before recording are counted now.
+  const ready = sweep(db, recorderDeps).then(
+    () => {
+      void refresh();
+      flusher.request(true);
+    },
+    (error: unknown) => deps.report('metrics sweep', error),
+  );
+  return {
     async recordTicket(ticketId) {
-      const outcome = await recordTicket(db, ticketId, { policy: () => BUNDLED_POLICY });
+      const outcome = await recordTicket(db, ticketId, recorderDeps);
       if (outcome === 'counted') {
         void refresh();
         flusher.request();
@@ -109,6 +160,44 @@ export function startMetrics({
     },
     requestFlush: () => flusher.request(),
     pending,
+    ready,
+    stop() {
+      flusher.stop();
+      for (const stop of stops.splice(0)) stop();
+    },
   };
+}
+
+let handle: MetricsHandle | null = null;
+
+// The page's one metrics handle, started on first call.
+export function startMetrics({
+  db,
+  plane,
+}: {
+  db: IDBPDatabase<RatchetDB>;
+  plane: TeamPlane;
+}): MetricsHandle {
+  if (handle !== null) return handle;
+  handle = createMetrics({
+    db,
+    plane,
+    online: isOnline,
+    locks: navigator.locks,
+    clock: { now: () => Date.now() },
+    wake(run) {
+      const hidden = () => {
+        if (document.visibilityState === 'hidden') run();
+      };
+      window.addEventListener('online', run);
+      document.addEventListener('visibilitychange', hidden);
+      return () => {
+        window.removeEventListener('online', run);
+        document.removeEventListener('visibilitychange', hidden);
+      };
+    },
+    report: (where, error) => console.error(`Ratchet: ${where} failed (${portCode(error)})`),
+    log: (code) => console.warn(`Ratchet: ${code}`),
+  });
   return handle;
 }

@@ -858,7 +858,7 @@ describe('the page’s metrics (metrics-root)', () => {
       online: () => true,
       locks: freeLocks,
       clock: { now: () => Date.now() },
-      wake: () => {},
+      wake: () => () => {},
       newClientId: () => CLIENT,
       report: () => {},
       log: () => {},
@@ -872,26 +872,27 @@ describe('the page’s metrics (metrics-root)', () => {
 
   test('before an identity change, one best-effort pass; after it, a new client and the rows move to the new team', async () => {
     const db = await database();
-    await putRow(db, TEAM, (row) => {
-      row.hours.reviewed = 1;
-    });
     const fake = fakePort();
     const { plane, session, current, before, changed } = fakePlane(fake.port);
     const ids = ['client_first_0123456789', 'client_second_012345678'];
+    // Offline while the page starts, so only the passes this test asks for send anything.
+    let online = false;
     const metrics = createMetrics({
       db,
       plane,
-      online: () => true,
+      online: () => online,
       locks: freeLocks,
       clock: { now: () => Date.now() },
-      wake: () => {},
+      wake: () => () => {},
       newClientId: () => ids.shift() ?? 'client_extra_0123456789',
       report: () => {},
       log: () => {},
     });
     await metrics.ready;
-    await vi.waitFor(() => expect(fake.commits.length).toBe(1));
-    // A row recorded later, then the identity changes: the handler flushes it first.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await putRow(db, TEAM, (row) => {
+      row.hours.reviewed = 1;
+    });
     await putRow(
       db,
       TEAM,
@@ -900,11 +901,20 @@ describe('the page’s metrics (metrics-root)', () => {
       },
       '2026112215',
     );
+    online = true;
+    // The identity is about to change: the handler flushes what waits, under the old one.
+    expect(before.size).toBe(1);
     for (const handler of before) await handler();
     expect(fake.commits).toHaveLength(2);
+    expect(fake.docs.get(`teams/${TEAM}/clients/client_first_0123456789`)).toEqual({
+      uid: UID,
+      seq: 2,
+    });
+    // The plane takes the new identity in one go: the session, no current team yet, the listeners.
     const NEW_UID = 'googleUser000000000000000001';
     session.value = { kind: 'ready', uid: NEW_UID, isAnonymous: false, displayName: 'Dana' };
     current.value = null;
+    for (const listener of changed) listener({ from: UID, to: NEW_UID });
     await putRow(
       db,
       TEAM,
@@ -913,7 +923,6 @@ describe('the page’s metrics (metrics-root)', () => {
       },
       '2026112216',
     );
-    for (const listener of changed) listener({ from: UID, to: NEW_UID });
     await vi.waitFor(async () =>
       expect(parseClient((await db.get('meta', CLIENT_KEY))?.value)).toEqual({
         id: 'client_second_012345678',
@@ -921,6 +930,9 @@ describe('the page’s metrics (metrics-root)', () => {
         seqByTeam: {},
       }),
     );
+    // Until the new user's team is known, the row waits.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fake.commits).toHaveLength(2);
     current.value = {
       teamId: 'NewTeamAutoId0000001',
       name: 'New',
@@ -930,6 +942,10 @@ describe('the page’s metrics (metrics-root)', () => {
     };
     await vi.waitFor(async () => expect((await outbox(db)).map((row) => row?.teamId)).toEqual([]));
     expect(fake.docs.get('teams/NewTeamAutoId0000001/hours/2026112216')?.reviewed).toBe(1);
+    expect(fake.docs.get('teams/NewTeamAutoId0000001/clients/client_second_012345678')).toEqual({
+      uid: NEW_UID,
+      seq: 1,
+    });
     metrics.stop();
   });
 
@@ -943,7 +959,7 @@ describe('the page’s metrics (metrics-root)', () => {
       online: () => false,
       locks: freeLocks,
       clock: { now: () => Date.now() },
-      wake: () => {},
+      wake: () => () => {},
       newClientId: () => CLIENT,
       report: () => {},
       log: () => {},
@@ -980,7 +996,7 @@ describe('the page’s metrics (metrics-root)', () => {
       online: () => false,
       locks: freeLocks,
       clock: { now: () => Date.now() },
-      wake: () => {},
+      wake: () => () => {},
       newClientId: () => CLIENT,
       report: () => {},
       log: () => {},
