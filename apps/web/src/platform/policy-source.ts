@@ -180,12 +180,25 @@ export function policyRevision(
   return revision;
 }
 
+// What the real-time stream tells its observer (@firebase/remote-config 0.10's ConfigUpdateObserver):
+// an update is ready, with the keys it changed; the stream failed; the stream ended (never, today).
+export type ConfigUpdateObserver = {
+  next(update: { getUpdatedKeys(): Set<string> }): void;
+  error(error: unknown): void;
+  complete(): void;
+};
+
 // The narrow Remote Config calls the policy source needs (firebase/remote-config's getValue,
-// ensureInitialized and fetchAndActivate on one instance), so it is tested without Firebase.
+// ensureInitialized, fetchAndActivate, activate and onConfigUpdate on one instance), so it is tested
+// without Firebase.
 export type RemoteConfigSeams = {
   getValue(key: PolicyKey): { asString(): string; getSource(): string };
   ensureInitialized(): Promise<void>;
   fetchAndActivate(): Promise<boolean>;
+  // Makes the last fetched values current (D-30).
+  activate(): Promise<boolean>;
+  // Listens to the real-time stream; returns how to stop.
+  onConfigUpdate(observer: ConfigUpdateObserver): () => void;
 };
 export type RemoteConfigPolicyOptions = {
   // How long boot waits for Remote Config to load its cached values (default 2 s).
@@ -200,9 +213,12 @@ export type RemoteConfigPolicy = ClampedPolicySource & {
 // Remote Config in front of the bundled defaults (D-04, research P6). Every key goes through
 // clampParam, and a value whose source is not remote reads as missing, so a bundled default is
 // never tagged as set remotely. Boot waits at most 2 s for the cached values, then resolves; a
-// background fetchAndActivate re-resolves when it reports a change. Failures keep the current
-// values and log the error's code only. Each re-resolve that changes a value or its source tells
-// the listeners.
+// background fetchAndActivate re-resolves when it reports a change. From then on the page listens
+// to the real-time stream (D-30): each update it announces is fetched but not active (Pitfall 5),
+// so `next` activates it, then re-resolves. The SDK closes the stream while the page is hidden and
+// catches up when it is visible again, so an update published meanwhile arrives as one `next`.
+// Failures (FETCH_THROTTLE among them) keep the current values and log the error's code only. Each
+// re-resolve that changes a value or its source tells the listeners.
 export async function createRemoteConfigPolicy(
   seams: RemoteConfigSeams,
   options: RemoteConfigPolicyOptions = {},
@@ -247,6 +263,17 @@ export async function createRemoteConfigPolicy(
     .then((changed) => {
       if (changed) reResolve();
     }, onError);
+  try {
+    seams.onConfigUpdate({
+      next() {
+        seams.activate().then(reResolve, onError);
+      },
+      error: onError,
+      complete() {},
+    });
+  } catch (error) {
+    onError(error);
+  }
   const now = () => current ?? read();
   return {
     snapshot: () => now().policy,

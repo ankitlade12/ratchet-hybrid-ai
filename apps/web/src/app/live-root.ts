@@ -9,10 +9,12 @@ import {
 import { GoogleAIBackend, getAI } from 'firebase/ai';
 import { getToken } from 'firebase/app-check';
 import {
+  activate,
   ensureInitialized,
   fetchAndActivate,
   getRemoteConfig,
   getValue,
+  onConfigUpdate,
   type RemoteConfig,
 } from 'firebase/remote-config';
 import { openRatchetDb } from '../adapters/idb-schema.ts';
@@ -22,7 +24,6 @@ import { isOnline } from '../platform/connectivity.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { getCore } from '../platform/firebase.ts';
 import {
-  bundledPolicy,
   type ClampedPolicySource,
   createRemoteConfigPolicy,
   withTeacher,
@@ -59,10 +60,18 @@ async function boot(): Promise<WorkspaceRuntime> {
       if ((globalThis as { __RATCHET_APPCHECK__?: unknown }).__RATCHET_APPCHECK__ === 'hang') {
         watchAppCheck(!isOnline(), () => new Promise(() => {}));
       }
-      const { createScriptedAdapter, readScript } = await import('./scripted-model.ts');
-      const adapter = createScriptedAdapter(readScript(script));
-      const db = await openDb();
-      return assemble(adapter, await withTeamLayer(bundledPolicy(), db), db, 'scripted');
+      const { createScriptedAdapter, createScriptedRemoteConfig, readPolicy, readScript } =
+        await import('./scripted-model.ts');
+      const read = readScript(script);
+      const adapter = createScriptedAdapter(read);
+      // The script's Remote Config, and in place of the real-time stream a push through the same
+      // `next` (D-30): a spec calls globalThis.__ratchetPolicyPush(values).
+      const remote = createScriptedRemoteConfig(read.policy);
+      Object.assign(globalThis, {
+        __ratchetPolicyPush: (values: unknown) => remote.push(readPolicy(values)),
+      });
+      const [policy, db] = await Promise.all([createRemoteConfigPolicy(remote), openDb()]);
+      return assemble(adapter, await withTeamLayer(policy, db), db, 'scripted');
     }
   }
   return bootLive();
@@ -91,18 +100,29 @@ export class StorageUnavailable extends Error {
   }
 }
 
-// Remote Config with the bundled POLICY defaults (D-04, research P6): a 10 s fetch timeout, and the
-// production 12 h fetch interval except under vite dev, where a minute keeps edits visible.
+// D-30: behind the real-time updates, the fallback fetch runs at most every 30 minutes in
+// production, not the SDK's 12 hours; vite dev keeps a minute so edits show.
+export const FETCH_INTERVAL_MS = 30 * 60_000;
+
+export function fetchIntervalMs(mode: string): number {
+  return mode === 'development' ? 60_000 : FETCH_INTERVAL_MS;
+}
+
+// Remote Config with the bundled POLICY defaults (D-04, research P6): a 10 s fetch timeout, the
+// fallback fetch interval, and the real-time stream, whose updates the policy source activates and
+// re-resolves (D-30, Pitfall 5).
 function remoteConfig(rc: RemoteConfig) {
   rc.defaultConfig = Object.fromEntries(
     POLICY_KEYS.map((key) => [key, String(POLICY[key].default)]),
   );
   rc.settings.fetchTimeoutMillis = 10_000;
-  if (import.meta.env.MODE === 'development') rc.settings.minimumFetchIntervalMillis = 60_000;
+  rc.settings.minimumFetchIntervalMillis = fetchIntervalMs(import.meta.env.MODE);
   return createRemoteConfigPolicy({
     getValue: (key) => getValue(rc, key),
     ensureInitialized: () => ensureInitialized(rc),
     fetchAndActivate: () => fetchAndActivate(rc),
+    activate: () => activate(rc),
+    onConfigUpdate: (observer) => onConfigUpdate(rc, observer),
   });
 }
 
