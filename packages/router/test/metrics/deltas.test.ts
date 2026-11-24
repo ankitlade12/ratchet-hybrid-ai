@@ -7,6 +7,7 @@ import {
   type DeltaMarker,
   type DeltaRow,
   deriveDeltas,
+  movedHours,
   NEW_MARKER,
 } from '../../src/metrics/deltas.ts';
 import { hourKey } from '../../src/metrics/hours.ts';
@@ -15,6 +16,7 @@ import {
   HOURS_KEYS,
   LATENCY_EDGES_MS,
   latencyBucket,
+  zeroPart,
 } from '../../src/metrics/schema.ts';
 import type { SendKind, SendLogEntry } from '../../src/ports.ts';
 import type { TriageAnswer } from '../../src/prompts/taxonomy.ts';
@@ -65,9 +67,20 @@ function nonZero(row: DeltaRow): Record<string, number> {
   );
 }
 
-// Every row's non-zero keys, by hour.
+// Every row's non-zero keys, by hour, whichever team's row they join.
 function byHour(rows: DeltaRow[]): Record<string, Record<string, number>> {
-  return Object.fromEntries(rows.map((row) => [row.hourKey, nonZero(row)]));
+  const out: Record<string, Record<string, number>> = {};
+  for (const row of rows) {
+    const hour = out[row.hourKey] ?? {};
+    for (const [key, n] of Object.entries(nonZero(row))) hour[key] = (hour[key] ?? 0) + n;
+    out[row.hourKey] = hour;
+  }
+  return out;
+}
+
+// Every row's non-zero keys, by the team whose row it joins and its hour.
+function byTeamHour(rows: DeltaRow[]): Record<string, Record<string, number>> {
+  return Object.fromEntries(rows.map((row) => [`${row.team} ${row.hourKey}`, nonZero(row)]));
 }
 
 const triageCost = (chars: number, at: number) =>
@@ -636,5 +649,384 @@ describe('exactly once, however often it is derived (D-24)', () => {
     expect(reviewed).toBe(1);
     const review = events.find((e) => e.type === 'finalized') as TicketEvent;
     expect([...hours]).toEqual([hourKey(review.at)]);
+  });
+});
+
+// A verified local answer the agent confirmed at `reviewAt`, its text never sent before the review.
+function confirmedLocal(reviewAt: number, labelAt = 1): TicketEvent[] {
+  const start = reviewAt - 9_000;
+  return log(start, [
+    [0, { type: 'received', localOnly: false, online: true, chars: 1_121 }],
+    [10, { type: 'routed', route: 'local', reasons: [] }],
+    [5_000, { type: 'device.field', key: 'category', value: 'damaged_item' }],
+    [
+      5_001,
+      {
+        type: 'answer',
+        source: 'on_device',
+        verified: true,
+        route: 'local',
+        answer: LABEL,
+        urgencyState: 'as_answered',
+      },
+    ],
+    [9_000, { type: 'finalized', reason: 'confirmed', label: LABEL }],
+    [9_000 + labelAt, { type: 'urgency.state', state: 'agent_confirmed' }],
+  ]);
+}
+
+const callCost = (entry: SendLogEntry) =>
+  callCostMicro({ kind: entry.kind, chars: 1_121, modelId: MODEL, at: entry.at });
+
+describe('after the review, each count joins its own team and hour (D-23, D-24 as amended)', () => {
+  test('a shadow check sent 3 minutes later adds afterSent to the review’s hour under the review’s team, and its call to the send’s hour; a second send adds no second afterSent', () => {
+    const reviewAt = Date.UTC(2026, 10, 22, 10, 58);
+    const events = confirmedLocal(reviewAt);
+    const first = derive(events);
+    expect(byTeamHour(first.rows)['review 2026112210']).toMatchObject({
+      reviewed: 1,
+      neverSent: 1,
+    });
+    const shadow = send('shadow', reviewAt + 3 * 60_000);
+    const second = derive(events, [shadow], [], first.marker);
+    expect(byTeamHour(second.rows)).toEqual({
+      'review 2026112210': { afterSent: 1 },
+      'current 2026112211': { callShadow: 1, costMicro: callCost(shadow) },
+    });
+    const cue = send('cue', reviewAt + 10 * 60_000);
+    const third = derive(events, [shadow, cue], [], second.marker);
+    expect(byTeamHour(third.rows)).toEqual({
+      'current 2026112211': { callCue: 1, costMicro: callCost(cue) },
+    });
+  });
+
+  test('a send already in the ledger when the review counts lands the same way', () => {
+    const reviewAt = Date.UTC(2026, 10, 22, 10, 58);
+    const shadow = send('shadow', reviewAt + 3 * 60_000);
+    const { rows } = derive(confirmedLocal(reviewAt), [shadow]);
+    expect(byTeamHour(rows)).toMatchObject({
+      'review 2026112210': { reviewed: 1, neverSent: 1, afterSent: 1 },
+      'current 2026112211': { callShadow: 1, costMicro: callCost(shadow) },
+    });
+  });
+
+  test('a ticket whose text left before the review never adds afterSent', () => {
+    const reviewAt = Date.UTC(2026, 10, 22, 10, 30);
+    const events = confirmedLocal(reviewAt);
+    const triage = send('triage', reviewAt - 8_000);
+    const first = derive(events, [triage]);
+    expect(byTeamHour(first.rows)['review 2026112210']).toMatchObject({
+      reviewed: 1,
+      callTriage: 1,
+    });
+    expect(byHour(first.rows)['2026112210']?.neverSent).toBeUndefined();
+    const shadow = send('shadow', reviewAt + 60_000);
+    const later = derive(events, [triage, shadow], [], first.marker);
+    expect(byTeamHour(later.rows)).toEqual({
+      'current 2026112210': { callShadow: 1, costMicro: callCost(shadow) },
+    });
+  });
+
+  test('a review at 23:30 UTC whose text leaves at 00:10 keeps neverSent and afterSent in the 23:00 hour, so neither day’s never-left goes negative', () => {
+    const reviewAt = Date.UTC(2026, 10, 22, 23, 30);
+    const events = confirmedLocal(reviewAt);
+    const first = derive(events);
+    const shadow = send('shadow', Date.UTC(2026, 10, 23, 0, 10));
+    const second = derive(events, [shadow], [], first.marker);
+    const rows = [...first.rows, ...second.rows];
+    const day = (prefix: string, key: 'neverSent' | 'afterSent') =>
+      rows
+        .filter((row) => row.hourKey.startsWith(prefix))
+        .reduce((n, row) => n + row.hours[key], 0);
+    expect(day('20261122', 'neverSent')).toBe(1);
+    expect(day('20261122', 'afterSent')).toBe(1);
+    expect(day('20261123', 'neverSent')).toBe(0);
+    expect(day('20261123', 'afterSent')).toBe(0);
+    expect(byTeamHour(second.rows)).toEqual({
+      'review 2026112223': { afterSent: 1 },
+      'current 2026112300': { callShadow: 1, costMicro: callCost(shadow) },
+    });
+  });
+
+  test('a review the day before a range starts, with its send inside the range, keeps both outside the range', () => {
+    const reviewAt = Date.UTC(2026, 10, 22, 15, 0);
+    const events = confirmedLocal(reviewAt);
+    const first = derive(events);
+    const second = derive(events, [send('cue', Date.UTC(2026, 10, 24, 9))], [], first.marker);
+    const rangeStart = '2026112300';
+    for (const row of [...first.rows, ...second.rows]) {
+      if (row.hours.neverSent > 0 || row.hours.afterSent > 0)
+        expect(row.hourKey < rangeStart).toBe(true);
+    }
+    expect(second.rows.find((row) => row.hours.callCue > 0)?.hourKey).toBe('2026112409');
+  });
+
+  test('the agent’s urgency label that lands in a later commit joins the review’s team and hour', () => {
+    // Reviewed at 10:59:59.5; its agent_confirmed state is committed a second later, at 11:00:00.5.
+    const reviewAt = Date.UTC(2026, 10, 22, 10, 59, 59, 500);
+    const events = confirmedLocal(reviewAt, 1_000);
+    const first = derive(events.slice(0, -1));
+    expect(byHour(first.rows)['2026112210']?.urgAgNanoV).toBeUndefined();
+    const second = derive(events, [], [], first.marker);
+    expect(byTeamHour(second.rows)).toEqual({ 'review 2026112210': { urgAgNanoV: 1 } });
+  });
+
+  test('the review’s record joins the review’s team; drafts and Copies join the current team', () => {
+    const start = Date.UTC(2026, 10, 22, 9, 30);
+    const { rows } = deriveCopied(start);
+    expect(byTeamHour(rows)).toEqual({
+      'review 2026112209': {
+        reviewed: 1,
+        byCloud: 1,
+        triAgCloud: 1,
+        callTriage: 1,
+        callDraft: 1,
+        baseTriage: 1,
+        baseDraft: 1,
+        costMicro: triageCost(412, start) + draftCost(start),
+        baseCostMicro: triageCost(412, start) + draftCost(start),
+        latCloud1: 1,
+      },
+      'current 2026112209': { drShownCloud: 1, drCopiedCloud: 1, drLightCloud: 1 },
+    });
+  });
+
+  test('a changed check adds afterDiffered, a raise afterUrgRaised and a correction after a Copy afterRevised, each in its own hour, with no second reviewed ticket', () => {
+    const start = Date.UTC(2026, 10, 22, 21, 0);
+    const base = copiedCloudTicket(start);
+    const n = base.length;
+    const at = (hours: number) => start + hours * 3_600_000;
+    const later: TicketEvent[] = [
+      {
+        v: 1,
+        ticketId: 't-1',
+        seq: n,
+        at: at(1),
+        type: 'check.done',
+        kind: 'shadow',
+        result: 'changed',
+        answer: { ...LABEL, category: 'wrong_item' },
+        urgency: null,
+      },
+      {
+        v: 1,
+        ticketId: 't-1',
+        seq: n + 1,
+        at: at(1) + 5,
+        type: 'check.done',
+        kind: 'cue',
+        result: 'changed',
+        answer: null,
+        urgency: 'high',
+      },
+      {
+        v: 1,
+        ticketId: 't-1',
+        seq: n + 2,
+        at: at(1) + 6,
+        type: 'urgency.state',
+        state: 'raised_after_check',
+      },
+      {
+        v: 1,
+        ticketId: 't-1',
+        seq: n + 3,
+        at: at(1) + 7,
+        type: 'check.done',
+        kind: 'shadow',
+        result: 'same',
+        answer: LABEL,
+        urgency: null,
+      },
+      {
+        v: 1,
+        ticketId: 't-1',
+        seq: n + 4,
+        at: at(2),
+        type: 'finalized',
+        reason: 'corrected',
+        label: { ...LABEL, urgency: 'high' },
+      },
+    ];
+    const first = deriveCopied(start);
+    const after = derive(
+      [...base, ...later],
+      copiedCloudSends(start),
+      copiedCloudCopies(start),
+      first.marker,
+    );
+    expect(byTeamHour(after.rows)).toEqual({
+      'current 2026112222': { afterDiffered: 2, afterUrgRaised: 1 },
+      'current 2026112223': { afterRevised: 1 },
+    });
+  });
+});
+
+// A ticket whose answer the agent reviewed by copying its draft, drafted by `tier`, copied with
+// `editRatio` (the light-edit threshold is 0.3).
+function draftedTicket(start: number, tier: 'device' | 'cloud', editRatio: number) {
+  const events = log(start, [
+    [0, { type: 'received', localOnly: false, online: true, chars: 1_121 }],
+    [10, { type: 'routed', route: 'local', reasons: [] }],
+    [5_000, { type: 'device.field', key: 'category', value: 'damaged_item' }],
+    [
+      5_001,
+      {
+        type: 'answer',
+        source: 'on_device',
+        verified: true,
+        route: 'local',
+        answer: LABEL,
+        urgencyState: 'as_answered',
+      },
+    ],
+    [5_100, { type: 'draft.started', tier, reason: 'auto', promptHash: 'd' }],
+    [9_000, { type: 'draft.done', tier, text: '', latencyMs: 3_900 }],
+    [20_001, { type: 'finalized', reason: 'copied', label: LABEL }],
+  ]);
+  const copies: CopyRecord[] = [{ at: start + 20_000, counted: true, editRatio, tier }];
+  return { events, copies };
+}
+
+describe('drafts, per ticket and tier, each in its own hour (D-22)', () => {
+  test('a device draft copied with an edit ratio of 0.2 under 0.3 is shown, copied and copied with light edits', () => {
+    const start = Date.UTC(2026, 10, 22, 14, 0);
+    const { events, copies } = draftedTicket(start, 'device', 0.2);
+    expect(byTeamHour(derive(events, [], copies).rows)['current 2026112214']).toEqual({
+      drShownDev: 1,
+      drCopiedDev: 1,
+      drLightDev: 1,
+    });
+  });
+
+  test('at 0.45 the Copy is no light copy', () => {
+    const start = Date.UTC(2026, 10, 22, 14, 0);
+    const { events, copies } = draftedTicket(start, 'device', 0.45);
+    expect(byTeamHour(derive(events, [], copies).rows)['current 2026112214']).toEqual({
+      drShownDev: 1,
+      drCopiedDev: 1,
+    });
+  });
+
+  test('two regenerations of a cloud draft add drRegenCloud 2, each in its own hour; the baseline drafts once', () => {
+    const start = Date.UTC(2026, 10, 22, 14, 0);
+    const { events, copies } = draftedTicket(start, 'cloud', 0.1);
+    const n = events.length;
+    const regenerate = (seq: number, at: number): TicketEvent[] => [
+      { v: 1, ticketId: 't-1', seq, at, type: 'draft.regenerate' },
+      {
+        v: 1,
+        ticketId: 't-1',
+        seq: seq + 1,
+        at: at + 1,
+        type: 'draft.started',
+        tier: 'cloud',
+        reason: 'regenerate',
+        promptHash: `r${seq}`,
+      },
+      {
+        v: 1,
+        ticketId: 't-1',
+        seq: seq + 2,
+        at: at + 900,
+        type: 'draft.done',
+        tier: 'cloud',
+        text: '',
+        latencyMs: 899,
+      },
+    ];
+    const first = derive(events, [], copies);
+    const later = [
+      ...events,
+      ...regenerate(n, start + 3_600_000),
+      ...regenerate(n + 3, start + 2 * 3_600_000),
+    ];
+    const second = derive(later, [], copies, first.marker);
+    expect(byTeamHour(second.rows)).toEqual({
+      'current 2026112215': { drRegenCloud: 1 },
+      'current 2026112216': { drRegenCloud: 1 },
+    });
+    const all = [...first.rows, ...second.rows];
+    expect(all.reduce((sum, row) => sum + row.hours.baseDraft, 0)).toBe(1);
+    expect(all.reduce((sum, row) => sum + row.hourDetail.drShownCloud, 0)).toBe(1);
+  });
+
+  test('a Regenerate of a device draft counts against the device tier', () => {
+    const start = Date.UTC(2026, 10, 22, 14, 0);
+    const { events, copies } = draftedTicket(start, 'device', 0.1);
+    const regen: TicketEvent = {
+      v: 1,
+      ticketId: 't-1',
+      seq: events.length,
+      at: start + 30_000,
+      type: 'draft.regenerate',
+    };
+    const first = derive(events, [], copies);
+    expect(byTeamHour(derive([...events, regen], [], copies, first.marker).rows)).toEqual({
+      'current 2026112214': { drRegenDev: 1 },
+    });
+  });
+
+  test('a Confirm followed by a Copy still counts the copied draft, once', () => {
+    const start = Date.UTC(2026, 10, 22, 14, 0);
+    const { events } = draftedTicket(start, 'cloud', 0.1);
+    const confirmed = events.map((event) =>
+      event.type === 'finalized' ? { ...event, reason: 'confirmed' as const } : event,
+    );
+    const first = derive(confirmed, [], []);
+    const copies: CopyRecord[] = [
+      { at: start + 40_000, counted: true, editRatio: 0.1, tier: 'cloud' },
+      { at: start + 50_000, counted: true, editRatio: 0, tier: 'cloud' },
+    ];
+    const second = derive(confirmed, [], copies, first.marker);
+    expect(byTeamHour(second.rows)).toEqual({
+      'current 2026112214': { drCopiedCloud: 1, drLightCloud: 1 },
+    });
+    expect(derive(confirmed, [], copies, second.marker).rows).toEqual([]);
+  });
+
+  test('a Copy before the dwell counts no copied draft', () => {
+    const start = Date.UTC(2026, 10, 22, 14, 0);
+    const { events } = draftedTicket(start, 'cloud', 0.1);
+    const copies: CopyRecord[] = [
+      { at: start + 9_500, counted: false, editRatio: 0, tier: 'cloud' },
+    ];
+    const detail = byHour(derive(events, [], copies).rows)['2026112214'];
+    expect(detail?.drCopiedCloud).toBeUndefined();
+    expect(detail?.drShownCloud).toBe(1);
+  });
+
+  test('a ticket answered and drafted but never finalized yields no row at all', () => {
+    const start = Date.UTC(2026, 10, 22, 14, 0);
+    const { events, copies } = draftedTicket(start, 'cloud', 0.1);
+    const open = events.filter((event) => event.type !== 'finalized');
+    const early: CopyRecord[] = copies.map((copy) => ({ ...copy, counted: false }));
+    expect(derive(open, [send('triage', start + 20), send('draft', start + 5_100)], early)).toEqual(
+      { marker: NEW_MARKER, rows: [] },
+    );
+  });
+});
+
+describe('moving a row to another team (D-03, D-14)', () => {
+  const hours = (values: Partial<Record<(typeof HOURS_KEYS)[number], number>>) => ({
+    ...zeroPart('hours'),
+    ...values,
+  });
+
+  test('a moved row carries at most its own neverSent of afterSent; the excess is dropped', () => {
+    expect(movedHours(hours({ reviewed: 2, neverSent: 2, afterSent: 3, callShadow: 4 }))).toEqual({
+      hours: hours({ reviewed: 2, neverSent: 2, afterSent: 2, callShadow: 4 }),
+      afterSentDropped: 1,
+    });
+    // A row holding only later sends of reviews already flushed carries none of them.
+    expect(movedHours(hours({ afterSent: 1, callShadow: 1 }))).toEqual({
+      hours: hours({ callShadow: 1 }),
+      afterSentDropped: 1,
+    });
+  });
+
+  test('a row within the bound moves whole', () => {
+    const row = hours({ reviewed: 3, neverSent: 2, afterSent: 1, costMicro: 893 });
+    expect(movedHours(row)).toEqual({ hours: row, afterSentDropped: 0 });
   });
 });
