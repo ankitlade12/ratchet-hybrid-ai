@@ -430,6 +430,46 @@ test.describe('the whole form and its readers (D-32, D-35; UI-SPEC D8, §14, §1
   });
 });
 
+// The policy selects in the 300px rail: a long label wraps in the closed select, so the default's tag is
+// never cut (finish round; 04-UI-SPEC §9 caps a select at 320px and §7.3 gives the rail 300px).
+test.describe('a closed select shows its whole label', () => {
+  test.use({ viewport: { width: 900, height: 800 } });
+
+  test('the long default wraps to a second line, nothing cut, and a short one keeps the control height', async ({
+    page,
+  }) => {
+    await open(page, { identity: LEAD, docs: sandbox() }, '/app/dashboard');
+    const supported = await page.evaluate(() => CSS.supports('appearance', 'base-select'));
+    test.skip(!supported, 'this browser draws a closed select with an ellipsis');
+    const policy = card(page);
+    const basis = policy.getByLabel('Trust is based on');
+    await expect(basis.locator('option:checked')).toHaveText(
+      'the last 200 reviewed tickets (Ratchet’s default)',
+    );
+    const face = (select: ReturnType<typeof policy.getByLabel>) =>
+      select.evaluate((element) => {
+        const content = element.querySelector('selectedcontent');
+        return {
+          appearance: getComputedStyle(element).appearance,
+          height: element.getBoundingClientRect().height,
+          cut: content === null ? null : content.scrollWidth > content.clientWidth + 1,
+          text: content?.textContent ?? null,
+        };
+      });
+    const long = await face(basis);
+    expect(long).toMatchObject({
+      appearance: 'base-select',
+      cut: false,
+      text: 'the last 200 reviewed tickets (Ratchet’s default)',
+    });
+    // Two lines of 15px/1.5 and the padding: well above one control (36px in a tab).
+    expect(long.height).toBeGreaterThan(48);
+    const short = await face(policy.getByLabel('Trust needed before Nano answers on its own'));
+    expect(short.text).toBe('90% (Ratchet’s default)');
+    expect(short.height).toBeCloseTo(36, 0);
+  });
+});
+
 test.describe('real-time Remote Config and the kill switch (D-30, D-33; DASH-04)', () => {
   type Pushing = { __ratchetPolicyPush?: (values: Record<string, string>) => void };
   // The test build's stand-in for a real-time update: it reaches the policy source through the same

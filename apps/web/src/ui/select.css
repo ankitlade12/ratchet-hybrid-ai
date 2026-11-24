@@ -53,3 +53,70 @@
 .select-input:disabled + .select-chevron {
   color: var(--color-ink-secondary);
 }
+
+/* Chrome's customizable select: the closed select wraps a long label, so its default's tag is never
+   cut at 320 or 300px, and a one-line select keeps the control height. The arrow is the component's own chevron, the list is the trial record's: a surface in a 1px
+   outline with 2px corners, the chosen option in 600, no check glyph. */
+@supports (appearance: base-select) {
+  .select-input,
+  .select-input::picker(select) {
+    appearance: base-select;
+  }
+
+  /* The button has no box of its own, so the vertical padding sits on the select: one line fills the
+     control height exactly, and a wrapped label keeps the same room above and below. */
+  .select-input {
+    padding-block: calc((var(--control-h) - 2px - var(--text-md) * var(--leading-md)) / 2);
+    text-overflow: clip;
+  }
+
+  .select-input > button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: inherit;
+    text-align: start;
+    cursor: inherit;
+  }
+
+  .select-input::picker-icon {
+    display: none;
+  }
+
+  .select-input::picker(select) {
+    box-sizing: border-box;
+    max-inline-size: calc(100vw - 2 * var(--space-3));
+    margin-block: var(--space-1);
+    padding: 0;
+    background: var(--color-surface);
+    border: var(--rule-outline);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-overlay);
+    color: var(--color-ink);
+  }
+
+  .select-input option {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-md);
+    line-height: var(--leading-md);
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  .select-input option:hover,
+  .select-input option:focus-visible {
+    background: var(--color-surface-sunken);
+  }
+
+  .select-input option:checked {
+    font-weight: var(--weight-strong);
+  }
+
+  .select-input option::checkmark {
+    display: none;
+  }
+}

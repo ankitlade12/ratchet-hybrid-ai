@@ -3,8 +3,19 @@
 // and full width up to 320px. The browser keeps its own list, keys and accessible name (the caller's
 // <label for>). Disabled, its edge turns dashed; the caller prints the reason beside it and names it
 // in describedBy. Options go in as text only.
-import type { Ref } from 'preact';
+//
+// A long label is never cut where the browser can wrap it: Chrome's customizable select
+// (`appearance: base-select`) draws the closed select from its first <button> and a
+// <selectedcontent>, so "the last 200 reviewed tickets (Ratchet's default)" wraps onto a second
+// line inside the 320px well and the default's tag stays whole. A browser without it ignores both
+// and cuts the label with an ellipsis; its title then carries the whole label.
+import { h, type Ref } from 'preact';
 import './select.css';
+
+const wraps =
+  typeof CSS !== 'undefined' &&
+  typeof CSS.supports === 'function' &&
+  CSS.supports('appearance', 'base-select');
 
 export type SelectOption = { value: string; label: string };
 
@@ -28,6 +39,7 @@ export function Select({
   describedBy,
   selectRef,
 }: SelectProps) {
+  const chosen = options.find((option) => option.value === value);
   return (
     <div class="select">
       <select
@@ -36,9 +48,11 @@ export function Select({
         class="select-input"
         value={value}
         disabled={disabled}
+        title={wraps ? undefined : chosen?.label}
         aria-describedby={describedBy}
         onChange={(event) => onChange(event.currentTarget.value)}
       >
+        <button type="button">{h('selectedcontent', null)}</button>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
