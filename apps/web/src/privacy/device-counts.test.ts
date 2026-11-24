@@ -2,7 +2,13 @@ import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
 import { DROPPED_KEY, emptyRow } from '../metrics/outbox.ts';
-import { loadDeviceCounts, readDeviceCounts } from './device-counts.ts';
+import { AUTH_KIND_KEY } from '../team/auth-session.ts';
+import {
+  loadDeviceCounts,
+  loadDeviceFacts,
+  readAuthKind,
+  readDeviceCounts,
+} from './device-counts.ts';
 
 // This browser's own counts for the privacy page (04-UI-SPEC §13 P2, §21 item 8), read from the
 // app's own IndexedDB schema on fake-indexeddb: examples, tickets whose text is still here, cloud
@@ -188,6 +194,70 @@ describe('loadDeviceCounts: opens, reads, closes', () => {
   test('rejects when storage can’t be opened', async () => {
     await expect(
       loadDeviceCounts(() => Promise.reject(new DOMException('', 'SecurityError'))),
+    ).rejects.toMatchObject({ name: 'SecurityError' });
+  });
+});
+
+// The kind of session this browser last held (plan 04-07): the team plane writes it to meta on each
+// session change, and the privacy page, which starts no plane, reads it to show the visitor's own
+// case first.
+describe('the session kind', () => {
+  test('is the key the plane writes: meta auth:kind', () => {
+    expect(AUTH_KIND_KEY).toBe('auth:kind');
+  });
+
+  test('reads anonymous or google, as recorded', async () => {
+    const db = await fresh();
+    await db.put('meta', { key: AUTH_KIND_KEY, value: 'anonymous' });
+    expect(await readAuthKind(db)).toBe('anonymous');
+    await db.put('meta', { key: AUTH_KIND_KEY, value: 'google' });
+    expect(await readAuthKind(db)).toBe('google');
+  });
+
+  test('is null before any session was recorded, and for anything but those two words', async () => {
+    const db = await fresh();
+    expect(await readAuthKind(db)).toBeNull();
+    for (const value of ['', 'Google', 'user', 7, null, { kind: 'google' }]) {
+      await db.put('meta', { key: AUTH_KIND_KEY, value });
+      expect(await readAuthKind(db), String(value)).toBeNull();
+    }
+  });
+
+  test('is null when meta can’t be read, and says so by its code only', async () => {
+    const db = await fresh();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = new Proxy(db, {
+      get(target, property, receiver) {
+        if (property === 'get') return () => Promise.reject(new DOMException('', 'UnknownError'));
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    expect(await readAuthKind(broken)).toBeNull();
+    expect(console.error).toHaveBeenCalledWith('Ratchet: auth kind read failed (UnknownError)');
+  });
+});
+
+describe('loadDeviceFacts: the counts and the session kind, in one open and close', () => {
+  test('returns both, and closes the connection it opened', async () => {
+    const db = await fresh();
+    await putExample(db, 't1');
+    await db.put('meta', { key: AUTH_KIND_KEY, value: 'google' });
+    const close = vi.spyOn(db, 'close');
+    const facts = await loadDeviceFacts(async () => db);
+    expect(facts.counts.examples).toBe(1);
+    expect(facts.authKind).toBe('google');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  test('a browser with no session recorded has no kind', async () => {
+    const db = await fresh();
+    expect((await loadDeviceFacts(async () => db)).authKind).toBeNull();
+  });
+
+  test('rejects when storage can’t be opened', async () => {
+    await expect(
+      loadDeviceFacts(() => Promise.reject(new DOMException('', 'SecurityError'))),
     ).rejects.toMatchObject({ name: 'SecurityError' });
   });
 });

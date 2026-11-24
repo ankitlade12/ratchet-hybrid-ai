@@ -579,3 +579,108 @@ describe('the side panel picks up a sign-in made in a tab (D-04, TEAM-04)', () =
     expect(heard).not.toHaveBeenCalled();
   });
 });
+
+// The kind of session this browser holds, written to meta on each session change (plan 04-07): the
+// privacy page starts no team plane, so it reads this to show a visitor's own case first. A label
+// only; no ID, name or email goes into it.
+describe('the session kind the privacy page reads (plan 04-07)', () => {
+  const ANON: SessionUser = {
+    uid: 'anonUid'.padEnd(28, '0'),
+    isAnonymous: true,
+    displayName: null,
+  };
+  const kind = async (db: IDBPDatabase<RatchetDB>) => (await db.get('meta', 'auth:kind'))?.value;
+  const kindIs = (db: IDBPDatabase<RatchetDB>, expected: string) =>
+    vi.waitFor(async () => expect(await kind(db)).toBe(expected));
+
+  test('an anonymous session is recorded as anonymous', async () => {
+    const { plane, db } = await start(ANON);
+    await vi.waitFor(() => expect(plane.session.value.kind).toBe('ready'));
+    await kindIs(db, 'anonymous');
+  });
+
+  test('a Google session is recorded as google', async () => {
+    const { plane, db } = await start(MAYA);
+    await vi.waitFor(() => expect(plane.session.value.kind).toBe('ready'));
+    await kindIs(db, 'google');
+  });
+
+  test('a first visit starts anonymous and the Google link, in place, makes it google', async () => {
+    const { plane, db } = await start(ANON);
+    await teamReady(plane, ANON.uid);
+    await kindIs(db, 'anonymous');
+    await plane.linkGoogle();
+    await kindIs(db, 'google');
+  });
+
+  test('signing out goes back to anonymous: a fresh anonymous session replaces the account', async () => {
+    const { plane, db } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    await kindIs(db, 'google');
+    await plane.signOut();
+    await kindIs(db, 'anonymous');
+  });
+
+  test('the account that already had Ratchet makes it google, on the switch', async () => {
+    const { plane, identity, db } = await start(ANON, (docs) => {
+      seedAgent(docs);
+      docs.set(`teams/${ANON.uid}`, {
+        name: 'Sandbox',
+        createdBy: ANON.uid,
+        createdAt: 1,
+        sandbox: true,
+      });
+      docs.set(`teams/${ANON.uid}/members/${ANON.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
+      docs.set(`users/${ANON.uid}`, { teamId: ANON.uid, updatedAt: 1 });
+    });
+    await teamReady(plane, ANON.uid);
+    identity.onLink(async () => ({
+      kind: 'in-use',
+      async signIn() {
+        identity.set(MAYA);
+        return { user: MAYA, firstName: 'Maya' };
+      },
+    }));
+    await plane.linkGoogle();
+    await kindIs(db, 'google');
+  });
+
+  test('holds only the kind: no uid, name or email', async () => {
+    const { plane, db } = await start(MAYA);
+    await vi.waitFor(() => expect(plane.session.value.kind).toBe('ready'));
+    await kindIs(db, 'google');
+    const record = await db.get('meta', 'auth:kind');
+    expect(Object.keys(record ?? {}).sort()).toEqual(['key', 'value']);
+    expect(JSON.stringify(record)).not.toContain(MAYA.uid);
+    expect(JSON.stringify(record)).not.toContain('Maya');
+  });
+
+  test('a write that fails is reported by its code, and the session carries on', async () => {
+    count += 1;
+    const name = `team-plane-${count}`;
+    dbs.push(name);
+    const real = await openRatchetDb(name);
+    open.push(real);
+    const failing = new Proxy(real, {
+      get(target, property, receiver) {
+        if (property === 'put') {
+          return (store: string, value: { key?: string }) =>
+            value.key === 'auth:kind'
+              ? Promise.reject(new DOMException('', 'QuotaExceededError'))
+              : target.put(store as 'meta', value as never);
+        }
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const { plane, report } = await start(ANON, () => {}, { db: failing });
+    await vi.waitFor(() => expect(plane.session.value.kind).toBe('ready'));
+    await vi.waitFor(() =>
+      expect(report).toHaveBeenCalledWith(
+        'auth kind save',
+        expect.objectContaining({ name: 'QuotaExceededError' }),
+      ),
+    );
+    expect(plane.session.value).toMatchObject({ kind: 'ready', isAnonymous: true });
+  });
+});

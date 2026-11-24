@@ -4,7 +4,9 @@ import { INVITE_TTL_MS } from '../team/team-service.ts';
 import type { DeviceCounts } from './device-counts.ts';
 import {
   INVENTORY,
+  type InventoryGroup,
   type InventoryRow,
+  inventoryFor,
   LATER_UPDATES,
   liveText,
   NONE_YET,
@@ -332,5 +334,98 @@ describe('live counts (P2, UIC E15, §18.5)', () => {
     const later = counts({ waiting: { reviewed: 0, onlyLaterUpdates: true } });
     expect(liveText('waiting', later)).toBe(LATER_UPDATES);
     expect(LATER_UPDATES).toBe('later updates waiting now');
+  });
+});
+
+// The rows that depend on sign-in (04-UI-SPEC §19 E15 "partial"; plan 04-07): the table is static
+// and always has every row, and the visitor's own case comes first. The plane records the session's
+// kind in meta, and the page, which starts no plane, reads it.
+describe('the sign-in-dependent rows show the visitor’s own case (E15 partial)', () => {
+  const rowOf = (groups: readonly InventoryGroup[], id: string): InventoryRow => {
+    const found = groups.flatMap((group) => group.rows).find((row) => row.id === id);
+    if (found === undefined) throw new Error(`no row ${id}`);
+    return found;
+  };
+  const accountRows = (groups: readonly InventoryGroup[]): string[] =>
+    (groups.find((group) => group.id === 'account')?.rows ?? []).map((row) => row.id);
+
+  test('with no session known, the spec’s rows stand as written, in the spec’s order', () => {
+    expect(inventoryFor(null)).toEqual(INVENTORY);
+    expect(accountRows(inventoryFor(null))).toEqual(['anonymous-id', 'google-profile']);
+  });
+
+  test('an anonymous visitor sees the anonymous account ID first', () => {
+    expect(accountRows(inventoryFor('anonymous'))).toEqual(['anonymous-id', 'google-profile']);
+  });
+
+  test('a Google visitor sees the Google account row first', () => {
+    expect(accountRows(inventoryFor('google'))).toEqual(['google-profile', 'anonymous-id']);
+  });
+
+  test('both account rows are always there, whoever the visitor is, with all their words', () => {
+    for (const kind of ['anonymous', 'google'] as const) {
+      const rows = inventoryFor(kind).find((group) => group.id === 'account')?.rows ?? [];
+      expect(rows.map(shown).sort((a, b) => a.what.localeCompare(b.what))).toEqual(
+        IN_ACCOUNT.map(({ what, where, who, how }) => ({ what, where, who, how })).sort((a, b) =>
+          a.what.localeCompare(b.what),
+        ),
+      );
+    }
+  });
+
+  test('the sign-in session row says an anonymous visitor’s case: an account ID, kept until the data is cleared', () => {
+    const row = rowOf(inventoryFor('anonymous'), 'sign-in-session');
+    expect(plain(whatOf(row))).toBe('Your sign-in session: an account ID');
+    expect(plain(row.how)).toBe(
+      "An anonymous session stays until you clear this site's data in Chrome.",
+    );
+  });
+
+  test('the sign-in session row says a Google visitor’s case: the profile too, kept until sign-out', () => {
+    const row = rowOf(inventoryFor('google'), 'sign-in-session');
+    expect(plain(whatOf(row))).toBe(
+      'Your sign-in session: an account ID, your name, email and photo link',
+    );
+    expect(plain(row.how)).toBe('Until you sign out.');
+  });
+
+  test('every other row is the spec’s, whoever the visitor is', () => {
+    const others = (groups: readonly InventoryGroup[]) =>
+      groups.flatMap((group) => group.rows).filter((row) => row.id !== 'sign-in-session');
+    for (const kind of ['anonymous', 'google'] as const) {
+      const got = others(inventoryFor(kind)).map((row) => row.id);
+      expect(got.sort()).toEqual(
+        others(INVENTORY)
+          .map((row) => row.id)
+          .sort(),
+      );
+      for (const row of others(inventoryFor(kind))) {
+        expect(row).toEqual(rowOf(INVENTORY, row.id));
+      }
+    }
+  });
+
+  test('the “, not Firestore” stays with the Google profile row, wherever it sits', () => {
+    for (const kind of ['anonymous', 'google'] as const) {
+      expect(rowOf(inventoryFor(kind), 'google-profile').where).toBe(
+        'Firebase Authentication, not Firestore',
+      );
+      expect(rowOf(inventoryFor(kind), 'anonymous-id').where).toBe('Firebase Authentication');
+    }
+  });
+});
+
+describe('the Gemini row points to Google’s terms (P2, P3)', () => {
+  test('its how-long cell ends with the link “Google’s terms, below” to #google-terms', () => {
+    const row = INVENTORY.flatMap((group) => group.rows).find((r) => r.id === 'ticket-text');
+    expect(row?.link?.href).toBe('#google-terms');
+    expect(plain(row?.link?.text ?? '')).toBe("Google's terms, below");
+  });
+
+  test('no other row has a link', () => {
+    const linked = INVENTORY.flatMap((group) => group.rows)
+      .filter((row) => row.link !== undefined)
+      .map((row) => row.id);
+    expect(linked).toEqual(['ticket-text']);
   });
 });
