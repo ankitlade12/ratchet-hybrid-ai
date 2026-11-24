@@ -74,6 +74,8 @@ type RigOptions = {
   storage?: StorageState;
   updateReady?: boolean;
   appCheckStuck?: boolean;
+  // The resolved policy's kill switch when the runtime attaches (D-33).
+  killSwitch?: boolean;
 };
 
 async function rig(options: RigOptions = {}) {
@@ -90,7 +92,25 @@ async function rig(options: RigOptions = {}) {
     shedShadowUntil: 0,
     deviceZombie: false,
   };
+  // The runtime's policy source: what it resolves now, and its change listeners (D-30).
+  const policyListeners = new Set<() => void>();
+  let killSwitch = options.killSwitch ?? false;
+  const policy = {
+    snapshot: () => ({ killSwitch }),
+    subscribe(listener: () => void) {
+      policyListeners.add(listener);
+      return () => {
+        policyListeners.delete(listener);
+      };
+    },
+  };
+  // A Remote Config update or a team snapshot: every listener hears a change, whatever changed.
+  const setKillSwitch = (on: boolean) => {
+    killSwitch = on;
+    for (const listener of policyListeners) listener();
+  };
   const runtime = {
+    policy,
     onEvent(listener: (event: TicketEvent) => void) {
       listeners.add(listener);
       return () => {
@@ -137,6 +157,7 @@ async function rig(options: RigOptions = {}) {
     db,
     runtime,
     shell,
+    setKillSwitch,
     online,
     emit,
     hint,
@@ -593,5 +614,49 @@ describe('the team plane’s notices in the shell (D-14, D-03, D-01)', () => {
     // Attached once per page, as the runtime is.
     shell.attachTeam({ notices: signal({ ...notices.value, switched: true }) });
     expect(readShell(shell).team?.switched).toBe(false);
+  });
+});
+
+// The kill switch (D-33, 04-UI-SPEC §14, §16, §19 E18): the shell follows the runtime's resolved
+// policy, which is the bundled default (off) until a runtime attaches, and says each change once.
+describe('the kill switch from the resolved policy (D-33)', () => {
+  const PAUSED =
+    'On-device answers are paused by Ratchet. The cloud answers every ticket; Nano keeps practicing.';
+  const BACK = 'On-device answers are back on.';
+
+  test('before a runtime attaches: off, the bundled default, so the strip shows no item', async () => {
+    const { shell } = await rig();
+    expect(shell.killSwitch.value).toBe(false);
+    expect(readShell(shell).killSwitch).toBe(false);
+    expect(stripItems(readShell(shell), 'tab').map((item) => item.id)).not.toContain('kill-switch');
+  });
+
+  test('it follows the policy with no reload, and the polite region says each change once', async () => {
+    const { shell, runtime, setKillSwitch, said } = await rig();
+    shell.attach(runtime);
+    expect(shell.killSwitch.value).toBe(false);
+    setKillSwitch(true);
+    expect(shell.killSwitch.value).toBe(true);
+    expect(stripItems(readShell(shell), 'panel').map((item) => item.id)).toContain('kill-switch');
+    // Another change while it stays on (a new trust needed, say) is no news.
+    setKillSwitch(true);
+    setKillSwitch(false);
+    expect(shell.killSwitch.value).toBe(false);
+    expect(said.filter((message) => message === PAUSED || message === BACK)).toEqual([PAUSED, BACK]);
+  });
+
+  test('a kill switch already on when the runtime attaches is shown, not announced', async () => {
+    const { shell, runtime, said } = await rig({ killSwitch: true });
+    shell.attach(runtime);
+    expect(shell.killSwitch.value).toBe(true);
+    expect(said).not.toContain(PAUSED);
+  });
+
+  test('once the shell stops, a later policy change reaches nothing', async () => {
+    const { shell, runtime, setKillSwitch, said } = await rig();
+    shell.attach(runtime);
+    shell.stop();
+    setKillSwitch(true);
+    expect(said).not.toContain(PAUSED);
   });
 });

@@ -5,6 +5,7 @@ import type { ShellView } from '../app/shell-state.ts';
 import { StatusStrip } from './status-strip.tsx';
 import {
   backOnlineMessage,
+  killSwitchMessage,
   menuLinks,
   navLinks,
   offlineMessage,
@@ -388,5 +389,51 @@ describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
     );
     expect(html).not.toMatch(/Menu|<nav|popover|<a |<button/);
     expect(html).toMatch(/<span class="text-button strip-page is-static">Settings<\/span>/);
+  });
+});
+
+// The kill switch (D-33, 04-UI-SPEC §14, §19 E18): an item only while the resolved policy pauses
+// on-device answers; before Remote Config resolves, the bundled default (off) applies, with no flash.
+describe('the kill switch (D-33, 04-UI-SPEC §14)', () => {
+  test('no item while the kill switch is off, or before the policy has resolved', () => {
+    expect(item(shell({}), 'kill-switch')).toBeUndefined();
+    expect(item(shell({ killSwitch: false }), 'kill-switch')).toBeUndefined();
+  });
+
+  test('on: “On-device answers paused by Ratchet”, in caution ink with no mark, linking to how Ratchet decides', () => {
+    expect(item(shell({ killSwitch: true }), 'kill-switch')).toEqual({
+      id: 'kill-switch',
+      text: 'On-device answers paused by Ratchet',
+      tone: 'caution',
+      marked: false,
+      dot: false,
+      action: {
+        kind: 'link',
+        href: '/app/settings#how-ratchet-decides',
+        label: 'On-device answers paused by Ratchet. See how Ratchet decides in Settings',
+      },
+    });
+    const panel = stripItems(shell({ killSwitch: true }), 'panel').find(
+      (candidate) => candidate.id === 'kill-switch',
+    );
+    expect(panel?.action).toMatchObject({ href: '/app/settings?surface=panel#how-ratchet-decides' });
+  });
+
+  test('it leads the panel’s second row: right after the on-device state, before the other states', () => {
+    const ids = stripItems(shell({ killSwitch: true, online: false }), 'panel').map(
+      (candidate) => candidate.id,
+    );
+    expect(ids.slice(0, 3)).toEqual(['on-device', 'kill-switch', 'connectivity']);
+    const html = renderToString(
+      h(StatusStrip, { items: stripItems(shell({ killSwitch: true }), 'panel'), surface: 'panel' }),
+    );
+    expect(html).toMatch(/<ul class="strip-more"><li><a [^>]*>On-device answers paused by Ratchet<\/a>/);
+  });
+
+  test('the polite region says each change once: paused, then back on', () => {
+    expect(killSwitchMessage(true)).toBe(
+      'On-device answers are paused by Ratchet. The cloud answers every ticket; Nano keeps practicing.',
+    );
+    expect(killSwitchMessage(false)).toBe('On-device answers are back on.');
   });
 });

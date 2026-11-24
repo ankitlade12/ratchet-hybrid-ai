@@ -649,3 +649,85 @@ describe('“Signed in in another tab?” (T2, D-04)', () => {
     expect(shellNotices(state({ team: elsewhere, route: 'dashboard' }), null)).toEqual([]);
   });
 });
+
+// The Dashboard's notices in D2's order (04-UI-SPEC D2, §14, §15): critical (E14), then caution (E21
+// or E13, then the kill switch), then neutral (T12, then E20).
+describe('the Dashboard’s notices, in D2’s order (D-33, E13, E14, E20)', () => {
+  const QUIET_TEAM = {
+    lost: null,
+    switched: false,
+    signedInElsewhere: false,
+    sandboxFailed: false,
+    retrying: false,
+    unreachable: false,
+  };
+
+  test('critical E14, then caution E13 and the kill switch, then neutral T12 and E20', () => {
+    const notices = shellNotices(
+      state({
+        route: 'dashboard',
+        cloud: { appCheckBlocked: true, busy: false, paused: false },
+        killSwitch: true,
+        countsDropped: true,
+        team: {
+          ...QUIET_TEAM,
+          unreachable: true,
+          lost: { teamId: 'TeamAutoId0000000001', name: 'Northwind support' },
+        },
+      }),
+      null,
+    );
+    expect(ids(notices)).toEqual([
+      'app-check',
+      'team-unreachable',
+      'kill-switch',
+      'membership-lost',
+      'counts-dropped',
+    ]);
+  });
+
+  test('the kill switch on the Dashboard: a caution notice, said by the shell, not again by the stack', () => {
+    expect(only(shellNotices(state({ route: 'dashboard', killSwitch: true }), null))).toEqual({
+      id: 'kill-switch',
+      tone: 'caution',
+      first: 'On-device answers are paused by Ratchet for everyone.',
+      rest: 'The cloud answers every ticket and Nano keeps practicing, so local share stays at 0 until they’re back.',
+      note: null,
+      action: null,
+      announce: null,
+    });
+    for (const route of ['workspace', 'team', undefined] as const) {
+      expect(shellNotices(state({ route, killSwitch: true }), null)).toEqual([]);
+    }
+  });
+
+  test('E20: dropped counts, dismissable, on the Dashboard only', () => {
+    expect(only(shellNotices(state({ route: 'dashboard', countsDropped: true }), null))).toEqual({
+      id: 'counts-dropped',
+      tone: 'neutral',
+      first: 'Some counts from more than 29 days ago couldn’t be sent and were dropped.',
+      rest: 'Newer counts are unaffected.',
+      note: null,
+      action: 'dismiss',
+      announce: 'polite',
+    });
+    expect(shellNotices(state({ route: 'team', countsDropped: true }), null)).toEqual([]);
+  });
+
+  test('the page’s own read out of reach is E13 as well, with “Try again”; E21 still stands alone', () => {
+    const unreachable = shellNotices(
+      state({ route: 'dashboard', team: QUIET_TEAM, teamData: 'unreachable' }),
+      null,
+    );
+    expect(only(unreachable)).toMatchObject({ id: 'team-unreachable', action: 'retry' });
+    const failed = shellNotices(
+      state({
+        route: 'dashboard',
+        team: { ...QUIET_TEAM, sandboxFailed: true },
+        teamData: 'unreachable',
+      }),
+      null,
+    );
+    expect(ids(failed)).toEqual(['sandbox-failed']);
+  });
+});

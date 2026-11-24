@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   calendarDay,
   dayLabel,
+  dayLogRows,
   dayOf,
   daySpan,
   daysBetween,
@@ -157,6 +158,60 @@ describe('rangeView: a snapshot grouped into the range’s local days', () => {
       ['2026-11-16', 0, 4],
       ['2026-11-22', 4, 6],
       ['2026-11-22', 10, 2],
+    ]);
+  });
+});
+
+describe('the day log (D7): newest first, today so far, empty days folded', () => {
+  const now = at('2026-11-22T09:30:00-06:00');
+  const days = localDays(7, now, CHICAGO);
+  const today = days.at(-1) ?? calendarDay(now, CHICAGO);
+  // Reviewed tickets per day, Nov 16 to 22.
+  function log(counts: readonly number[]) {
+    const hours = counts.flatMap((reviewed, index) =>
+      reviewed === 0
+        ? []
+        : [{ id: hourKey(at(`2026-11-${16 + index}T10:00:00-06:00`)), data: { reviewed } }],
+    );
+    return dayLogRows(rangeView(hours, [], days, CHICAGO).byDay, today);
+  }
+  const shape = (rows: ReturnType<typeof dayLogRows>) =>
+    rows.map((row) => (row.kind === 'day' ? `${row.label}${row.soFar ? ' (so far)' : ''}` : row.text));
+
+  test('consecutive empty days fold into one line; a single one keeps its name', () => {
+    expect(shape(log([30, 40, 0, 0, 50, 0, 41]))).toEqual([
+      'Today, Nov 22 (so far)',
+      'Yesterday, Nov 21: no reviewed tickets',
+      'Fri, Nov 20',
+      'Nov 18 – 19: no reviewed tickets',
+      'Tue, Nov 17',
+      'Mon, Nov 16',
+    ]);
+  });
+
+  test('a single empty day reads its weekday', () => {
+    expect(shape(log([30, 40, 0, 12, 50, 9, 41]))).toContain('Wed, Nov 18: no reviewed tickets');
+  });
+
+  test('today with none reads “no reviewed tickets yet”, and is never folded with the days before', () => {
+    expect(shape(log([30, 0, 0, 0, 0, 0, 0]))).toEqual([
+      'Today, Nov 22: no reviewed tickets yet',
+      'Nov 17 – 21: no reviewed tickets',
+      'Mon, Nov 16',
+    ]);
+  });
+
+  test('each day row keeps its day’s counts, so a live update changes only today’s, in place', () => {
+    const rows = log([30, 40, 0, 0, 50, 0, 41]);
+    const first = rows[0];
+    expect(first?.kind === 'day' && first.aggregate.reviewed).toBe(41);
+    expect(rows.map((row) => row.key)).toEqual([
+      '2026-11-22',
+      '2026-11-21',
+      '2026-11-20',
+      '2026-11-18',
+      '2026-11-17',
+      '2026-11-16',
     ]);
   });
 });

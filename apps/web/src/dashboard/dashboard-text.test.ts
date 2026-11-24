@@ -1,8 +1,27 @@
 import { describe, expect, test } from 'vitest';
 import {
   afterReviewLine,
+  agreementCell,
   armLine,
+  BUCKET_LABELS,
+  bucketTip,
+  COUNTS_DROPPED,
+  callsTile,
+  countCell,
   dashboardAnnouncement,
+  dayAgreementCell,
+  dayFacts,
+  draftsLocalShare,
+  KILL_SWITCH_NOTICE,
+  latencyLine,
+  lightEditsHelp,
+  noReviewedTickets,
+  noReviewedTicketsYet,
+  regeneratedLine,
+  spendTile,
+  triageLocalShare,
+  URGENCY_LOCAL_SHARE,
+  whiskerTip,
   emptyTitle,
   finalizationLine,
   fraction,
@@ -254,5 +273,183 @@ describe('the empty dashboard and the announcement (D9, §16)', () => {
     expect(dashboardAnnouncement(412, 7, 236, 198)).toBe(
       'Dashboard: 412 reviewed tickets in the last 7 days. 236 answered on device; 198 never left the device.',
     );
+  });
+});
+
+describe('by task (D5, DASH-01)', () => {
+  test('n = 0 reads each group’s own wording, with no whisker to draw', () => {
+    expect(agreementCell('triage', 0, 0)).toBe('no tickets yet');
+    expect(agreementCell('urgency', 0, 0)).toBe('no confirmed or changed urgencies yet');
+    expect(agreementCell('drafts', 0, 0)).toBe('no copied drafts yet');
+  });
+
+  test('agreement with its n; a fraction below 10; observed 0 for a zero', () => {
+    expect(agreementCell('triage', 197, 201)).toBe('98% (197 of 201)');
+    expect(agreementCell('urgency', 3, 4)).toBe('3 of 4');
+    expect(agreementCell('drafts', 0, 12)).toBe('observed 0 in 12');
+  });
+
+  test('the summary rows’ local share, and a cell with nothing to count', () => {
+    expect(triageLocalShare(116, 221)).toBe('52% (116 of 221)');
+    expect(triageLocalShare(0, 1)).toBe('observed 0 in 1');
+    expect(URGENCY_LOCAL_SHARE).toBe('same as triage');
+    expect(draftsLocalShare(6, 12)).toBe('50% drafted on device (6 of 12)');
+    expect(draftsLocalShare(2, 5)).toBe('2 of 5 drafted on device');
+    expect(draftsLocalShare(0, 12)).toBe('drafted on device: observed 0 in 12');
+    expect(draftsLocalShare(0, 0)).toBe('not answered on this device yet');
+  });
+
+  test('regenerated drafts, only when there are any', () => {
+    expect(regeneratedLine(0)).toBeNull();
+    expect(regeneratedLine(1)).toBe('1 draft regenerated in the cloud');
+    expect(regeneratedLine(4)).toBe('4 drafts regenerated in the cloud');
+  });
+
+  test('the whisker’s tooltip: the likely range from 10, the fraction alone below', () => {
+    expect(whiskerTip(395, 412)).toBe('96% agreement · likely 93–97% (395 of 412)');
+    expect(whiskerTip(3, 4)).toBe('agreement 3 of 4');
+    expect(whiskerTip(0, 12)).toBe('agreement: observed 0 in 12 · likely 0–24%');
+  });
+
+  test('the light-edits explainer names the ratio in force', () => {
+    expect(lightEditsHelp(0.3)).toMatchObject({
+      question: 'What are light edits?',
+      title: 'Light edits.',
+      body: 'The agent changed 30% of the draft’s words or fewer before copying it.',
+    });
+  });
+});
+
+describe('the tiles (D6, DASH-02)', () => {
+  test('calls avoided with its estimated savings, at list price', () => {
+    expect(callsTile(22, 222_720)).toEqual({
+      title: 'Cloud calls avoided',
+      value: '22',
+      line: 'about $0.22 saved, estimated at list price',
+    });
+    expect(callsTile(1, 893).line).toBe('less than $0.01 saved, estimated at list price');
+  });
+
+  test('negative: “Extra cloud calls” with its own sentence, never a bare minus sign', () => {
+    const extra = callsTile(-3, -26_780);
+    expect(extra).toEqual({
+      title: 'Extra cloud calls',
+      value: '3',
+      line: 'more than a cloud-only setup would have made, about $0.03 more. Double-checks and urgency checks add calls while Nano practices.',
+    });
+    expect(extra.value).not.toMatch(/-|−/);
+  });
+
+  test('zero: “0” and the same number of calls as a cloud-only setup', () => {
+    expect(callsTile(0, 0)).toEqual({
+      title: 'Cloud calls avoided',
+      value: '0',
+      line: 'the same number of cloud calls as a cloud-only setup',
+    });
+  });
+
+  test('spend: the estimate, its calls and its cost per reviewed ticket; none reads $0 and observed 0', () => {
+    expect(spendTile(124_000_000, 236, 412)).toEqual({
+      title: 'Estimated cloud spend',
+      value: '$124.00',
+      line: 'for 236 cloud calls at list price · $0.30 per reviewed ticket',
+    });
+    // A judge's one copied sample, triaged and drafted in the cloud.
+    expect(spendTile(2_483, 2, 1)).toEqual({
+      title: 'Estimated cloud spend',
+      value: 'less than $0.01',
+      line: 'for 2 cloud calls at list price · less than $0.01 per reviewed ticket',
+    });
+    expect(spendTile(1_787, 1, 3).line).toBe(
+      'for 1 cloud call at list price · less than $0.01 per reviewed ticket',
+    );
+    expect(spendTile(0, 0, 1)).toEqual({
+      title: 'Estimated cloud spend',
+      value: '$0',
+      line: 'observed 0 cloud calls in 1 reviewed ticket',
+    });
+  });
+
+  test('time to category at the buckets’ resolution: half within, 19 in 20 within', () => {
+    expect(latencyLine([0, 0, 4, 20, 60, 48, 100, 4, 0], 'device', 236)).toBe(
+      'half within 6 s · 19 in 20 within 8 s (n=236)',
+    );
+    expect(latencyLine([0, 0, 0, 0, 0, 10, 8, 0, 2], 'device', 20)).toBe(
+      'half within 6 s · more than 1 in 20 took over 12 s (n=20)',
+    );
+  });
+
+  test('below 10 answers, the count and the slowest bucket; none reads observed 0 by tier', () => {
+    expect(latencyLine([0, 2, 3, 0, 0, 0, 0, 0, 0], 'cloud', 9)).toBe(
+      '5 tickets, the slowest within 3 s',
+    );
+    expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 3], 'device', 9)).toBe(
+      '3 tickets, the slowest over 12 s',
+    );
+    expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 0], 'device', 12)).toBe(
+      'observed 0 on-device answers in 12',
+    );
+    expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 0], 'cloud', 12)).toBe(
+      'observed 0 cloud answers in 12',
+    );
+  });
+
+  test('the histogram’s buckets and tooltip', () => {
+    expect(BUCKET_LABELS).toEqual([
+      'under 1 s',
+      '1–2 s',
+      '2–3 s',
+      '3–4 s',
+      '4–5 s',
+      '5–6 s',
+      '6–8 s',
+      '8–12 s',
+      '12 s or more',
+    ]);
+    expect(bucketTip(5, 48, 236)).toBe('5–6 s: 48 of 236 (20%)');
+    expect(bucketTip(5, 2, 4)).toBe('5–6 s: 2 of 4');
+    expect(bucketTip(0, 0, 236)).toBe('under 1 s: observed 0 in 236');
+  });
+});
+
+describe('by day (D7)', () => {
+  test('cells: counts beside the n in Reviewed; fractions below 10; observed 0 for a zero', () => {
+    expect(countCell(132, 221)).toBe('132');
+    expect(countCell(3, 5)).toBe('3 of 5');
+    expect(countCell(0, 41)).toBe('observed 0');
+    expect(dayAgreementCell(213, 221)).toBe('96%');
+    expect(dayAgreementCell(4, 5)).toBe('4 of 5');
+    expect(dayAgreementCell(0, 12)).toBe('observed 0');
+  });
+
+  test('a narrow row’s facts, with §18.5’s plurals', () => {
+    expect(dayFacts({ reviewed: 41, onDevice: 26, neverLeft: 27, agreement: 40 })).toBe(
+      '41 reviewed · 26 on device · 27 never left · agreement 98%',
+    );
+    expect(dayFacts({ reviewed: 5, onDevice: 0, neverLeft: 3, agreement: 5 })).toBe(
+      '5 reviewed · observed 0 on device · 3 of 5 never left · agreement 5 of 5',
+    );
+  });
+
+  test('empty days', () => {
+    expect(noReviewedTickets('Nov 18 – 19')).toBe('Nov 18 – 19: no reviewed tickets');
+    expect(noReviewedTickets('Wed, Nov 18')).toBe('Wed, Nov 18: no reviewed tickets');
+    expect(noReviewedTicketsYet('Today, Nov 22')).toBe('Today, Nov 22: no reviewed tickets yet');
+  });
+});
+
+describe('the dashboard’s own notices (D2, §15)', () => {
+  test('the kill switch: paused for everyone, what still happens, and why local share reads 0', () => {
+    expect(KILL_SWITCH_NOTICE).toEqual({
+      first: 'On-device answers are paused by Ratchet for everyone.',
+      rest: 'The cloud answers every ticket and Nano keeps practicing, so local share stays at 0 until they’re back.',
+    });
+  });
+
+  test('E20: dropped counts', () => {
+    expect(COUNTS_DROPPED).toEqual({
+      first: 'Some counts from more than 29 days ago couldn’t be sent and were dropped.',
+      rest: 'Newer counts are unaffected.',
+    });
   });
 });
