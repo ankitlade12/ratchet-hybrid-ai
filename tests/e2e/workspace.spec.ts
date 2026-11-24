@@ -12,7 +12,8 @@ const ANSWER = JSON.stringify({
   amount: '',
 });
 const TICKET = 'Kettle arrived broken\nHi, my new kettle arrived cracked. Order NW-20417.';
-const BAND = 'Test build: answers come from a scripted adapter, not Gemini.';
+// UI-SPEC §14 (plan 04-01): the band names the scripted team data too (AF-17).
+const BAND = 'Test build: answers and team data are scripted, not Gemini or Firestore.';
 
 test('a scripted cloud answer streams a provisional category, is labeled scripted, and Confirm adds a bank row', async ({
   page,

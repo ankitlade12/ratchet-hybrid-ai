@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { deleteApp, type FirebaseApp, initializeApp } from 'firebase/app';
 import * as lite from 'firebase/firestore/lite';
 import { expect } from 'vitest';
-import type { TeamDataPort } from '../../apps/web/src/platform/data-port.ts';
+import { type DocData, portCode, type TeamDataPort } from '../../apps/web/src/platform/data-port.ts';
 import { createFirestorePort } from '../../apps/web/src/platform/firestore.ts';
 
 export const PROJECT = 'demo-ratchet';
@@ -111,12 +111,103 @@ export async function denied(attempt: Promise<unknown>): Promise<void> {
   await expect(attempt).rejects.toMatchObject({ code: 'permission-denied' });
 }
 
-// The write or read went through.
+// The write or read went through: a refusal fails the test as an assertion, naming its code.
 export async function allowed<T>(attempt: Promise<T>): Promise<T> {
-  return await attempt;
+  try {
+    return await attempt;
+  } catch (error) {
+    return expect.fail(`expected the request to be allowed, but it failed (${portCode(error)})`);
+  }
 }
 
 // Firebase Auth uids are 28 characters; a real team's ID is a 20-character auto ID.
 export function uidFor(label: string): string {
   return label.padEnd(28, '0').slice(0, 28);
+}
+
+// The cast the path suites share: a Google lead and agent of one real team, a Google outsider, an
+// anonymous visitor, and the team, its invite code and this device's client ID.
+export const LEAD = uidFor('leadUid');
+export const AGENT = uidFor('agentUid');
+export const OUTSIDER = uidFor('outsiderUid');
+export const ANON = uidFor('anonUid');
+export const TEAM = 'TeamAutoId0000000001';
+export const TEAM_NAME = 'Northwind support';
+export const CODE = '7K3M9QXR2B5T8VWZ';
+export const CLIENT_ID = 'client_0123456789abcdef';
+export const DAY_MS = 86_400_000;
+
+// A document written as the emulator's owner, past the rules: Dates become timestamps, which the
+// rules compare with request.time (invite expiry, D-09).
+export async function seed(path: string, data: Record<string, unknown>): Promise<void> {
+  const owner = admin();
+  const fields = Object.fromEntries(
+    Object.entries(data).map(([key, value]) => [
+      key,
+      value instanceof Date ? lite.Timestamp.fromDate(value) : value,
+    ]),
+  );
+  await lite.setDoc(lite.doc(owner.db, path), fields);
+}
+
+// The real team: its document, its Google lead and, unless left out, its agent who joined with
+// CODE; and the invite itself, created `inviteAgeMs` ago.
+export async function seedTeam(
+  options: { agent?: boolean; inviteAgeMs?: number | null } = {},
+): Promise<void> {
+  const now = Date.now();
+  await seed(`teams/${TEAM}`, {
+    name: TEAM_NAME,
+    createdBy: LEAD,
+    createdAt: new Date(now - DAY_MS),
+    sandbox: false,
+  });
+  await seed(`teams/${TEAM}/members/${LEAD}`, {
+    role: 'lead',
+    joinedAt: new Date(now - DAY_MS),
+    name: 'Dana',
+  });
+  if (options.agent !== false) {
+    await seed(`teams/${TEAM}/members/${AGENT}`, {
+      role: 'agent',
+      joinedAt: new Date(now - DAY_MS / 2),
+      name: 'Maya',
+      inviteCode: CODE,
+    });
+  }
+  if (options.inviteAgeMs !== null) {
+    await seed(`invites/${CODE}`, {
+      teamId: TEAM,
+      teamName: TEAM_NAME,
+      createdBy: LEAD,
+      createdAt: new Date(now - (options.inviteAgeMs ?? DAY_MS)),
+    });
+  }
+}
+
+// A user's sandbox, as the sandbox batch makes it.
+export async function seedSandbox(uid: string): Promise<void> {
+  await seed(`teams/${uid}`, {
+    name: 'Sandbox',
+    createdBy: uid,
+    createdAt: new Date(),
+    sandbox: true,
+  });
+  await seed(`teams/${uid}/members/${uid}`, { role: 'lead', joinedAt: new Date(), name: 'You' });
+}
+
+// A document as the owner reads it back (timestamps as epoch ms), or null.
+export function read(path: string): Promise<DocData | null> {
+  return portFor(admin()).get(path);
+}
+
+// The ticket-like text no path may hold (PRIV-02): a customer's words, an order number, an amount.
+export const TICKET_TEXT =
+  'Hi, my Alder Camp Stove (order NWO-30417, $89.00) was charged twice. Please refund one charge.';
+
+// How many documents of a collection ID exist anywhere in the database, as the owner counts them
+// (a collection-group query: every team's hours, for example).
+export async function groupCount(collectionId: string): Promise<number> {
+  const snapshot = await lite.getDocs(lite.collectionGroup(admin().db, collectionId));
+  return snapshot.size;
 }
