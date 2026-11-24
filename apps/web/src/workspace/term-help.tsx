@@ -5,17 +5,27 @@
 // Fixture mode (interactive false) draws the same mark with no focusable control. Fixture-safe: no
 // Firebase or router import.
 import { useId, useLayoutEffect, useRef } from 'preact/hooks';
-import { type GlossaryTerm, type GlossaryValues, glossaryEntry } from './glossary.ts';
+import {
+  type GlossaryEntry,
+  type GlossaryTerm,
+  type GlossaryValues,
+  glossaryEntry,
+} from './glossary.ts';
 import './term-help.css';
 
-export type TermHelpProps = {
-  term: GlossaryTerm;
-  // Fills {needed}, {window} and {x} with the policy in force.
-  values?: GlossaryValues;
-  interactive?: boolean;
-};
+// A glossary term (its values filled from the policy in force), or an entry a page keeps with the
+// rest of its copy (the dashboard's, in dashboard/dashboard-text.ts).
+export type TermHelpProps = (
+  | { term: GlossaryTerm; values?: GlossaryValues; entry?: never }
+  | { entry: GlossaryEntry; term?: never; values?: never }
+) & { interactive?: boolean };
 
-export function TermHelp({ term, values, interactive = true }: TermHelpProps) {
+function entryOf(props: TermHelpProps): GlossaryEntry {
+  return props.entry !== undefined ? props.entry : glossaryEntry(props.term, props.values);
+}
+
+export function TermHelp(props: TermHelpProps) {
+  const { interactive = true } = props;
   const id = useId();
   const popoverId = `${id}-help`;
   // A dashed ident for CSS anchor positioning from the useId value.
@@ -41,7 +51,7 @@ export function TermHelp({ term, values, interactive = true }: TermHelpProps) {
     return () => element.removeEventListener('toggle', onToggle);
   }, [interactive]);
 
-  const entry = glossaryEntry(term, values);
+  const entry = entryOf(props);
   if (!interactive) {
     return (
       <span class="term-help is-static" aria-hidden="true">

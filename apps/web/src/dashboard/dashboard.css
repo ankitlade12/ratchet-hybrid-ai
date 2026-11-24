@@ -1,6 +1,8 @@
-/* The dashboard (UI-SPEC §11, §7.3), tokens only. Plan 04-01 sets the page head (D1) and the count
-   record's title (D3) in one column, the panel's 16px page padding and, in a tab, the content width;
-   plan 04-05 lays out the record, the timeline and the right rail. */
+/* The dashboard (04-UI-SPEC §11, §7.3), tokens only. The panel stacks every card in one column, 8px
+   apart; from 900px the page head and notices run full width over the grid of the open entry
+   (count record, timeline, by task, tiles) beside a rail of at least 300px (by day, team policy),
+   24px apart with 16px between cards. Dense regions stay at 13px and rank by weight and hairlines;
+   every number sets tabular lining figures (§4). */
 
 .dashboard {
   display: grid;
@@ -9,6 +11,7 @@
   max-width: var(--panel-max);
   margin-inline: auto;
   padding: var(--space-3);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 @media (min-width: 900px) {
@@ -18,10 +21,20 @@
   }
 }
 
-/* D1: the h1 at the page step, then its lines 4px apart. */
+/* D1: the h1 at the page step with the range beside it (below it when they don't fit, at 360px),
+   then its lines 4px apart. A long team name wraps anywhere, never cut. */
 .dashboard-head {
   display: grid;
   gap: var(--space-1);
+}
+
+.dashboard-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-1);
 }
 
 .dashboard-title {
@@ -37,13 +50,22 @@
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   color: var(--color-ink-secondary);
-  font-variant-numeric: tabular-nums lining-nums;
   text-wrap: pretty;
 }
 
-/* §7.3: in the panel one column, the rail's cards after the record's, 8px apart; from 900px the
-   record's column beside a rail of at least 300px, 24px apart, with 16px between cards. Plan 04-05
-   fills both columns. */
+.dashboard-team {
+  overflow-wrap: anywhere;
+}
+
+.dashboard-team .text-button {
+  color: var(--color-ink);
+}
+
+/* E19: stuck counts read in caution ink, words carrying the state. */
+.dashboard-line.is-caution {
+  color: var(--color-caution-ink);
+}
+
 .dashboard-grid,
 .dashboard-main,
 .dashboard-rail {
@@ -65,26 +87,164 @@
   }
 }
 
-/* D3: the count record. Every number in it sets tabular lining figures (§4). */
-.count-record {
-  font-variant-numeric: tabular-nums lining-nums;
+/* §10.1: a range switch holds the last render at half opacity until the new range arrives; no
+   skeleton flashes. */
+.dashboard-main {
+  transition: opacity var(--dur-fast) var(--ease);
 }
 
-.count-record-line {
+.dashboard-main.is-switching {
+  opacity: 0.5;
+}
+
+/* D3: the count record. Two columns at every width, 16px apart: "Who answered" beside "Where the
+   text went". */
+.count-record {
+  gap: var(--space-3);
+}
+
+.count-record-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.count-record-span,
+.count-record-final,
+.count-record-after,
+.count-record-foot {
   margin: 0;
-  max-width: 65ch;
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
-  text-wrap: pretty;
 }
 
-/* D9's loading record: a 160 × 16 title skeleton over one 13px line. */
-.count-record-skeleton {
+.count-record-span,
+.count-record-after {
+  color: var(--color-ink-secondary);
+}
+
+.count-record-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.count-record-column {
   display: grid;
   gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+.count-record-heading {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.arm-lines {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A line: the arm's dot, then the count at 18/600 over its label and " · {pct}" at 13px. The dot
+   sits level with the count's line, or the zero form's first line. */
+.arm-line {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  column-gap: var(--space-1);
+  align-items: start;
+}
+
+.arm-dot {
+  width: 8px;
+  height: 8px;
+  margin-block-start: calc((var(--text-lg) * var(--leading-lg) - 8px) / 2);
+  border-radius: 50%;
+}
+
+.arm-line.is-zero .arm-dot {
+  margin-block-start: calc((var(--text-sm) * var(--leading-sm) - 8px) / 2);
+}
+
+.arm-line.is-device .arm-dot {
+  background: var(--color-device);
+}
+
+.arm-line.is-cloud .arm-dot {
+  background: var(--color-cloud);
+}
+
+.arm-text {
+  display: grid;
+  min-width: 0;
+}
+
+.arm-count {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+}
+
+.arm-label,
+.arm-zero {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.arm-share {
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+}
+
+/* The device arm's "{v} on its own · {u} unverified", and "{x} reviewed without an answer", under
+   their arm's words. */
+.arm-sub {
+  padding-inline-start: calc(8px + var(--space-1));
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+/* D9's loading record: a 160 × 16 title skeleton, two 8px tracks in the rule colour, and four 13px
+   lines; still, never animated. */
+.count-record-skeleton {
+  display: grid;
+  gap: var(--space-3);
 }
 
 .count-record-skeleton .count-record-skeleton-title {
   width: 160px;
   height: 16px;
+}
+
+.skeleton-track {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius);
+  background: var(--color-rule);
+}
+
+/* A link drawn as a button keeps the button's look: no underline. */
+.dashboard a.button {
+  text-decoration: none;
+}
+
+/* D9's empty card, in place of D3 to D7. */
+.dashboard-empty-line {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.dashboard-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-1);
 }

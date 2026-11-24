@@ -1,0 +1,272 @@
+/* The dashboard's charts (04-UI-SPEC §10; 04-DESIGN.md §4), inline SVG on the chart tokens: no chart
+   package (D-37). Rules are 1px, step lines and intervals 2px, markers 4 to 10px with a 1px ring in
+   the surface colour; bands are flat tints, never gradients; chart text is 13px in secondary ink with
+   tabular figures and never sits on a band or a mark. Phase 5's lab reuses these primitives. */
+
+/* §10.2: the thin segmented bar. */
+.segmented-bar {
+  display: grid;
+  column-gap: 2px;
+  height: 8px;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segmented-bar-part.is-device {
+  background: var(--chart-local);
+}
+
+.segmented-bar-part.is-cloud {
+  background: var(--chart-cloud);
+}
+
+.segmented-bar-part.is-rest {
+  background: var(--color-rule);
+}
+
+/* Shared chart marks. */
+.chart-grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+
+.chart-axis,
+.chart-crosshair,
+.chart-leader {
+  stroke: var(--chart-axis);
+  stroke-width: 1;
+}
+
+.chart-label {
+  fill: var(--color-ink-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.chart-end-label {
+  fill: var(--color-ink);
+  font-size: var(--text-sm);
+}
+
+/* The legend, above the plot (§10.3): the square, the diamond, the band swatch, the size ramp. */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.legend-key {
+  flex: none;
+  overflow: visible;
+}
+
+.legend-band {
+  flex: none;
+  display: inline-flex;
+  width: 12px;
+  height: 8px;
+  background: var(--chart-band-local);
+  box-shadow: inset -6px 0 0 var(--chart-band-agree);
+}
+
+/* A card's title with its "?" beside it, outside the heading, so the card is named by its title. */
+.card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
+
+/* D4: the timeline. */
+.timeline-summary {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-wrap: pretty;
+}
+
+.timeline-frame {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.timeline-svg {
+  display: block;
+  overflow: visible;
+}
+
+.timeline-band.is-local {
+  fill: var(--chart-band-local);
+}
+
+.timeline-band.is-agree {
+  fill: var(--chart-band-agree);
+}
+
+.timeline-step {
+  stroke-width: 2;
+}
+
+.timeline-riser {
+  stroke-width: 1;
+}
+
+.timeline-step.is-local,
+.timeline-riser.is-local {
+  stroke: var(--chart-local);
+}
+
+.timeline-step.is-agree,
+.timeline-riser.is-agree {
+  stroke: var(--chart-agree);
+}
+
+/* A 1px ring in the surface colour around every marker: the stroke is painted first, so half of a
+   2px stroke shows outside the mark. */
+.timeline-marker {
+  stroke: var(--chart-ring);
+  stroke-width: 2;
+  paint-order: stroke;
+}
+
+.timeline-marker.is-local {
+  fill: var(--chart-local);
+}
+
+.timeline-marker.is-agree {
+  fill: var(--chart-agree);
+}
+
+.timeline-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+/* D9's still frame of the chart's height. */
+.timeline-skeleton {
+  border-radius: var(--radius);
+  background: var(--color-ground);
+}
+
+/* §10.1: the pointer's tooltip. */
+.chart-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  max-width: 240px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
+.chart-tooltip-line {
+  margin: 0;
+}
+
+.chart-tooltip-line.is-head {
+  font-weight: var(--weight-strong);
+}
+
+.chart-tooltip-line.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+.chart-key {
+  display: inline-block;
+  width: 12px;
+  height: 2px;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}
+
+.chart-key.is-local,
+.chart-key.is-device {
+  background: var(--chart-local);
+}
+
+.chart-key.is-agree {
+  background: var(--chart-agree);
+}
+
+.chart-key.is-cloud {
+  background: var(--chart-cloud);
+}
+
+/* "Show as table" and the table it opens (§10.1). */
+.chart-table-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: start;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.chart-table-toggle .chevron {
+  flex: none;
+  transition: rotate var(--dur-fast) var(--ease);
+}
+
+.chart-table-toggle[aria-expanded="true"] .chevron {
+  rotate: 180deg;
+}
+
+.chart-table-wrap {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  min-width: 0;
+}
+
+.chart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.chart-table caption {
+  padding-block-end: var(--space-2);
+  text-align: start;
+  font-weight: var(--weight-strong);
+}
+
+.chart-table th,
+.chart-table td {
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-block-end: var(--rule-hair);
+  text-align: start;
+  vertical-align: top;
+}
+
+.chart-table thead th {
+  font-weight: var(--weight-strong);
+  color: var(--color-ink-secondary);
+}
+
+.chart-table tbody th {
+  font-weight: var(--weight-regular);
+}

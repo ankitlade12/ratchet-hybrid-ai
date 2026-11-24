@@ -1,0 +1,75 @@
+/* SegmentedControl (04-UI-SPEC §9), tokens only: one outline-grey edge with 2px corners around the
+   segments, a 1px outline-grey divider between them, each segment the control height and padded
+   0 16px at 13px. Unchosen is the surface with ink at 400; chosen is filled with ink, its text the
+   surface at 600; hover washes to the ground; focus rings the segment. The radios stay in the page
+   for keys and names, drawn by their labels. */
+.segmented {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.segmented-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-regular);
+  color: var(--color-ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.segmented-option + .segmented-option {
+  border-inline-start: 1px solid var(--color-rule-strong);
+}
+
+.segmented-option:first-of-type {
+  border-start-start-radius: 1px;
+  border-end-start-radius: 1px;
+}
+
+.segmented-option:last-of-type {
+  border-start-end-radius: 1px;
+  border-end-end-radius: 1px;
+}
+
+.segmented-option:hover {
+  background: var(--color-ground);
+}
+
+.segmented-option.is-checked {
+  background: var(--color-ink);
+  color: var(--color-surface);
+  font-weight: var(--weight-strong);
+}
+
+.segmented-option:has(:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  z-index: 1;
+}
+
+/* The radio itself is drawn by its segment: kept for keys and the accessible name, never seen. */
+.segmented-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented-input:focus-visible {
+  outline: none;
+}

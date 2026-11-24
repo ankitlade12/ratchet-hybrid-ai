@@ -1,64 +1,118 @@
-// The dashboard (/app/dashboard; UI-SPEC §11), plan 04-01's first slice: the page head (D1) and the
-// count record's title (D3), "{n} reviewed tickets" over the last 7 days, from the team's hourly
-// counter documents only, never ticket text. It boots the page's runtime and shell as Settings does,
-// starts the team plane (the anonymous sandbox, D-01) and the metrics, asks the flusher for a pass
-// on open, and listens to the range's hour documents only while it is open (D-36). Plan 04-04 adds
-// the right rail's team policy card (D8), whose trade-off sentences read the range's answers Nano
-// gave on its own per day. Plan 04-05 builds the rest of the record, the timeline, the rows, the
-// tiles and the days.
-import { hourKey, sumCounters } from '@ratchet/router';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+// The dashboard (/app/dashboard; 04-UI-SPEC §11, §7.3): a dated record of the team's reviewed tickets,
+// from the team's hourly counter documents only, never ticket text (D-36, AF-11: team totals, never
+// a number per person). It boots the page's runtime and shell as Settings does, starts the team plane
+// (the anonymous sandbox, D-01) and the metrics, asks the flusher for a pass on open, and listens to
+// the range's `hours` and `hourDetail` documents only while it is open. The page head (D1) holds the
+// team line, the range (?range=30), the status, the population and this device's pending counts;
+// then the open entry for the range: the count record (D3) and the timeline (D4); the team policy
+// card (D8, plan 04-04) in the right rail. A range switch holds the last render at half opacity until
+// the new range's documents arrive; the polite region says the range's summary once, on the first
+// data and on each range change, never on a live update (§16). Numbers come from aggregate.ts,
+// days from days.ts, words from dashboard-text.ts.
+import type { HourDoc } from '@ratchet/router';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import { pageShell } from '../app/page-shell.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { readShell } from '../app/shell-state.ts';
-import { startMetrics } from '../metrics/metrics-root.ts';
+import { type MetricsHandle, type MetricsPending, startMetrics } from '../metrics/metrics-root.ts';
 import { type DocEntry, PortError } from '../platform/data-port.ts';
 import { errorCode } from '../platform/errors.ts';
 import { bundledPolicy } from '../platform/policy-source.ts';
 import { startTeamPlane, type TeamPlane } from '../team/team-plane.ts';
-import { formatTime, plural } from '../workspace/format.ts';
+import { SegmentedControl } from '../ui/segmented-control.tsx';
+import { announce } from '../workspace/live-regions.tsx';
+import { SAMPLES } from '../workspace/samples.ts';
 import { StatusStrip } from '../workspace/status-strip.tsx';
-import { stripItems } from '../workspace/strip-items.ts';
+import { type StripSurface, stripItems } from '../workspace/strip-items.ts';
+import { TermHelp } from '../workspace/term-help.tsx';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
+import { CountRecord } from './count-record.tsx';
+import {
+  CREATE_OR_JOIN,
+  DASHBOARD_TITLE,
+  type DashboardStatus,
+  dashboardAnnouncement,
+  EMPTY_BODY,
+  EMPTY_SANDBOX,
+  emptyTitle,
+  OPEN_WORKSPACE,
+  POPULATION_LINE,
+  pendingLine,
+  RANGE_LEGEND,
+  RANGE_OPTIONS,
+  REVIEWED_HELP,
+  statusLine,
+  TRY_SAMPLE,
+  teamLine,
+  timelineSummary,
+} from './dashboard-text.ts';
+import {
+  calendarDay,
+  daySpan,
+  hourLabel,
+  localDays,
+  type RangeLength,
+  type RangeView,
+  rangeStartKey,
+  rangeView,
+  shortDate,
+} from './days.ts';
 import { PolicyCard } from './policy-card.tsx';
+import { Timeline, TimelineSkeleton } from './timeline.tsx';
+import type { TimelineDay } from './timeline-geometry.ts';
+import './charts.css';
 import './dashboard.css';
 
 type Boot =
   | { kind: 'starting' }
-  | { kind: 'ready'; runtime: WorkspaceRuntime; plane: TeamPlane }
+  | { kind: 'ready'; runtime: WorkspaceRuntime; plane: TeamPlane; metrics: MetricsHandle }
   | { kind: 'failed'; storage: boolean };
 
-// The range's days: "Last 7 days" (UI-SPEC D1).
-const RANGE_DAYS = 7;
+// The last complete snapshot of a range: both document kinds, for one team and one range, and when
+// it was read.
+type Snapshot = {
+  teamId: string;
+  range: RangeLength;
+  hours: readonly HourDoc[];
+  details: readonly HourDoc[];
+  at: number;
+};
 
-// The range's first hour: local midnight six days back, so the range is today and the six days
-// before it (UI-SPEC D1's "Last 7 days").
-export function rangeStartKey(now: number, days = RANGE_DAYS): string {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - (days - 1));
-  return hourKey(start.getTime());
+// ?range=30 picks the last 30 days; anything else, the default 7 (UI-SPEC §7.1).
+export function rangeFrom(search: string): RangeLength {
+  return new URLSearchParams(search).get('range') === '30' ? 30 : 7;
 }
 
-// D3's title: "1 reviewed ticket", "{n} reviewed tickets".
-export function reviewedTitle(n: number): string {
-  return plural(n, 'reviewed ticket', 'reviewed tickets');
+// The range into the URL, keeping the rest (the panel hint), without a navigation.
+function keepRange(range: RangeLength): void {
+  const url = new URL(location.href);
+  if (range === 30) url.searchParams.set('range', '30');
+  else url.searchParams.delete('range');
+  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
-// The range's reviewed tickets and the answers Nano gave on its own (byNanoV, the local share's
-// numerator), and when they were read.
-type Counts = { reviewed: number; byNanoV: number; at: number };
+const withSurface = (path: string, surface: StripSurface) =>
+  surface === 'panel' ? `${path}${path.includes('?') ? '&' : '?'}surface=panel` : path;
+
+const NOTHING_PENDING: MetricsPending = {
+  reviewed: 0,
+  onlyLaterUpdates: false,
+  oldestAt: null,
+  dropped: 0,
+};
 
 export function Dashboard() {
   const [boot, setBoot] = useState<Boot>({ kind: 'starting' });
-  const [counts, setCounts] = useState<Counts | null>(null);
-  const [unreachable, setUnreachable] = useState(false);
+  const [range, setRange] = useState<RangeLength>(() => rangeFrom(location.search));
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  // The page's own read of the team's counts failed: out of reach (E13) or refused (E15).
+  const [readFailed, setReadFailed] = useState<'unreachable' | 'denied' | null>(null);
   const [panelHint] = useState(
     () => new URLSearchParams(location.search).get('surface') === 'panel',
   );
   const title = useRef<HTMLHeadingElement>(null);
-  const recordId = useId();
+  const announced = useRef<string | null>(null);
 
   // After an in-app navigation, the page's h1 takes focus (UI-SPEC §7.2). Settings' "Change team
   // policy" names #team-policy: the browser's own jump ran before this page drew the card, so the
@@ -75,9 +129,11 @@ export function Dashboard() {
         if (!live) return;
         pageShell.attach(runtime);
         const plane = startTeamPlane({ db: runtime.db });
+        pageShell.attachTeam(plane);
+        const metrics = startMetrics({ db: runtime.db, plane });
         // Opening the dashboard asks for a pass, within the flusher's 30 s limit (UI-SPEC D1).
-        startMetrics({ db: runtime.db, plane }).requestFlush();
-        setBoot({ kind: 'ready', runtime, plane });
+        metrics.requestFlush();
+        setBoot({ kind: 'ready', runtime, plane, metrics });
         void runtime.probeAvailability();
       },
       (error: unknown) => {
@@ -91,61 +147,130 @@ export function Dashboard() {
   }, []);
 
   const plane = boot.kind === 'ready' ? boot.plane : null;
+  const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const session = plane?.session.value ?? null;
   const team = plane?.current.value ?? null;
   const teamId = team?.teamId ?? null;
+  const pending = boot.kind === 'ready' ? boot.metrics.pending.value : NOTHING_PENDING;
 
-  // The range's hour documents, live while the route is open (D-36).
+  // A real team's members, for the team line (D1); the sandbox has only its own user.
+  const realTeam = team !== null && !team.sandbox;
+  useEffect(() => (realTeam ? plane?.watchTeam() : undefined), [plane, realTeam]);
+  const members = plane?.teamState.value.members;
+  const memberCount = members?.kind === 'ready' ? members.items.length : null;
+
+  // The range's hour documents of both kinds, live while the route is open (D-36). A snapshot counts
+  // once both kinds have arrived for this team and range.
   useEffect(() => {
     if (plane === null || teamId === null) return;
     let live = true;
-    let stop: (() => void) | null = null;
-    setCounts(null);
-    setUnreachable(false);
+    const stops: (() => void)[] = [];
+    const got: { hours: DocEntry[] | null; details: DocEntry[] | null } = {
+      hours: null,
+      details: null,
+    };
+    setReadFailed(null);
     plane.data().then(
       (port) => {
         if (!live) return;
-        stop = port.listenQuery(
-          `teams/${teamId}/hours`,
-          [['__name__', '>=', rangeStartKey(Date.now())]],
-          (docs: DocEntry[]) => {
-            setUnreachable(false);
-            const totals = sumCounters(docs.map((doc) => doc.data));
-            setCounts({ reviewed: totals.reviewed, byNanoV: totals.byNanoV, at: Date.now() });
-          },
-          (error) => {
-            console.error(`Ratchet: team counts failed to load (${error.code})`);
-            setUnreachable(true);
-          },
-        );
+        const start = rangeStartKey(localDays(range, Date.now()));
+        const listen = (kind: 'hours' | 'hourDetail') =>
+          port.listenQuery(
+            `teams/${teamId}/${kind}`,
+            [['__name__', '>=', start]],
+            (docs) => {
+              if (!live) return;
+              if (kind === 'hours') got.hours = docs;
+              else got.details = docs;
+              setReadFailed(null);
+              if (got.hours !== null && got.details !== null) {
+                setSnapshot({
+                  teamId,
+                  range,
+                  hours: got.hours,
+                  details: got.details,
+                  at: Date.now(),
+                });
+              }
+            },
+            (error) => {
+              if (!live) return;
+              console.error(`Ratchet: team counts failed to load (${error.code})`);
+              setReadFailed(error.code === 'permission-denied' ? 'denied' : 'unreachable');
+            },
+          );
+        stops.push(listen('hours'), listen('hourDetail'));
       },
       (error: unknown) => {
         console.error(`Ratchet: team data failed to load (${errorCode(error)})`);
-        if (live) setUnreachable(true);
+        if (live) setReadFailed('unreachable');
       },
     );
     return () => {
       live = false;
-      stop?.();
+      for (const stop of stops) stop();
     };
-  }, [plane, teamId]);
+  }, [plane, teamId, range]);
+
+  // The snapshot shown: this team's; another range's is held (at half opacity) until this one's
+  // arrives. Another team's is never shown under this one's name.
+  const held = snapshot !== null && snapshot.teamId === teamId ? snapshot : null;
+  const current = held !== null && held.range === range ? held : null;
+  const now = Date.now();
+  const tz = undefined;
+  const today = calendarDay(now, tz);
+  const view: RangeView | null = useMemo(() => {
+    if (held === null) return null;
+    return rangeView(held.hours, held.details, localDays(held.range, now, tz), tz);
+    // The days move on at midnight with the next render; the documents only with a snapshot.
+  }, [held, today.id]);
+
+  // §16: the range's summary, once on the first data and once per range change.
+  useEffect(() => {
+    if (current === null || view === null) return;
+    const key = `${current.teamId}|${current.range}`;
+    if (announced.current === key) return;
+    announced.current = key;
+    announce(
+      dashboardAnnouncement(
+        view.range.reviewed,
+        current.range,
+        view.range.answered.onDevice,
+        view.range.text.neverLeft,
+      ),
+    );
+  }, [current, view]);
 
   const shellView = readShell(pageShell);
-  const surface = panelHint ? 'panel' : 'tab';
-  const runtime = boot.kind === 'ready' ? boot.runtime : null;
+  const surface: StripSurface = panelHint ? 'panel' : 'tab';
   // Before the runtime starts, the bundled policy, as Settings reads it (03 §13 loading).
   const [bundled] = useState(bundledPolicy);
-  const now = Date.now();
-  const status =
-    boot.kind === 'failed' || session?.kind === 'failed' || session?.kind === 'off' || unreachable
-      ? 'Team counts can’t load yet'
+  const teamShell = shellView.team;
+  const paused =
+    shellView.cloud.appCheckBlocked || teamShell?.unreachable === true || readFailed !== null;
+  const status: DashboardStatus =
+    boot.kind === 'failed' ||
+    session?.kind === 'failed' ||
+    session?.kind === 'off' ||
+    teamShell?.sandboxFailed === true
+      ? { kind: 'no-session' }
       : session?.kind === 'waiting-online'
-        ? 'Team counts load when you reconnect.'
+        ? { kind: 'offline', at: null }
         : session === null || session.kind === 'starting'
-          ? 'Starting your sandbox…'
-          : counts === null
-            ? 'Loading your team’s counts…'
-            : `Live · updated ${formatTime(counts.at, now)}`;
+          ? { kind: 'starting' }
+          : paused
+            ? { kind: 'paused', at: held?.at ?? null }
+            : !shellView.online
+              ? { kind: 'offline', at: held?.at ?? null }
+              : current === null && held === null
+                ? { kind: 'loading' }
+                : { kind: 'live', at: (current ?? held)?.at ?? now };
+  const pendingText = pendingLine(pending, shellView.online, now);
+
+  const switchRange = (next: RangeLength) => {
+    keepRange(next);
+    setRange(next);
+  };
 
   return (
     <>
@@ -153,48 +278,56 @@ export function Dashboard() {
       <StatusStrip items={stripItems(shellView, surface)} page="dashboard" surface={surface} />
       <main class="dashboard">
         <header class="dashboard-head">
-          <h1 ref={title} class="dashboard-title" tabIndex={-1}>
-            Dashboard
-          </h1>
-          <p class="dashboard-line">Last 7 days</p>
-          <p class="dashboard-line">{status}</p>
-          <p class="dashboard-line">
-            Counts cover tickets an agent confirmed, corrected or copied.
-          </p>
-        </header>
-        <div class="dashboard-grid">
-          <div class="dashboard-main">
-            <section
-              class="card count-record"
-              aria-labelledby={counts === null ? undefined : recordId}
-              aria-label={counts === null ? 'Reviewed tickets' : undefined}
-              aria-busy={counts === null ? 'true' : undefined}
-            >
-              {counts === null ? (
-                <div aria-hidden="true" class="count-record-skeleton">
-                  <span class="skeleton-line count-record-skeleton-title" />
-                  <span class="skeleton-line" />
-                </div>
-              ) : counts.reviewed > 0 ? (
-                <h2 id={recordId} class="card-title">
-                  {reviewedTitle(counts.reviewed)}
-                </h2>
-              ) : (
+          <div class="dashboard-head-row">
+            <h1 ref={title} class="dashboard-title" tabIndex={-1}>
+              {DASHBOARD_TITLE}
+            </h1>
+            <SegmentedControl
+              legend={RANGE_LEGEND}
+              name="dashboard-range"
+              options={RANGE_OPTIONS.map((option) => ({ value: option.days, label: option.label }))}
+              value={range}
+              onChange={(next) => switchRange(next as RangeLength)}
+            />
+          </div>
+          {team !== null && (
+            <p class="dashboard-line dashboard-team">
+              {teamLine(team, memberCount)}
+              {team.sandbox && (
                 <>
-                  <h2 id={recordId} class="card-title">
-                    No reviewed tickets in the last 7 days
-                  </h2>
-                  <p class="count-record-line">
-                    Counts appear after you confirm, correct or copy a ticket.
-                  </p>
-                  {team?.sandbox === true && (
-                    <p class="count-record-line">
-                      This is your sandbox, so only your own tickets count here.
-                    </p>
-                  )}
+                  {' '}
+                  <a class="text-button" href={withSurface('/app/team', surface)}>
+                    {CREATE_OR_JOIN}
+                  </a>
                 </>
               )}
-            </section>
+            </p>
+          )}
+          <p class="dashboard-line">{statusLine(status, now)}</p>
+          <p class="dashboard-line">
+            {POPULATION_LINE}
+            <TermHelp entry={REVIEWED_HELP} />
+          </p>
+          {pendingText !== null && (
+            <p class={pendingText.stuck ? 'dashboard-line is-caution' : 'dashboard-line'}>
+              {pendingText.text}
+            </p>
+          )}
+        </header>
+        <div class="dashboard-grid">
+          <div
+            class={
+              held !== null && current === null ? 'dashboard-main is-switching' : 'dashboard-main'
+            }
+          >
+            <Record
+              status={status}
+              view={view}
+              range={held?.range ?? range}
+              sandbox={team?.sandbox === true}
+              surface={surface}
+              today={today}
+            />
           </div>
           <div class="dashboard-rail">
             <PolicyCard
@@ -203,7 +336,7 @@ export function Dashboard() {
               team={team}
               session={session}
               policy={runtime?.policy ?? bundled}
-              nanoPerDay={counts === null ? null : counts.byNanoV / RANGE_DAYS}
+              nanoPerDay={view === null ? null : view.range.localShare.a / view.days.length}
               data={() =>
                 plane === null ? Promise.reject(new PortError('unavailable')) : plane.data()
               }
@@ -213,5 +346,123 @@ export function Dashboard() {
         </div>
       </main>
     </>
+  );
+}
+
+// The open entry (D3, D4), or what stands in for it: the loading skeletons, the empty card, or
+// nothing while no count can load.
+function Record({
+  status,
+  view,
+  range,
+  sandbox,
+  surface,
+  today,
+}: {
+  status: DashboardStatus;
+  view: RangeView | null;
+  range: RangeLength;
+  sandbox: boolean;
+  surface: StripSurface;
+  today: ReturnType<typeof calendarDay>;
+}) {
+  if (view === null) {
+    if (status.kind === 'no-session' || (status.kind === 'offline' && status.at === null)) {
+      return null;
+    }
+    return <RecordSkeleton />;
+  }
+  if (view.range.reviewed === 0) {
+    return <EmptyRecord range={range} sandbox={sandbox} surface={surface} />;
+  }
+  const first = view.days[0] ?? today;
+  const last = view.days.at(-1) ?? today;
+  const days: TimelineDay[] = view.byDay
+    .filter((entry) => entry.aggregate.reviewed > 0)
+    .map((entry) => ({
+      id: entry.day.id,
+      label: shortDate(entry.day, today),
+      reviewed: entry.aggregate.reviewed,
+      localShare: entry.aggregate.localShare,
+      agreement: entry.aggregate.triage.all,
+    }));
+  return (
+    <>
+      <CountRecord
+        range={view.range}
+        span={daySpan(first, last, today)}
+        privacyHref={withSurface('/app/privacy', surface)}
+      />
+      <Timeline
+        days={days}
+        hours={view.hours}
+        summary={timelineSummary(
+          days.map((day) => ({
+            day: day.label,
+            localShare: day.localShare,
+            agreement: day.agreement,
+          })),
+          view.range.triage.all,
+        )}
+        hourName={(key) => hourLabel(key, today)}
+      />
+    </>
+  );
+}
+
+// D9's loading record: a 160 × 16 title skeleton, the two 8px tracks and four 13px lines; then the
+// timeline's still frame.
+function RecordSkeleton() {
+  return (
+    <>
+      <section class="card count-record" aria-label="Reviewed tickets" aria-busy="true">
+        <div class="count-record-skeleton" aria-hidden="true">
+          <span class="skeleton-line count-record-skeleton-title" />
+          <div class="count-record-columns">
+            <div class="count-record-column">
+              <span class="skeleton-track" />
+              <span class="skeleton-line" />
+              <span class="skeleton-line" />
+            </div>
+            <div class="count-record-column">
+              <span class="skeleton-track" />
+              <span class="skeleton-line" />
+              <span class="skeleton-line" />
+            </div>
+          </div>
+        </div>
+      </section>
+      <TimelineSkeleton />
+    </>
+  );
+}
+
+// D9's empty card, in place of D3 to D7: what makes counts appear, and the two ways to get one.
+function EmptyRecord({
+  range,
+  sandbox,
+  surface,
+}: {
+  range: RangeLength;
+  sandbox: boolean;
+  surface: StripSurface;
+}) {
+  const sample = SAMPLES[0]?.id ?? 'charged-twice';
+  return (
+    <section class="card dashboard-empty" aria-labelledby="dashboard-empty-title">
+      <h2 id="dashboard-empty-title" class="card-title">
+        {emptyTitle(range)}
+      </h2>
+      <p class="dashboard-empty-line">{EMPTY_BODY}</p>
+      {sandbox && <p class="dashboard-empty-line">{EMPTY_SANDBOX}</p>}
+      <div class="dashboard-empty-actions">
+        <a class="button button-secondary" href={withSurface('/app', surface)}>
+          {OPEN_WORKSPACE}
+        </a>
+        <a class="text-button" href={withSurface(`/app?sample=${sample}`, surface)}>
+          {TRY_SAMPLE}
+        </a>
+      </div>
+    </section>
   );
 }
