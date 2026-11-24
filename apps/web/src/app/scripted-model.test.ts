@@ -4,8 +4,15 @@ import {
   type ModelRequest,
   permitCloud,
 } from '@ratchet/router';
-import { afterEach, expect, test, vi } from 'vitest';
-import { createScriptedAdapter, type RatchetScript, SCRIPTED_MARKER } from './scripted-model.ts';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createRemoteConfigPolicy } from '../platform/policy-source.ts';
+import {
+  createScriptedAdapter,
+  createScriptedRemoteConfig,
+  type RatchetScript,
+  readScript,
+  SCRIPTED_MARKER,
+} from './scripted-model.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -159,4 +166,47 @@ test('an aborted cloud call stops streaming and rejects with an AbortError', asy
   expect(deltas).toEqual(['ab']);
   expect(failure).toBeInstanceOf(ModelCallError);
   expect((failure as ModelCallError).captured).toMatchObject({ tier: 'cloud', name: 'AbortError' });
+});
+
+// The test build's Remote Config (D-30, plan 04-04): a script's policy seeds it, and a real-time
+// update arrives through the same `next` the live stream calls, so the policy source's real-time path
+// runs as it does in production, with no Firebase.
+describe('the scripted Remote Config (test builds only)', () => {
+  test('a script’s policy seeds Remote Config as set remotely; keys it leaves out read as missing', async () => {
+    const policy = await createRemoteConfigPolicy(
+      createScriptedRemoteConfig({ trust_tau: '0.85', local_routing_kill_switch: 'true' }),
+    );
+    expect(policy.snapshot()).toMatchObject({ tau: 0.85, killSwitch: true, window: 200 });
+    expect(policy.sources()).toMatchObject({
+      trust_tau: 'remote',
+      local_routing_kill_switch: 'remote',
+      trust_window: 'default',
+    });
+  });
+
+  test('push delivers an update through the stream’s `next`, and activate makes it current', async () => {
+    const remote = createScriptedRemoteConfig();
+    const policy = await createRemoteConfigPolicy(remote);
+    const heard = vi.fn();
+    policy.subscribe(heard);
+    remote.push({ local_routing_kill_switch: 'true', trust_tau: '0.85' });
+    await vi.waitFor(() =>
+      expect(policy.snapshot()).toMatchObject({ killSwitch: true, tau: 0.85 }),
+    );
+    expect(heard).toHaveBeenCalledTimes(1);
+    remote.push({ local_routing_kill_switch: 'false' });
+    await vi.waitFor(() => expect(policy.snapshot().killSwitch).toBe(false));
+    expect(policy.snapshot().tau).toBe(0.85);
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  test('a script’s policy is raw strings by policy key; any other shape is refused', () => {
+    expect(readScript({ ...SCRIPT, policy: { trust_tau: '0.95' } }).policy).toEqual({
+      trust_tau: '0.95',
+    });
+    expect(readScript(SCRIPT).policy).toBeUndefined();
+    for (const policy of [{ trust_tau: 0.95 }, { tau: '0.95' }, 'on', null]) {
+      expect(() => readScript({ ...SCRIPT, policy })).toThrow(TypeError);
+    }
+  });
 });

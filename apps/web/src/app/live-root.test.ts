@@ -57,7 +57,7 @@ vi.mock('firebase/remote-config', async (importOriginal) => ({
   },
 }));
 
-const { startWorkspace } = await import('./live-root.ts');
+const { fetchIntervalMs, startWorkspace } = await import('./live-root.ts');
 const { ReCaptchaEnterpriseProvider } = await import('firebase/app-check');
 const { GoogleAIBackend } = await import('firebase/ai');
 const { RECAPTCHA_SITE_KEY } = await import('../platform/firebase-config.ts');
@@ -76,4 +76,12 @@ test('the live boot starts App Check with self-refreshing reCAPTCHA Enterprise t
   expect(seen.aiApp).toBe(seen.appCheckApp);
   expect(seen.aiOptions?.backend).toBeInstanceOf(GoogleAIBackend);
   expect(seen.aiOptions?.useLimitedUseAppCheckTokens ?? false).toBe(false);
+});
+
+// D-30: behind the real-time updates, Remote Config's fallback fetch runs at most every 30 minutes
+// in production (the SDK's default is 12 hours); vite dev keeps a minute so edits show.
+test('Remote Config fetches at most every 30 minutes in production, and every minute under vite dev', () => {
+  expect(fetchIntervalMs('production')).toBe(30 * 60_000);
+  expect(fetchIntervalMs('test')).toBe(30 * 60_000);
+  expect(fetchIntervalMs('development')).toBe(60_000);
 });

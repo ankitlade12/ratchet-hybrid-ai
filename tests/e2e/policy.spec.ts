@@ -68,13 +68,20 @@ function northwind(policy?: { tau: number; shadowRate: number; window: number })
 }
 
 // Nano is available but the example bank is empty, so tickets go to the cloud and Nano practices.
-async function open(page: Page, team: TeamScript, path: string): Promise<void> {
+// `policy` seeds the test build's Remote Config with raw values, as set remotely.
+async function open(
+  page: Page,
+  team: TeamScript,
+  path: string,
+  policy?: Record<string, string>,
+): Promise<void> {
   await script(page, {
     availability: 'available',
     calls: [
       { task: 'triage', tier: 'device', text: ANSWER },
       { task: 'triage', tier: 'cloud', text: ANSWER, firstDelayMs: 100 },
     ],
+    ...(policy === undefined ? {} : { policy }),
   });
   await teamScript(page, team);
   await page.goto(path);
@@ -420,5 +427,83 @@ test.describe('the whole form and its readers (D-32, D-35; UI-SPEC D8, §14, §1
       shadowRate: 0.2,
       window: 200,
     });
+  });
+});
+
+test.describe('real-time Remote Config and the kill switch (D-30, D-33; DASH-04)', () => {
+  type Pushing = { __ratchetPolicyPush?: (values: Record<string, string>) => void };
+  // The test build's stand-in for a real-time update: it reaches the policy source through the same
+  // `next` the live stream calls, which activates and re-resolves (Pitfall 5).
+  async function push(page: Page, values: Record<string, string>): Promise<void> {
+    await expect
+      .poll(() => page.evaluate(() => typeof (globalThis as Pushing).__ratchetPolicyPush))
+      .toBe('function');
+    await page.evaluate((given) => (globalThis as Pushing).__ratchetPolicyPush?.(given), values);
+  }
+  // Set before a push and read after it: the page never reloaded in between.
+  const mark = (page: Page) => page.evaluate(() => Object.assign(globalThis, { __samePage: true }));
+  const sameDocument = (page: Page) =>
+    page.evaluate(() => (globalThis as { __samePage?: boolean }).__samePage === true);
+
+  test('the kill switch and a changed trust needed reach Settings’ rows in place, with no reload', async ({
+    page,
+  }) => {
+    await open(page, { identity: LEAD, docs: sandbox() }, '/app/settings');
+    const rows = policyRows(page);
+    const kill = rows.nth(7);
+    await expect(kill).toContainText('On-device answers: allowed');
+    await expect(kill.locator('.policy-row-source')).toHaveText('built-in default');
+    await mark(page);
+
+    await push(page, { local_routing_kill_switch: 'true' });
+    await expect(kill).toContainText('On-device answers: paused by Ratchet’s policy');
+    await expect(kill.locator('.policy-row-source')).toHaveText('set remotely');
+
+    await push(page, { trust_tau: '0.85' });
+    await expect(rows.nth(0)).toContainText('Trust needed to answer on device: 85%');
+    await expect(rows.nth(0).locator('.policy-row-source')).toHaveText('set remotely');
+
+    await push(page, { local_routing_kill_switch: 'false' });
+    await expect(kill).toContainText('On-device answers: allowed');
+    expect(await sameDocument(page)).toBe(true);
+  });
+
+  test('while the kill switch is on, the policy card says its settings wait for on-device answers', async ({
+    page,
+  }) => {
+    await open(page, { identity: LEAD, docs: sandbox() }, '/app/dashboard');
+    const policy = card(page);
+    const note = policy.getByText(
+      'On-device answers are paused by Ratchet right now, so these settings apply once they’re back.',
+      { exact: true },
+    );
+    await expect(policy.getByLabel('Trust needed before Nano answers on its own')).toBeEnabled();
+    await expect(note).toHaveCount(0);
+    await push(page, { local_routing_kill_switch: 'true' });
+    await expect(note).toBeVisible();
+    await push(page, { local_routing_kill_switch: 'false' });
+    await expect(note).toHaveCount(0);
+  });
+
+  test('a team value takes the place of Remote Config’s, and the form still names Ratchet’s default (D-29)', async ({
+    page,
+  }) => {
+    await open(page, { identity: LEAD, docs: sandbox() }, '/app/dashboard', { trust_tau: '0.85' });
+    const policy = card(page);
+    const trust = policy.getByLabel('Trust needed before Nano answers on its own');
+    await expect(trust).toHaveValue('0.85');
+    await expect(trust.locator('option:checked')).toHaveText('85% (Ratchet’s default)');
+    await trust.selectOption({ label: '95%' });
+    await policy.getByRole('button', { name: 'Save team policy' }).click();
+    await expect(
+      main(page).getByText('Saved. Open Workspaces use it for their next ticket.', { exact: true }),
+    ).toBeVisible();
+    await expect(trust).toHaveValue('0.95');
+    await expect(trust.locator('option', { hasText: '85% (Ratchet’s default)' })).toHaveCount(1);
+
+    // Remote Config moving underneath changes Ratchet's default, not the team's value.
+    await push(page, { trust_tau: '0.9' });
+    await expect(trust.locator('option', { hasText: '90% (Ratchet’s default)' })).toHaveCount(1);
+    await expect(trust).toHaveValue('0.95');
   });
 });

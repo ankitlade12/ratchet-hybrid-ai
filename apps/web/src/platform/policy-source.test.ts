@@ -54,6 +54,7 @@ describe('resolvePolicy', () => {
 });
 
 // Narrow Remote Config seams over a plain table: each value with the source Remote Config reports.
+// The real-time stream says nothing unless a test drives it (realtime(), below).
 function seams(
   table: Partial<Record<PolicyKey, [value: string, source: string]>>,
   calls: Partial<{
@@ -68,6 +69,64 @@ function seams(
     },
     ensureInitialized: calls.ensureInitialized ?? (async () => {}),
     fetchAndActivate: calls.fetchAndActivate ?? (async () => false),
+    activate: async () => false,
+    onConfigUpdate: () => () => {},
+  };
+}
+
+type ConfigObserver = Parameters<RemoteConfigSeams['onConfigUpdate']>[0];
+
+// Remote Config with a real-time stream the test drives, as @firebase/remote-config 0.10 behaves
+// (RESEARCH Pitfall 5): the stream fetches new values and stores them without activating them, then
+// calls `next`; only activate() makes them current. While the page is hidden the SDK closes the
+// stream, so values published meanwhile wait, fetched or not, until `next` once it is visible.
+function realtime(initial: Partial<Record<PolicyKey, string>> = {}) {
+  const active: Partial<Record<PolicyKey, string>> = { ...initial };
+  let fetched: Partial<Record<PolicyKey, string>> = {};
+  const observers: ConfigObserver[] = [];
+  const activated = vi.fn(async () => {
+    const changed = Object.keys(fetched).length > 0;
+    Object.assign(active, fetched);
+    fetched = {};
+    return changed;
+  });
+  const remote: RemoteConfigSeams = {
+    getValue(key) {
+      const value = active[key];
+      return value === undefined
+        ? { asString: () => '', getSource: () => 'static' }
+        : { asString: () => value, getSource: () => 'remote' };
+    },
+    ensureInitialized: async () => {},
+    fetchAndActivate: async () => false,
+    activate: activated,
+    onConfigUpdate(observer) {
+      observers.push(observer);
+      return () => {
+        observers.splice(observers.indexOf(observer), 1);
+      };
+    },
+  };
+  return {
+    seams: remote,
+    observers,
+    activated,
+    // A publish the stream hasn't announced yet: fetched, not active.
+    publish(values: Partial<Record<PolicyKey, string>>) {
+      fetched = { ...fetched, ...values };
+    },
+    // The stream announces the update.
+    next() {
+      const keys = new Set(Object.keys(fetched));
+      for (const observer of [...observers]) observer.next({ getUpdatedKeys: () => keys });
+    },
+    push(values: Partial<Record<PolicyKey, string>>) {
+      this.publish(values);
+      this.next();
+    },
+    fail(error: unknown) {
+      for (const observer of [...observers]) observer.error(error as never);
+    },
   };
 }
 
@@ -324,5 +383,76 @@ describe('the team policy between Remote Config and the clamp (D-29, D-31)', () 
     expect(policy.defaults()).toEqual(policy.snapshot());
     expect(policy.teamPolicy()).toBeNull();
     expect(() => policy.subscribe(() => {})()).not.toThrow();
+  });
+});
+
+describe('real-time Remote Config (D-30, Pitfall 5)', () => {
+  test('a `next` activates the update once, then re-resolves, then tells the listeners', async () => {
+    const rc = realtime();
+    const policy = await createRemoteConfigPolicy(rc.seams);
+    // One listener on the stream for the page's life.
+    expect(rc.observers).toHaveLength(1);
+    const heard: boolean[] = [];
+    policy.subscribe(() => heard.push(policy.snapshot().killSwitch));
+    rc.push({ local_routing_kill_switch: 'true' });
+    // Fetched is not active: nothing changes before activate() settles.
+    expect(policy.snapshot().killSwitch).toBe(false);
+    await vi.waitFor(() => expect(heard).toEqual([true]));
+    expect(rc.activated).toHaveBeenCalledTimes(1);
+    expect(policy.sources().local_routing_kill_switch).toBe('remote');
+    // A value turned back off arrives the same way.
+    rc.push({ local_routing_kill_switch: 'false' });
+    await vi.waitFor(() => expect(heard).toEqual([true, false]));
+    expect(rc.activated).toHaveBeenCalledTimes(2);
+  });
+
+  test('every value still goes through clampParam: a pushed trust needed past its bound is held there', async () => {
+    const rc = realtime();
+    const policy = await createRemoteConfigPolicy(rc.seams);
+    rc.push({ trust_tau: '0.99', cloud_deadline_ms: 'soon' });
+    await vi.waitFor(() => expect(policy.snapshot().tau).toBe(0.97));
+    expect(policy.sources()).toMatchObject({ trust_tau: 'clamped', cloud_deadline_ms: 'default' });
+    expect(policy.snapshot().cloudDeadlineMs).toBe(8000);
+  });
+
+  test('an update published while the page was hidden applies once it is visible and the stream says so', async () => {
+    const rc = realtime({ trust_tau: '0.85' });
+    const policy = await createRemoteConfigPolicy(rc.seams);
+    // Hidden: the SDK closed the stream, so the publish reaches nobody yet.
+    rc.publish({ trust_tau: '0.92', shadow_rate: '0.1' });
+    await Promise.resolve();
+    expect(policy.snapshot().tau).toBe(0.85);
+    // Visible again: the stream reconnects, fetches and calls `next` once.
+    rc.next();
+    await vi.waitFor(() => expect(policy.snapshot()).toMatchObject({ tau: 0.92, shadowRate: 0.1 }));
+    expect(rc.activated).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failed update keeps the last values and logs only its code (FETCH_THROTTLE, UI-SPEC §19 E18)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const rc = realtime({ trust_tau: '0.85' });
+      const policy = await createRemoteConfigPolicy(rc.seams);
+      const heard = vi.fn();
+      policy.subscribe(heard);
+      rc.fail(
+        Object.assign(new Error('throttled: kettle text from a response'), {
+          code: 'remoteconfig/fetch-throttle',
+        }),
+      );
+      rc.activated.mockRejectedValueOnce(
+        Object.assign(new Error('kettle'), { code: 'remoteconfig/storage-get' }),
+      );
+      rc.push({ trust_tau: '0.92' });
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledTimes(2));
+      expect(policy.snapshot().tau).toBe(0.85);
+      expect(heard).not.toHaveBeenCalled();
+      const lines = logged.mock.calls.map((call) => call.join(' ')).join('\n');
+      expect(lines).toContain('remoteconfig/fetch-throttle');
+      expect(lines).toContain('remoteconfig/storage-get');
+      expect(lines).not.toContain('kettle');
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
