@@ -60,9 +60,12 @@ export function Dashboard() {
   const title = useRef<HTMLHeadingElement>(null);
   const recordId = useId();
 
-  // After an in-app navigation, the page's h1 takes focus (UI-SPEC §7.2).
+  // After an in-app navigation, the page's h1 takes focus (UI-SPEC §7.2). Settings' "Change team
+  // policy" names #team-policy: the browser's own jump ran before this page drew the card, so the
+  // page scrolls to it (UI-SPEC §7.1).
   useEffect(() => {
     if (document.documentElement.dataset.navigated === 'true') title.current?.focus();
+    if (location.hash === '#team-policy') document.getElementById('team-policy')?.scrollIntoView();
   }, []);
 
   useEffect(() => {
@@ -195,6 +198,8 @@ export function Dashboard() {
           </div>
           <div class="dashboard-rail">
             <PolicyCard
+              // A new current team starts a new form: no unsaved choice crosses teams.
+              key={team?.teamId ?? 'none'}
               team={team}
               session={session}
               policy={runtime?.policy ?? bundled}
@@ -202,6 +207,7 @@ export function Dashboard() {
               data={() =>
                 plane === null ? Promise.reject(new PortError('unavailable')) : plane.data()
               }
+              appCheckBlocked={shellView.cloud.appCheckBlocked}
             />
           </div>
         </div>

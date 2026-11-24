@@ -29,7 +29,7 @@ import { TermHelp } from '../workspace/term-help.tsx';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
 import { BankSection } from './bank-section.tsx';
 import { JudgeAccess } from './judge-access.tsx';
-import { PolicySection } from './policy-section.tsx';
+import { POLICY_ANCHOR, PolicySection } from './policy-section.tsx';
 import { TrustSection } from './trust-section.tsx';
 import { useSettingsChanges } from './use-store-read.ts';
 import './settings.css';
@@ -39,10 +39,10 @@ type Boot =
   | { kind: 'ready'; runtime: WorkspaceRuntime }
   | { kind: 'failed'; storage: boolean };
 
-// W19: which answers this build gives.
+// W19: which answers this build gives; a test build's line is the test band's (04-UI-SPEC §14).
 function buildLine(adapterKind: WorkspaceRuntime['adapterKind']): string {
   return adapterKind === 'scripted'
-    ? 'Test build: answers come from a scripted adapter, not Gemini.'
+    ? 'Test build: answers and team data are scripted, not Gemini or Firestore.'
     : 'Live: answers come from Gemini Nano and Gemini through Firebase AI Logic.';
 }
 
@@ -113,13 +113,16 @@ export function Settings() {
     };
   }, []);
 
-  // The strip's on-device link names #on-device-ai. Opening Settings, the browser's own jump ran
-  // before this page drew it; on Settings itself, the router pushes the URL with no jump at all.
-  // Either way the page scrolls to it whenever the URL names it (code review B IN-10).
+  // The strip's on-device link names #on-device-ai, and its kill-switch item #how-ratchet-decides
+  // (plan 04-05). Opening Settings, the browser's own jump ran before this page drew it; on Settings
+  // itself, the router pushes the URL with no jump at all. Either way the page scrolls to the one
+  // the URL names (code review B IN-10).
   const { url } = useLocation();
   useEffect(() => {
-    if (location.hash === '#on-device-ai')
-      document.getElementById('on-device-ai')?.scrollIntoView();
+    const anchor = location.hash.slice(1);
+    if (anchor === 'on-device-ai' || anchor === POLICY_ANCHOR) {
+      document.getElementById(anchor)?.scrollIntoView();
+    }
   }, [url]);
 
   useEffect(() => {
@@ -227,7 +230,7 @@ export function Settings() {
         <TrustSection runtime={runtime} changes={changes} />
         <BankSection runtime={runtime} changes={changes} onChanged={changed} />
         <JudgeAccess />
-        <PolicySection runtime={runtime} />
+        <PolicySection runtime={runtime} surface={surface} />
         <section class="card settings-section" aria-labelledby={`${buildId}-title`}>
           <h2 id={`${buildId}-title`} class="card-title">
             This build

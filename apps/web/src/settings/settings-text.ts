@@ -230,3 +230,28 @@ export function policySentences(
 
 export const POLICY_FOOTER =
   'Read-only. Ratchet sets these remotely and keeps each within built-in limits.';
+
+// S5's footer by whose policy applies (04-UI-SPEC §14): Ratchet's own (03's text), the team lead's
+// for an agent, or the reader's own for a lead, a sandbox's included, who gets "Change team policy".
+export function policyFooter(team: { name: string; sandbox: boolean; role: TeamRole } | null): {
+  text: string;
+  change: boolean;
+} {
+  if (team === null) return { text: POLICY_FOOTER, change: false };
+  return team.role === 'agent'
+    ? {
+        text: `Read-only. Your team lead sets the first three for ${team.name}; Ratchet sets the rest remotely and keeps each within built-in limits.`,
+        change: false,
+      }
+    : {
+        text: 'Your team policy sets the first three. Ratchet sets the rest remotely and keeps each within built-in limits.',
+        change: true,
+      };
+}
+
+export const CHANGE_TEAM_POLICY = 'Change team policy';
+
+// The dashboard's team policy card, keeping the panel's hint (§7).
+export function changePolicyHref(surface: 'panel' | 'tab'): string {
+  return `/app/dashboard${surface === 'panel' ? '?surface=panel' : ''}#team-policy`;
+}

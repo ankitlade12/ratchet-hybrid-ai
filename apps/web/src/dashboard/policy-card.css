@@ -1,6 +1,8 @@
 /* Team policy (04-UI-SPEC D8), the right rail's card, tokens only. Its lines are the record's 13px
    label size; fields sit 16px apart, each a label with its "?", the select and the sentence 4px
-   below. Every sentence wraps in the 300px rail, and the selects stay full width (§19 E7). */
+   below. Every sentence wraps in the 300px rail, and the selects stay full width (§19 E7). Notes are
+   the trial record's notices: a flat field inside a 1px outline all round, the first sentence in
+   the state's ink, never a side stripe. */
 
 .policy-card {
   min-width: 0;
@@ -9,7 +11,8 @@
 }
 
 .policy-line,
-.policy-error {
+.policy-error p,
+.policy-note p {
   margin: 0;
   max-width: 65ch;
   font-size: var(--text-sm);
@@ -22,7 +25,7 @@
   color: var(--color-ink-secondary);
 }
 
-.policy-error {
+.policy-error p {
   color: var(--color-critical-ink);
 }
 
@@ -33,26 +36,78 @@
   margin-block-start: var(--space-2);
 }
 
+/* The label and its "?" flow as one line of text, so a wrapped label keeps the "?" beside its last
+   word (§9.13); the "?" brings its own 4px. */
 .policy-field-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+  margin: 0;
   min-width: 0;
-}
-
-.policy-field-label {
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
-  font-weight: var(--weight-strong);
   text-wrap: pretty;
 }
 
+.policy-field-label {
+  font-weight: var(--weight-strong);
+}
+
+.policy-field-head .term-help {
+  vertical-align: middle;
+}
+
+/* A neutral note (a snapshot landed mid-edit) on the surface in a hairline; a caution note (the
+   kill switch, a trust needed the basis can't hold) on the amber field in its mark. */
+.policy-note {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: var(--rule-hair);
+  border-radius: var(--radius);
+}
+
+.policy-note strong {
+  font-weight: var(--weight-strong);
+}
+
+.policy-note.is-caution {
+  background: var(--color-caution-field);
+  border: 1px solid var(--color-caution-mark);
+}
+
+.policy-note.is-caution strong {
+  color: var(--color-caution-ink);
+}
+
+/* The two actions, each with its reason beneath it; an open confirm takes the whole row. */
 .policy-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: start;
   gap: var(--space-2) var(--space-3);
   margin-block-start: var(--space-2);
+}
+
+.policy-action {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  min-width: 0;
+}
+
+.policy-actions .inline-confirm {
+  flex-basis: 100%;
+}
+
+.policy-actions .text-button {
+  min-height: var(--control-h);
+  font-size: var(--text-sm);
+}
+
+/* Not available yet: pencil graphite on a dashed underline, its reason printed beneath. */
+.policy-actions .text-button[aria-disabled="true"],
+.policy-actions .text-button[aria-disabled="true"]:hover {
+  color: var(--color-ink-secondary);
+  text-decoration-style: dashed;
+  text-decoration-thickness: 1px;
+  cursor: not-allowed;
 }
 
 .policy-readout {
