@@ -7,11 +7,14 @@ import {
   bankCountLine,
   bankEmptyLine,
   bankRows,
+  CHANGE_TEAM_POLICY,
+  changePolicyHref,
   clearDialogBody,
   demotedLine,
   excludedReason,
   NO_NANO_TRUST,
   POLICY_FOOTER,
+  policyFooter,
   policySentences,
   snippet,
   sourceTag,
@@ -286,6 +289,29 @@ describe('how Ratchet decides (S5; D-37)', () => {
     });
     expect(lead[0]?.text).toBe('Trust needed to answer on device: 95%');
     expect(lead[2]?.text).toBe('Cloud double-checks: about 1 in 3 on-device answers');
+  });
+
+  test('the footer says who sets the first three: Ratchet, the team’s lead, or you (04-UI-SPEC §14)', () => {
+    expect(policyFooter(null)).toEqual({
+      text: 'Read-only. Ratchet sets these remotely and keeps each within built-in limits.',
+      change: false,
+    });
+    expect(policyFooter({ name: 'Northwind support', sandbox: false, role: 'agent' })).toEqual({
+      text: 'Read-only. Your team lead sets the first three for Northwind support; Ratchet sets the rest remotely and keeps each within built-in limits.',
+      change: false,
+    });
+    for (const team of [
+      { name: 'Northwind support', sandbox: false, role: 'lead' as const },
+      { name: 'Sandbox', sandbox: true, role: 'lead' as const },
+    ]) {
+      expect(policyFooter(team)).toEqual({
+        text: 'Your team policy sets the first three. Ratchet sets the rest remotely and keeps each within built-in limits.',
+        change: true,
+      });
+    }
+    expect(CHANGE_TEAM_POLICY).toBe('Change team policy');
+    expect(changePolicyHref('tab')).toBe('/app/dashboard#team-policy');
+    expect(changePolicyHref('panel')).toBe('/app/dashboard?surface=panel#team-policy');
   });
 
   test('no sentence names a model ID, the thinking level or the prompt version', () => {
