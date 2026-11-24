@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { enterJudgeToken, expect, judgeToken, pageTexts, test, tokenLeaks } from './fixtures.ts';
 import { copySample, untilRoomInTheHour } from './team-cloud.ts';
 
@@ -14,6 +15,15 @@ import { copySample, untilRoomInTheHour } from './team-cloud.ts';
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 const ROOM_MINUTES = 10;
+
+// The count record reads the `hours` document; the Drafts group's "Drafted in the cloud" row reads
+// `hourDetail` (drCopiedCloud). Its agreement cell ends in the group's n: "1 of 1", or "observed 0
+// in 1" when the copy was not a light edit. Waiting for each n proves production accepted that
+// document's dense create (the first flush) and its update (the second), not only the count's.
+const draftsCloudRow = (page: Page) =>
+  page
+    .getByRole('main')
+    .locator('section.forest tr.forest-row', { hasText: 'Drafted in the cloud' });
 
 test('@deployed a judge’s sandbox counts two copied samples, created and then updated in one hour', async ({
   page,
@@ -37,6 +47,7 @@ test('@deployed a judge’s sandbox counts two copied samples, created and then 
   await expect(page.getByRole('heading', { name: '1 reviewed ticket', exact: true })).toBeVisible({
     timeout: 90_000,
   });
+  await expect(draftsCloudRow(page)).toHaveText(/(?:of|in) 1$/, { timeout: 60_000 });
 
   // The second copy, in the same UTC hour: both documents are updated by the next pass.
   await copySample(page, 'charged-twice');
@@ -46,6 +57,7 @@ test('@deployed a judge’s sandbox counts two copied samples, created and then 
   await expect(page.getByRole('heading', { name: '2 reviewed tickets', exact: true })).toBeVisible({
     timeout: 60_000,
   });
+  await expect(draftsCloudRow(page)).toHaveText(/(?:of|in) 2$/, { timeout: 60_000 });
 
   // The team chooser and the privacy page load on the deployed site.
   await page.goto('/app/team');
