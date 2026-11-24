@@ -383,12 +383,25 @@ describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
     expect(html).not.toMatch(/strip-page/);
   });
 
-  test('fixture mode still renders no Menu and no nav, as the landing’s static strip always has', () => {
-    const html = renderToString(
-      h(StatusStrip, { items: stripItems(SHELL, 'panel'), surface: 'panel', interactive: false }),
-    );
-    expect(html).not.toMatch(/Menu|<nav|popover|<a |<button/);
-    expect(html).toMatch(/<span class="text-button strip-page is-static">Settings<\/span>/);
+  // The front door's docked example, the boot skeleton and the chunk-failed screen draw this form,
+  // so it depicts the live panel: row 1 ends with "Menu" and its chevron, drawn static (04-UI-SPEC
+  // §25 A8, which replaces Phase 3's "Settings"/"Workspace" text there too).
+  test('fixture mode draws no nav and no control; row 1 ends with a static "Menu", as the live panel’s does', () => {
+    for (const page of ['workspace', 'dashboard'] as const) {
+      const html = renderToString(
+        h(StatusStrip, {
+          items: stripItems(SHELL, 'panel'),
+          page,
+          surface: 'panel',
+          interactive: false,
+        }),
+      );
+      expect(html).not.toMatch(/<nav|popover|<a |<button/);
+      expect(html).toMatch(
+        /<span class="text-button strip-menu strip-page is-static">Menu<svg class="chevron"/,
+      );
+      expect(html).not.toMatch(/>(Settings|Workspace)</);
+    }
   });
 });
 

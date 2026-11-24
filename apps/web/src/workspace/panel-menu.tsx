@@ -31,6 +31,17 @@ function CheckGlyph() {
   );
 }
 
+// The strip's fixture form (the front door's docked example, the boot skeleton, the chunk-failed
+// screen): the same "Menu" and chevron, drawn static, never a control.
+export function StaticMenu() {
+  return (
+    <span class="text-button strip-menu strip-page is-static">
+      Menu
+      <Chevron />
+    </span>
+  );
+}
+
 export type PanelMenuProps = { page: StripPage; surface: StripSurface };
 
 export function PanelMenu({ page, surface }: PanelMenuProps) {

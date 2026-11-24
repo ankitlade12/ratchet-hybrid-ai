@@ -147,7 +147,8 @@ describe('fixture renders hold no focusable control', () => {
       // The lockup draws the mark Ratchet ships: the user's "R" monogram (D-29a).
       expect(html).toContain(`d="${MARK_GLYPHS[MARK_VARIANT].d}"`);
       for (const item of items) expect(html).toContain(item.text);
-      expect(html).toContain('Settings');
+      // Row 1 ends the way the live panel's does: a static "Menu" (04-UI-SPEC §25 A8).
+      expect(html).toContain('<span class="text-button strip-menu strip-page is-static">Menu<svg');
     }
   });
 

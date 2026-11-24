@@ -7,11 +7,12 @@
 // - from 900px (a tab): one row, the lockup linking to the Workspace, the "Ratchet" nav (Workspace,
 //   Dashboard, Team, Settings) with aria-current, a flexible gap, then every state.
 // Both forms share one DOM order, so the tab order follows what is shown. Fixture mode
-// (interactive false) draws the same strip from its props with no focusable control, no Menu and
-// no nav, for the front door's docked example panel, exactly as Phase 3 drew it. Fixture-safe: no
-// Firebase or router import.
+// (interactive false) draws the same strip from its props with no focusable control and no nav,
+// for the front door's docked example panel, the boot skeleton and the chunk-failed screen; its
+// row 1 ends with a static "Menu", as the live panel's does. Fixture-safe: no Firebase or router
+// import.
 import { Lockup } from '../brand/lockup.tsx';
-import { PanelMenu } from './panel-menu.tsx';
+import { PanelMenu, StaticMenu } from './panel-menu.tsx';
 import { navLinks, type StripItem, type StripPage, type StripSurface } from './strip-items.ts';
 import './status-strip.css';
 
@@ -123,13 +124,7 @@ export function StatusStrip({
             {onDevice !== undefined && (
               <Item item={onDevice} interactive={interactive} handlers={handlers} />
             )}
-            {interactive ? (
-              <PanelMenu page={page} surface={surface} />
-            ) : (
-              <span class="text-button strip-page is-static">
-                {page === 'workspace' ? 'Settings' : 'Workspace'}
-              </span>
-            )}
+            {interactive ? <PanelMenu page={page} surface={surface} /> : <StaticMenu />}
           </div>
         </div>
         {more.length > 0 && (
