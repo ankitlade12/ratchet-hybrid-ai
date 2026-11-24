@@ -432,11 +432,18 @@ describe('the tiles (D6, DASH-02)', () => {
     expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 3], 'device', 9)).toBe(
       '3 tickets, the slowest over 12 s',
     );
+    // The n of the zero form is the range's reviewed tickets, and it carries its noun.
     expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 0], 'device', 12)).toBe(
-      'observed 0 on-device answers in 12',
+      'observed 0 on-device answers in 12 reviewed tickets',
     );
     expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 0], 'cloud', 12)).toBe(
-      'observed 0 cloud answers in 12',
+      'observed 0 cloud answers in 12 reviewed tickets',
+    );
+    expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 0], 'device', 1)).toBe(
+      'observed 0 on-device answers in 1 reviewed ticket',
+    );
+    expect(latencyLine([0, 0, 0, 0, 0, 0, 0, 0, 0], 'cloud', 1204)).toBe(
+      'observed 0 cloud answers in 1,204 reviewed tickets',
     );
   });
 

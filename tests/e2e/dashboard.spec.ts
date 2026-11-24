@@ -228,6 +228,12 @@ const ONE_SAMPLE: Record<string, Counts> = {
   },
 };
 
+// The cloud's category for that sample arrived in 2 to 3 s: the count record says the cloud answered
+// it, so the time-to-category tile must have its time, never "observed 0 cloud answers".
+const ONE_SAMPLE_DETAILS: Record<string, Counts> = {
+  '2026112215': { latCloud2: 1 },
+};
+
 async function openDashboard(
   page: Page,
   docs: TeamScript['docs'],
@@ -457,7 +463,7 @@ test.describe('a judge’s sandbox after one copied sample (SS4-05)', () => {
   test('“1 reviewed ticket”, both device arms “observed 0 in 1”, and fractions', async ({
     page,
   }) => {
-    await openDashboard(page, sandbox(ONE_SAMPLE));
+    await openDashboard(page, sandbox(ONE_SAMPLE, ONE_SAMPLE_DETAILS));
     await expect(
       record(page).getByRole('heading', { name: '1 reviewed ticket', exact: true }),
     ).toBeVisible();
@@ -472,6 +478,12 @@ test.describe('a judge’s sandbox after one copied sample (SS4-05)', () => {
         exact: true,
       }),
     ).toBeVisible();
+    // Time to category tells the same story as the record: Nano's zero names the 1 reviewed ticket
+    // it is out of (04-UI-SPEC Amendment 3), and the cloud's one answer has its time.
+    await expect(tiles(page).locator('.latency-row .stat-tile-line')).toHaveText([
+      'observed 0 on-device answers in 1 reviewed ticket',
+      '1 ticket, within 3 s',
+    ]);
   });
 });
 
@@ -640,19 +652,25 @@ test.describe('by task, the tiles and by day (D5, D6, D7; DASH-01, DASH-02)', ()
   }) => {
     await openDashboard(
       page,
-      sandbox({
-        '2026112215': {
-          reviewed: 2,
-          byCloud: 2,
-          triAgCloud: 2,
-          callTriage: 2,
-          callShadow: 2,
-          callCue: 1,
-          baseTriage: 2,
-          costMicro: 4_464,
-          baseCostMicro: 1_786,
+      sandbox(
+        {
+          '2026112215': {
+            reviewed: 2,
+            byCloud: 2,
+            triAgCloud: 2,
+            callTriage: 2,
+            callShadow: 2,
+            callCue: 1,
+            baseTriage: 2,
+            costMicro: 4_464,
+            baseCostMicro: 1_786,
+          },
         },
-      }),
+        {
+          // Both tickets were answered in the cloud, one within 2 s and one within 3 s.
+          '2026112215': { latCloud1: 1, latCloud2: 1 },
+        },
+      ),
     );
     const extra = tiles(page).getByRole('region', { name: 'Extra cloud calls' });
     await expect(extra.locator('.stat-tile-value')).toHaveText('3');
@@ -662,6 +680,10 @@ test.describe('by task, the tiles and by day (D5, D6, D7; DASH-01, DASH-02)', ()
       ),
     ).toBeVisible();
     await expect(tiles(page).getByRole('region', { name: 'Cloud calls avoided' })).toHaveCount(0);
+    await expect(tiles(page).locator('.latency-row .stat-tile-line')).toHaveText([
+      'observed 0 on-device answers in 2 reviewed tickets',
+      '2 tickets, the slowest within 3 s',
+    ]);
   });
 });
 

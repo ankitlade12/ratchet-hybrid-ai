@@ -485,6 +485,12 @@ const ONE_SAMPLE: Record<string, Counts> = {
     baseCostMicro: 2_483,
   },
 };
+// The cloud's category for that sample arrived in 2 to 3 s. The record and the tile read one story:
+// the count record says the cloud answered, so the time-to-category tile has its time (a capture of
+// "observed 0 cloud answers" beside "1 answered in the cloud" would contradict itself).
+const ONE_SAMPLE_DETAILS: Record<string, Counts> = {
+  '2026112215': { latCloud2: 1 },
+};
 // More calls than a cloud-only setup: the "Extra cloud calls" tile.
 const NEGATIVE: Record<string, Counts> = {
   '2026112215': {
@@ -498,6 +504,10 @@ const NEGATIVE: Record<string, Counts> = {
     costMicro: 4_464,
     baseCostMicro: 1_786,
   },
+};
+// Both of those two tickets were answered in the cloud, one within 2 s and one within 3 s.
+const NEGATIVE_DETAILS: Record<string, Counts> = {
+  '2026112215': { latCloud1: 1, latCloud2: 1 },
 };
 
 // ---- Pages and helpers ----------------------------------------------------------------------------
@@ -698,19 +708,37 @@ states('SS4-04', 'live, 30 days', FOUR, async (ctx) => {
 });
 
 states('SS4-05', 'a judge’s sandbox, one copied sample', FOUR, async (ctx) => {
-  const page = await openDashboard(ctx, { identity: ANON, docs: sandbox(LEAD_UID, ONE_SAMPLE) });
+  const page = await openDashboard(ctx, {
+    identity: ANON,
+    docs: sandbox(LEAD_UID, ONE_SAMPLE, ONE_SAMPLE_DETAILS),
+  });
   await expect(
     record(page).getByRole('heading', { name: '1 reviewed ticket', exact: true }),
   ).toBeVisible();
   await live(page);
+  // The count record and the time-to-category tile tell one story: the cloud answered the ticket.
+  await expect(record(page).locator('.arm-line').nth(1)).toHaveText('1 of 1 answered in the cloud');
+  await expect(tiles(page).locator('.latency-row .stat-tile-line')).toHaveText([
+    'observed 0 on-device answers in 1 reviewed ticket',
+    '1 ticket, within 3 s',
+  ]);
   await ctx.shot(page, 'top');
   await ctx.shot(page, 'task', { focus: forest(page) });
 });
 
 states('SS4-06', 'negative calls avoided', FOUR, async (ctx) => {
-  const page = await openDashboard(ctx, { identity: ANON, docs: sandbox(LEAD_UID, NEGATIVE) });
+  const page = await openDashboard(ctx, {
+    identity: ANON,
+    docs: sandbox(LEAD_UID, NEGATIVE, NEGATIVE_DETAILS),
+  });
   await expect(tiles(page).getByRole('region', { name: 'Extra cloud calls' })).toBeVisible();
   await live(page);
+  // Both tickets were answered in the cloud, so the tile has their times, and its zero for Nano
+  // names the 2 reviewed tickets it is out of.
+  await expect(tiles(page).locator('.latency-row .stat-tile-line')).toHaveText([
+    'observed 0 on-device answers in 2 reviewed tickets',
+    '2 tickets, the slowest within 3 s',
+  ]);
   await ctx.shot(page, 'tiles', { focus: tiles(page) });
 });
 

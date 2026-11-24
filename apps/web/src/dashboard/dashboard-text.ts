@@ -586,7 +586,10 @@ function edgeText(ms: number): string {
 
 // A tier's line (D6): "half within {p50} · 19 in 20 within {p95} (n={n})" at the buckets'
 // resolution; with the top bucket "… · more than 1 in 20 took over 12 s"; below 10 answers the count
-// and the slowest bucket; none: "observed 0 … answers in {reviewed}".
+// and the slowest bucket; none: "observed 0 … answers in {reviewed}". This tile sits far from the
+// count record's title, so {reviewed} carries its noun, as the spend tile's does: "in 12 reviewed
+// tickets" (04-UI-SPEC Amendment 3). The n of a tier's own line is that tier's answers with a
+// recorded time, and the line says "n=" or "{n} tickets" for it.
 export function latencyLine(
   counts: readonly number[],
   tier: 'device' | 'cloud',
@@ -595,7 +598,7 @@ export function latencyLine(
   const n = counts.reduce((sum, count) => sum + count, 0);
   if (n === 0) {
     const answers = tier === 'device' ? 'on-device answers' : 'cloud answers';
-    return `observed 0 ${answers} in ${formatCount(reviewed)}`;
+    return `observed 0 ${answers} in ${reviewedTitle(reviewed)}`;
   }
   if (n < SMALL_N) {
     const slowest = bucketQuantile(counts, 1) ?? Number.POSITIVE_INFINITY;
