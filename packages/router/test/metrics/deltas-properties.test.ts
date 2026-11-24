@@ -18,6 +18,19 @@ import type { FinalizeReason, SendKind, SendLogEntry, Tier } from '../../src/por
 import { CATEGORY_KEYS, type TriageAnswer } from '../../src/prompts/taxonomy.ts';
 
 const settings = { seed: 2404, numRuns: 300 };
+// What the generated tickets exercised, so a property can't pass by never meeting a case.
+const seen = {
+  reviewed: 0,
+  unreviewed: 0,
+  neverSent: 0,
+  afterSent: 0,
+  splitReview: 0,
+  urgency: 0,
+  copied: 0,
+  regenerated: 0,
+  revised: 0,
+  longText: 0,
+};
 const POLICY = { draftHeavyEditRatio: 0.3, cloudModelId: 'gemini-3.8-flash' };
 
 const ANSWERS: TriageAnswer[] = [
@@ -375,6 +388,18 @@ test.prop([storyArb, fc.array(passArb, { maxLength: 25 })], settings)(
     expect(derive(ticket, prefix(ticket, n), marker).rows).toEqual([]);
     expect(totals).toEqual(once(ticket));
     expectBounds(totals, ticket);
+    if (sum(totals, 'reviewed') > 0) seen.reviewed += 1;
+    else seen.unreviewed += 1;
+    if (sum(totals, 'neverSent') > 0) seen.neverSent += 1;
+    if (sum(totals, 'afterSent') > 0) seen.afterSent += 1;
+    if (sum(totals, 'urgAgNanoV') + sum(totals, 'urgDisCloud') + sum(totals, 'urgAgCloud') > 0)
+      seen.urgency += 1;
+    if (sum(totals, 'drCopiedDev') + sum(totals, 'drCopiedCloud') > 0) seen.copied += 1;
+    if (sum(totals, 'drRegenDev') + sum(totals, 'drRegenCloud') > 0) seen.regenerated += 1;
+    if (sum(totals, 'afterRevised') > 0) seen.revised += 1;
+    // The review and a later count of it landed in different passes.
+    if (cuts.filter((pass) => pass.outcome !== 'dropped').length > 2 && sum(totals, 'reviewed') > 0)
+      seen.splitReview += 1;
   },
 );
 
@@ -415,7 +440,18 @@ const textArb = fc.oneof(
   fc.string({ unit: 'grapheme', minLength: 8, maxLength: 400 }),
   fc
     .array(
-      fc.constantFrom('&amp;', '&lt;b&gt;', '&#x1F600;', '<p>', '</p>', 'é', '‮', '"', "'", '\\'),
+      fc.constantFrom(
+        '&amp;',
+        '&lt;b&gt;',
+        '&#x1F600;',
+        '<p>',
+        '</p>',
+        'é',
+        String.fromCharCode(0x202e),
+        '"',
+        "'",
+        '\\',
+      ),
       { minLength: 4, maxLength: 200 },
     )
     .map((parts) => parts.join('')),
@@ -441,13 +477,14 @@ test.prop([storyArb, textArb], { seed: 2405, numRuns: 60 })(
     // draft and its stream, a check's answer and an error's message.
     const ticket = build({ ...story, chars: text.length }, text);
     const all = view(ticket);
-    const seen = { events: all.events.length, sends: all.sends.length, copies: all.copies.length };
+    const full = { events: all.events.length, sends: all.sends.length, copies: all.copies.length };
     const half = prefix(ticket, Math.floor(ticket.items.length / 2));
     const first = derive(ticket, half, NEW_MARKER);
-    const rest = derive(ticket, seen, first.marker);
-    const whole = derive(ticket, seen, NEW_MARKER);
+    const rest = derive(ticket, full, first.marker);
+    const whole = derive(ticket, full, NEW_MARKER);
     const payload = JSON.stringify([first, rest, whole]);
     expect(leaked(text, payload)).toEqual([]);
+    if (text.length >= 20_000) seen.longText += 1;
   },
 );
 
@@ -486,4 +523,8 @@ test('a zero-length ticket still yields only integer counters', () => {
 
 test('the generated categories are real ones', () => {
   for (const answer of ANSWERS) expect(CATEGORY_KEYS).toContain(answer.category);
+});
+
+test('the generated tickets met every case the properties are about', () => {
+  for (const [name, count] of Object.entries(seen)) expect([name, count > 0]).toEqual([name, true]);
 });

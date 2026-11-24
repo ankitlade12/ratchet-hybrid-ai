@@ -18,6 +18,11 @@
 // emits right after its finalized event, joins the review's record in the review's hour even when it
 // lands in a later commit.
 //
+// Whose row: the review's record, and the afterSent and explicit urgency label that belong to it,
+// join the team that counted the review ('review': the recorder keeps it on the row as
+// metricsTeam, so a later send counts where the review landed); everything else joins the team
+// current when it is recorded ('current').
+//
 // Drafts count per ticket and tier, each in its own hour whenever it happens: shown (the tier's
 // first finished draft), copied (the first Copy after the dwell of the tier's draft), copied with
 // light edits (that Copy's edit ratio at most the ticket's draftHeavyEditRatio), and each
@@ -69,9 +74,14 @@ export type DeltaInput = {
   localOnlySince?: number | null;
 };
 
-// The deltas for one UTC hour of the ticket's team, both documents, every key an integer.
+// Which team's row a delta joins: the team that counted the ticket's review, or the team current
+// when the delta is recorded.
+export type DeltaTeam = 'review' | 'current';
+
+// The deltas for one UTC hour of one team, both documents, every key an integer.
 export type DeltaRow = {
   hourKey: string;
+  team: DeltaTeam;
   hours: Record<HoursKey, number>;
   hourDetail: Record<HourDetailKey, number>;
 };
@@ -108,25 +118,26 @@ type Review = {
   chars: number;
 };
 
-// The hour rows being built, keyed by hour; a row exists only once something was added to it.
+// The rows being built, keyed by team and hour; a row exists only once something was added to it.
 type Rows = Map<string, DeltaRow>;
 
-function rowAt(rows: Rows, at: number): DeltaRow {
+function rowAt(rows: Rows, team: DeltaTeam, at: number): DeltaRow {
   const key = hourKey(at);
-  let row = rows.get(key);
+  const id = `${team} ${key}`;
+  let row = rows.get(id);
   if (row === undefined) {
-    row = { hourKey: key, hours: zeroPart('hours'), hourDetail: zeroPart('hourDetail') };
-    rows.set(key, row);
+    row = { hourKey: key, team, hours: zeroPart('hours'), hourDetail: zeroPart('hourDetail') };
+    rows.set(id, row);
   }
   return row;
 }
 
-function addHours(rows: Rows, at: number, key: HoursKey, n = 1): void {
-  if (n !== 0 && Number.isFinite(at)) rowAt(rows, at).hours[key] += n;
+function addHours(rows: Rows, team: DeltaTeam, at: number, key: HoursKey, n = 1): void {
+  if (n !== 0 && Number.isFinite(at)) rowAt(rows, team, at).hours[key] += n;
 }
 
-function addDetail(rows: Rows, at: number, key: HourDetailKey, n = 1): void {
-  if (n !== 0 && Number.isFinite(at)) rowAt(rows, at).hourDetail[key] += n;
+function addDetail(rows: Rows, team: DeltaTeam, at: number, key: HourDetailKey, n = 1): void {
+  if (n !== 0 && Number.isFinite(at)) rowAt(rows, team, at).hourDetail[key] += n;
 }
 
 export function deriveDeltas(input: DeltaInput): DeltaResult {
@@ -226,7 +237,7 @@ function charsAt(events: readonly TicketEvent[], at: number): number {
 // The review's record, in the UTC hour of the first finalization: everything up to that event.
 function countReview(rows: Rows, input: DeltaInput, review: Review): void {
   const { event, answer, answerer } = review;
-  const add = (key: HoursKey, n = 1) => addHours(rows, event.at, key, n);
+  const add = (key: HoursKey, n = 1) => addHours(rows, 'review', event.at, key, n);
   add('reviewed');
   if (localOnlyAtReview(input, event)) add('localOnly');
   if (answerer !== null) {
@@ -250,7 +261,7 @@ function countReview(rows: Rows, input: DeltaInput, review: Review): void {
   if (latency !== null) {
     const bucket = Math.min(latencyBucket(latency.ms), LATENCY_BUCKETS - 1);
     const key = `${latency.tier === 'device' ? 'latDev' : 'latCloud'}${bucket}` as HourDetailKey;
-    addDetail(rows, event.at, key);
+    addDetail(rows, 'review', event.at, key);
   }
 }
 
@@ -279,12 +290,13 @@ function countEvents(rows: Rows, input: DeltaInput, review: Review): void {
         const tier = event.tier;
         const shown = events.find((item) => item.type === 'draft.done' && item.tier === tier);
         if (shown === event)
-          addDetail(rows, event.at, tier === 'device' ? 'drShownDev' : 'drShownCloud');
+          addDetail(rows, 'current', event.at, tier === 'device' ? 'drShownDev' : 'drShownCloud');
         if (event === firstDraft) {
           // A cloud-only setup would draft every reviewed ticket that showed a draft once.
-          addHours(rows, at, 'baseDraft');
+          addHours(rows, 'review', at, 'baseDraft');
           addHours(
             rows,
+            'review',
             at,
             'baseCostMicro',
             callCostMicro({ kind: 'draft', chars: 0, modelId: input.policy.cloudModelId, at }),
@@ -295,19 +307,22 @@ function countEvents(rows: Rows, input: DeltaInput, review: Review): void {
       case 'draft.regenerate':
         addDetail(
           rows,
+          'current',
           event.at,
           replacedTier(events, event) === 'device' ? 'drRegenDev' : 'drRegenCloud',
         );
         break;
       case 'finalized':
-        if (after) addHours(rows, event.at, 'afterRevised');
+        if (after) addHours(rows, 'current', event.at, 'afterRevised');
         break;
       case 'check.done':
-        if (after && event.result === 'changed') addHours(rows, event.at, 'afterDiffered');
+        if (after && event.result === 'changed')
+          addHours(rows, 'current', event.at, 'afterDiffered');
         break;
       case 'urgency.state':
         if (!after) break;
-        if (event.state === 'raised_after_check') addHours(rows, event.at, 'afterUrgRaised');
+        if (event.state === 'raised_after_check')
+          addHours(rows, 'current', event.at, 'afterUrgRaised');
         else if (event === review.explicitUrgency) countUrgency(rows, review);
         break;
       default:
@@ -321,7 +336,7 @@ function countEvents(rows: Rows, input: DeltaInput, review: Review): void {
 function countUrgency(rows: Rows, review: Review): void {
   if (review.answerer === null || review.shownUrgency === null) return;
   const agrees = urgencyAgrees(review.shownUrgency, review.event.label.urgency);
-  addHours(rows, review.event.at, `${agrees ? 'urgAg' : 'urgDis'}${review.answerer}`);
+  addHours(rows, 'review', review.event.at, `${agrees ? 'urgAg' : 'urgDis'}${review.answerer}`);
 }
 
 // The draft a Regenerate replaced: the last one started before it.
@@ -343,10 +358,13 @@ function countSends(rows: Rows, input: DeltaInput, review: Review): void {
   for (let index = marker.sends; index < sends.length; index += 1) {
     const entry = sends[index];
     if (entry === undefined) continue;
-    const at = counting && entry.at <= reviewAt ? reviewAt : entry.at;
-    addHours(rows, at, CALL_KEYS[entry.kind]);
+    // A call up to the review is part of its record; a later one is the current team's, in its hour.
+    const team: DeltaTeam = counting && entry.at <= reviewAt ? 'review' : 'current';
+    const at = team === 'review' ? reviewAt : entry.at;
+    addHours(rows, team, at, CALL_KEYS[entry.kind]);
     addHours(
       rows,
+      team,
       at,
       'costMicro',
       callCostMicro({
@@ -361,12 +379,12 @@ function countSends(rows: Rows, input: DeltaInput, review: Review): void {
     // Never sent at review: no ledger entry at or before it. A send already past it is the text
     // leaving after review.
     if (!sends.some((entry) => entry.at <= reviewAt)) {
-      addHours(rows, reviewAt, 'neverSent');
-      if (sends.length > 0) addHours(rows, reviewAt, 'afterSent');
+      addHours(rows, 'review', reviewAt, 'neverSent');
+      if (sends.length > 0) addHours(rows, 'review', reviewAt, 'afterSent');
     }
   } else if (marker.sends === 0 && sends.length > 0) {
     // Nothing was in the ledger when the review counted it in neverSent: this is the first send.
-    addHours(rows, reviewAt, 'afterSent');
+    addHours(rows, 'review', reviewAt, 'afterSent');
   }
 }
 
@@ -380,10 +398,24 @@ function countCopies(rows: Rows, input: DeltaInput): void {
     const tier = copy.tier;
     if (tier !== 'device' && tier !== 'cloud') continue;
     if (copies.findIndex((item) => item.counted && item.tier === tier) !== index) continue;
-    addDetail(rows, copy.at, tier === 'device' ? 'drCopiedDev' : 'drCopiedCloud');
+    addDetail(rows, 'current', copy.at, tier === 'device' ? 'drCopiedDev' : 'drCopiedCloud');
     if (typeof copy.editRatio === 'number' && copy.editRatio <= input.policy.draftHeavyEditRatio)
-      addDetail(rows, copy.at, tier === 'device' ? 'drLightDev' : 'drLightCloud');
+      addDetail(rows, 'current', copy.at, tier === 'device' ? 'drLightDev' : 'drLightCloud');
   }
+}
+
+// What a row moved to another team carries (D-03, D-14): afterSent at most its own neverSent. The
+// rest belongs to reviews whose neverSent already reached the old team, and would push the new
+// team's "never left the device" below 0; it is dropped, and the caller logs
+// metrics.after-sent-dropped, so those tickets still read as never left where their review landed.
+// The unassigned re-key moves rows whole instead: they never flushed, and their tickets' review
+// team moves with them.
+export function movedHours(hours: Readonly<Record<HoursKey, number>>): {
+  hours: Record<HoursKey, number>;
+  afterSentDropped: number;
+} {
+  const afterSent = Math.min(hours.afterSent, hours.neverSent);
+  return { hours: { ...hours, afterSent }, afterSentDropped: hours.afterSent - afterSent };
 }
 
 // Paste to category (D-26): the answering tier's first device.field or cloud.field with key
