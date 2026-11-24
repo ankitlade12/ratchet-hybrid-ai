@@ -86,6 +86,9 @@ describe('the IndexedDB ticket store (D-13)', () => {
       draftEditAt: null,
       copies: [],
       localOnlySince: null,
+      // Plan 04-01's team metrics marker: nothing counted yet.
+      metricsSeq: -1,
+      metricsSends: 0,
     });
     expect(await store.events('T1')).toEqual([]);
     expect(await store.ticket('missing')).toBeUndefined();
@@ -373,6 +376,51 @@ describe('Copy history on the row (D-24, WORK-09)', () => {
     await expect(a.recordCopy('missing', { at: 1, counted: false })).rejects.toThrow(
       'No ticket missing',
     );
+  });
+
+  // Plan 04-01 (D-24): each Copy also keeps two numbers about the draft for the team counts, the
+  // word edit ratio and the tier that drafted it, never the draft's text.
+  test('a Copy keeps its edit ratio and tier, numbers only, through the purge too', async () => {
+    const db = await database();
+    const store = createIdbTicketStore(db, clock);
+    await store.createTicket(ticket());
+    await store.recordCopy('T1', { at: 6_000, counted: true, editRatio: 0.125, tier: 'cloud' });
+    await store.recordCopy('T1', { at: 7_000, counted: false, tier: null });
+    // Whatever else a caller passes is not kept: no text can reach the row through a Copy.
+    await store.recordCopy('T1', {
+      at: 8_000,
+      counted: false,
+      editRatio: Number.NaN,
+      tier: 'device',
+      draft: 'Hi there',
+    } as Parameters<typeof store.recordCopy>[1]);
+    const expected = [
+      { at: 6_000, counted: true, editRatio: 0.125, tier: 'cloud' },
+      { at: 7_000, counted: false, tier: null },
+      { at: 8_000, counted: false, tier: 'device' },
+    ];
+    expect((await store.ticket('T1'))?.copies).toEqual(expected);
+    await store.appendEvent('T1', {
+      v: 1,
+      ticketId: 'T1',
+      seq: 0,
+      at: 9_000,
+      type: 'finalized',
+      reason: 'copied',
+      label: {
+        category: 'wrong_item',
+        urgency: 'low',
+        sentiment: 'neutral',
+        order_id: '',
+        product: 'coat',
+        customer_name: '',
+        amount: '',
+      },
+    });
+    expect(await store.purge('T1')).toBe(true);
+    const purged = await store.ticket('T1');
+    expect(purged?.copies).toEqual(expected);
+    expect(purged?.metricsSeq).toBe(-1);
   });
 
   test('a row written before 03-13 takes its first Copy too', async () => {

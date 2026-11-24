@@ -31,6 +31,13 @@ const Settings = lazy(() =>
     .then((m) => ({ default: m.Settings }))
     .catch(() => ({ default: ChunkFailed })),
 );
+// Plan 04-01 (D-35): the dashboard is its own lazy chunk, never loaded on / and never with the
+// Workspace's first paint; Firestore arrives only after it, through the team plane.
+const Dashboard = lazy(() =>
+  import('./dashboard/dashboard.tsx')
+    .then((m) => ({ default: m.Dashboard }))
+    .catch(() => ({ default: ChunkFailed })),
+);
 
 // UI-SPEC §7's app-shell skeleton: what /app and /app/settings show while their chunk loads: the
 // strip with the lockup and "Checking on-device AI…" over one card of skeleton lines. No spinner,
@@ -56,7 +63,7 @@ function AppShellSkeleton({ page }: { page: StripPage }) {
   );
 }
 
-type ShellChunk = typeof Workspace | typeof Settings;
+type ShellChunk = typeof Workspace | typeof Settings | typeof Dashboard;
 // The chunks this page has loaded: moving between the Workspace and Settings shows no skeleton.
 const loadedChunks = new WeakSet<ShellChunk>();
 
@@ -96,6 +103,19 @@ function SettingsRoute() {
   return <ShellRoute chunk={Settings} page="settings" title="Settings · Ratchet" />;
 }
 
+function DashboardRoute() {
+  return <ShellRoute chunk={Dashboard} page="dashboard" title="Dashboard · Ratchet" />;
+}
+
+// Route-change focus (UI-SPEC §7.2): the router reports the route it opened with, then each in-app
+// navigation. From the second on, the page marks the document, and a route that opens after it
+// moves focus to its h1 (a full page load leaves focus where the browser puts it).
+let routeChanges = 0;
+function routeChanged(): void {
+  routeChanges += 1;
+  if (routeChanges > 1) document.documentElement.dataset.navigated = 'true';
+}
+
 function App() {
   // A waiting update reaches the strip's "Update ready" and its notice; nothing reloads without a
   // click on "Reload Ratchet" (APP-01, D-25).
@@ -105,10 +125,11 @@ function App() {
       {/* Both live regions exist from load on every route (UI-SPEC §15.4). */}
       <LiveRegions />
       <ErrorBoundary>
-        <Router>
+        <Router onRouteChange={routeChanged}>
           <Route path="/" component={Home} />
           <Route path="/app" component={AppRoute} />
           <Route path="/app/settings" component={SettingsRoute} />
+          <Route path="/app/dashboard" component={DashboardRoute} />
           <Route path="/diagnostics" component={Diagnostics} />
           <Route default component={Home} />
         </Router>

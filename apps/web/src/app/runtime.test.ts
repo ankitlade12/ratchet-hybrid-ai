@@ -8,6 +8,7 @@ import {
   type ModelRequest,
   sha256Hex,
   type TriageAnswer,
+  wordEditRatio,
 } from '@ratchet/router';
 import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -617,8 +618,9 @@ describe('Changed after review across tickets and pages (WORK-09, D-24, D-14)', 
       // A's draft was copied within the dwell, so it isn't reviewed and its check still runs; the
       // Copy is on A's row before the Copy resolves (plan 03-13).
       expect(await first.copyDraft('Hello Grace, we’re looking into the two charges.')).toBe(true);
+      // Plan 04-01 (D-24): with how much of the draft shown was changed and who drafted it.
       expect((await db.get('tickets', a))?.copies).toEqual([
-        { at: expect.any(Number), counted: false },
+        { at: expect.any(Number), counted: false, editRatio: expect.any(Number), tier: 'device' },
       ]);
       const b = await first.startTicket({
         text: TICKET,
@@ -1347,9 +1349,10 @@ describe('Copy history (plan 03-13; D-19, D-24, UI-SPEC W11, W12)', () => {
     await drafted(runtime);
     expect(await runtime.copyDraft('The draft, as copied')).toBe(true);
     expect(written).toEqual(['The draft, as copied']);
-    // Within the dwell: kept, not counted, and the ticket isn't reviewed (D-19, W12).
+    // Within the dwell: kept, not counted, and the ticket isn't reviewed (D-19, W12). Plan 04-01
+    // (D-24): the draft's numbers come with it.
     expect((await createIdbTicketStore(db, runtime.clock).ticket(id))?.copies).toEqual([
-      { at: expect.any(Number), counted: false },
+      { at: expect.any(Number), counted: false, editRatio: expect.any(Number), tier: 'cloud' },
     ]);
     expect(shown(runtime).finalized).toBeNull();
     const { runtime: reopened } = await runtimeWith('available', { reopen: db.name });
@@ -1375,8 +1378,38 @@ describe('Copy history (plan 03-13; D-19, D-24, UI-SPEC W11, W12)', () => {
     const store = createIdbTicketStore(db, runtime.clock);
     expect((await store.ticket(id))?.copies).toEqual([]);
     await runtime.copiedByHand('The draft');
-    expect((await store.ticket(id))?.copies).toEqual([{ at: expect.any(Number), counted: false }]);
+    expect((await store.ticket(id))?.copies).toEqual([
+      { at: expect.any(Number), counted: false, editRatio: expect.any(Number), tier: 'cloud' },
+    ]);
     expect(shown(runtime).copies).toHaveLength(1);
+  });
+
+  // Plan 04-01 (D-24): the team counts' draft numbers are measured at the Copy, between the draft
+  // the card showed and what the agent copied, and kept as numbers, never as text.
+  test('a Copy keeps the word edit ratio between the shown draft and the copied text, and its tier', async () => {
+    const { runtime, db } = await runtimeWith('available', {
+      clipboard: { writeText: async () => {} },
+    });
+    const id = await runtime.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await drafted(runtime);
+    const draft = shown(runtime).draft;
+    const text = draft?.text ?? '';
+    expect(text).not.toBe('');
+    const edited = `${text} Thanks again.`;
+    expect(await runtime.copyDraft(text)).toBe(true);
+    expect(await runtime.copyDraft(edited)).toBe(true);
+    const copies = (await createIdbTicketStore(db, runtime.clock).ticket(id))?.copies ?? [];
+    expect(copies.map((copy) => [copy.editRatio, copy.tier])).toEqual([
+      [0, draft?.tier],
+      [wordEditRatio(text, edited), draft?.tier],
+    ]);
+    expect(copies[1]?.editRatio).toBeGreaterThan(0);
+    // Numbers and the tier only: nothing from the draft's text is on the record.
+    expect(JSON.stringify(copies)).not.toContain('Thanks');
   });
 });
 

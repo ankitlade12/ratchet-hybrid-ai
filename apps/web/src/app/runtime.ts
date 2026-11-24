@@ -18,6 +18,7 @@ import {
   type Router,
   type TicketEvent,
   type TrustStore,
+  wordEditRatio,
 } from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';
 import { type BankIndex, createBankIndex } from '../adapters/bank-index.ts';
@@ -67,6 +68,11 @@ export type HintMessage =
   | { type: 'prefs-changed' }
   // A download started or settled in another context: re-read download:owner and availability.
   | { type: 'download-changed' };
+
+// An event this page's FIFO writer has made durable (plan 04-01, D-24): its ticket, the seq the row
+// gave it and its type. Team metrics count from these, never from onEvent, which fires at emit,
+// before the write lands.
+export type CommittedEvent = { ticketId: string; seq: number; type: TicketEvent['type'] };
 
 // The BroadcastChannel surface the runtime uses; tests pass a channel of their own.
 export type HintChannel = Pick<
@@ -166,6 +172,8 @@ export type WorkspaceRuntime = {
   finalize(decision: FinalizeDecision): Promise<boolean>;
   newTicket(): void;
   onEvent(listener: (event: TicketEvent) => void): () => void;
+  // After each event this page wrote has landed in IndexedDB, in write order (plan 04-01, D-24).
+  onCommitted(listener: (committed: CommittedEvent) => void): () => void;
   stores: { examples: ExampleStore; trust: TrustStore; tickets: IdbTicketStore };
   bankIndex: BankIndex;
   router: Router;
@@ -320,6 +328,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   const view = signal<WorkspaceView | null>(null);
   const availability = signal<Availability | 'checking'>('checking');
   const listeners = new Set<(event: TicketEvent) => void>();
+  const committedListeners = new Set<(committed: CommittedEvent) => void>();
   let current: CurrentTicket | null = null;
   const recent = signal<RecentRow[]>([]);
   // Started once the page has restored its current ticket; hints and enqueues wake it.
@@ -533,18 +542,30 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
     const changed = event.type === 'check.done' && event.result === 'changed';
     const done = write(async () => {
       const stored = await tickets.appendEvent(event.ticketId, event);
-      if (!changed) return null;
+      if (!changed) return { stored, item: null };
       try {
-        return await captureReviewItem(parts.db, stored);
+        return { stored, item: await captureReviewItem(parts.db, stored) };
       } catch (error) {
         report('review item save', error);
-        return null;
+        return { stored, item: null };
       }
     });
     ticketWrites.set(event.ticketId, done);
     done.then(
-      (item) => {
+      ({ stored, item }) => {
         post({ type: 'ticket-changed', id: event.ticketId });
+        const committed: CommittedEvent = {
+          ticketId: stored.ticketId,
+          seq: stored.seq,
+          type: stored.type,
+        };
+        for (const listener of committedListeners) {
+          try {
+            listener(committed);
+          } catch (error) {
+            report('commit listener', error);
+          }
+        }
         // The current ticket is never in Recent; any other one may have changed its row.
         if (event.ticketId !== current?.id) void refreshRecent();
         if (item !== null) {
@@ -655,11 +676,18 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       shown !== null && shown.ticketId === ticketId ? copyDecision(shown, at, MIN_DWELL_MS) : null;
     const counted = decision !== null;
     dispatch(ticketId, { kind: 'copy', at, counted });
+    // The team metrics' draft numbers (plan 04-01, D-24): how much the agent changed the draft shown
+    // before copying it, and who drafted it. Numbers only: the purge never has to reach them.
+    const draft = shown !== null && shown.ticketId === ticketId ? shown.draft : null;
+    const numbers =
+      draft?.done === true
+        ? { editRatio: wordEditRatio(draft.text, text), tier: draft.tier }
+        : { tier: draft?.tier ?? null };
     // Every Copy joins the ticket's row before the Copy resolves (plan 03-13): Changed after review
     // reads whether the draft was copied from there, whichever page or ticket is on screen when a
     // check comes back (D-24, WORK-09).
     try {
-      await write(() => tickets.recordCopy(ticketId, { at, counted }));
+      await write(() => tickets.recordCopy(ticketId, { at, counted, ...numbers }));
       post({ type: 'ticket-changed', id: ticketId });
     } catch (error) {
       report('copy save', error);
@@ -1164,6 +1192,12 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    onCommitted(listener) {
+      committedListeners.add(listener);
+      return () => {
+        committedListeners.delete(listener);
       };
     },
     stores: { examples, trust, tickets },

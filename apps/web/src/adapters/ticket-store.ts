@@ -4,6 +4,7 @@ import {
   type TicketEvent,
   type TicketSnapshot,
   type TicketStore,
+  type Tier,
 } from '@ratchet/router';
 import type { IDBPDatabase, IDBPTransaction } from 'idb';
 import type { Surface } from '../platform/embed.ts';
@@ -37,10 +38,17 @@ export type TicketRow = {
   draftEditAt?: number | null;
   copies?: TicketCopy[];
   localOnlySince?: number | null;
+  // Plan 04-01 (D-24): the team metrics' high-water mark, the last event seq and the number of
+  // ledger entries already counted, moved only in the recorder's transaction. A new row starts at
+  // -1 and 0; rows written before Phase 4 lack both, and are baselined, never counted.
+  metricsSeq?: number;
+  metricsSends?: number;
 };
 
-// One Copy of the ticket's draft (D-19, W12): when, and whether it finalized the ticket.
-export type TicketCopy = { at: number; counted: boolean };
+// One Copy of the ticket's draft (D-19, W12): when, and whether it finalized the ticket. From plan
+// 04-01 (D-24) also numbers about the draft, never its text: the word edit ratio between the draft
+// shown and what was copied, and the tier that drafted it.
+export type TicketCopy = { at: number; counted: boolean; editRatio?: number; tier?: Tier | null };
 
 export type NewTicket = { id: string; text: string; source: TicketSource; createdAt: number };
 
@@ -147,6 +155,8 @@ export function createIdbTicketStore(
         draftEditAt: null,
         copies: [],
         localOnlySince: null,
+        metricsSeq: -1,
+        metricsSends: 0,
       };
       const tx = db.transaction('tickets', 'readwrite');
       void tx.done.catch(() => {});
@@ -297,7 +307,7 @@ export function createIdbTicketStore(
     },
     async recordCopy(ticketId, copy) {
       await change(ticketId, (row) => {
-        row.copies = [...(row.copies ?? []), { at: copy.at, counted: copy.counted }];
+        row.copies = [...(row.copies ?? []), copyRecord(copy)];
       });
     },
     async saveDraftEdit(ticketId, text, at) {
@@ -309,6 +319,22 @@ export function createIdbTicketStore(
       });
     },
   };
+}
+
+// A Copy as the row keeps it: its time, whether it counted, and the draft's numbers when given (a
+// finite ratio of at least 0 and the tier), never any text.
+function copyRecord(copy: TicketCopy): TicketCopy {
+  const record: TicketCopy = { at: copy.at, counted: copy.counted };
+  if (
+    typeof copy.editRatio === 'number' &&
+    Number.isFinite(copy.editRatio) &&
+    copy.editRatio >= 0
+  ) {
+    record.editRatio = copy.editRatio;
+  }
+  if (copy.tier === 'device' || copy.tier === 'cloud' || copy.tier === null)
+    record.tier = copy.tier;
+  return record;
 }
 
 // The tickets the surfaces show now (meta current:<surface>, D-02): never purged or evicted.

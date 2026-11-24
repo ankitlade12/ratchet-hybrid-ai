@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import type { RatchetScript } from '../../apps/web/src/app/scripted-model.ts';
+import type { TeamScript } from '../../apps/web/src/app/scripted-team.ts';
 import { APP_ID } from '../../apps/web/src/platform/firebase-config.ts';
 import { devTokenFor } from '../../scripts/lib/appcheck-tokens.ts';
 
@@ -120,6 +121,38 @@ export async function script(page: Page, value: RatchetScript): Promise<void> {
     Object.assign(globalThis, { __RATCHET_SCRIPT__: given });
   }, scripted);
 }
+
+// Hands a test build its team script before any page script runs (plan 04-01, D-40): the team plane
+// then signs in and reads team data from the labeled scripted store, with no Firebase, instead of
+// Auth and Firestore. Without one, a test build runs no team plane at all.
+export async function teamScript(page: Page, value: TeamScript): Promise<void> {
+  await page.addInitScript((given) => {
+    Object.assign(globalThis, { __RATCHET_TEAM_SCRIPT__: given });
+  }, value);
+}
+
+// The scripted team store's documents (path → fields) and its signed-in user, as every page of the
+// context shares them; empty before any page has opened the store.
+export function teamStore(page: Page): Promise<{
+  user: { uid: string; isAnonymous: boolean } | null;
+  docs: Record<string, Record<string, unknown>>;
+}> {
+  return page.evaluate(() => {
+    const raw = localStorage.getItem('ratchet-test:team');
+    const parsed = raw === null ? null : (JSON.parse(raw) as { user?: unknown; docs?: unknown });
+    return {
+      user: (parsed?.user ?? null) as { uid: string; isAnonymous: boolean } | null,
+      docs: (parsed?.docs ?? {}) as Record<string, Record<string, unknown>>,
+    };
+  });
+}
+
+// The scripted team store's documents, path → fields.
+export async function teamDocs(page: Page): Promise<Record<string, Record<string, unknown>>> {
+  return (await teamStore(page)).docs;
+}
+
+export type { TeamScript };
 
 // Waits until the current ticket's draft is done (plan 03-12): every answered ticket drafts its
 // reply after the answer, and a cloud draft joins the ticket's sends.

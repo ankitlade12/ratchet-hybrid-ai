@@ -1,0 +1,66 @@
+/* The dashboard (UI-SPEC §11, §7.3), tokens only. Plan 04-01 sets the page head (D1) and the count
+   record's title (D3) in one column, the panel's 16px page padding and, in a tab, the content width;
+   plan 04-05 lays out the record, the timeline and the right rail. */
+
+.dashboard {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .dashboard {
+    max-width: var(--content-max);
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+/* D1: the h1 at the page step, then its lines 4px apart. */
+.dashboard-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.dashboard-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-strong);
+}
+
+.dashboard-line {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  font-variant-numeric: tabular-nums lining-nums;
+  text-wrap: pretty;
+}
+
+/* D3: the count record. Every number in it sets tabular lining figures (§4). */
+.count-record {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.count-record-line {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-wrap: pretty;
+}
+
+/* D9's loading record: a 160 × 16 title skeleton over one 13px line. */
+.count-record-skeleton {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.count-record-skeleton .count-record-skeleton-title {
+  width: 160px;
+  height: 16px;
+}

@@ -15,10 +15,12 @@ import { parseHint, type TicketSource, type WorkspaceRuntime } from '../app/runt
 import { type ShellBridge, startShellBridge } from '../app/shell-bridge.ts';
 import { readShell } from '../app/shell-state.ts';
 import { dismissTrustNotice, NOTICE_PREFIX, trustNotices } from '../app/trust-notices.ts';
+import { startMetrics } from '../metrics/metrics-root.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { swUpdate } from '../platform/sw-update.ts';
+import { startTeamPlane } from '../team/team-plane.ts';
 import { DraftCard, draftCloud } from './draft-card.tsx';
 import { formatCount } from './format.ts';
 import { LocalOnlySwitch } from './local-only-switch.tsx';
@@ -244,6 +246,22 @@ export default function Workspace() {
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const view = runtime?.view.value ?? null;
   const shellView = readShell(shell);
+
+  // Plan 04-01 (D-01, D-24, D-35): once the runtime is up and this render has committed, the team
+  // plane starts the invisible anonymous session and its sandbox, and every event this page makes
+  // durable goes to the metrics recorder, which counts a ticket once it is reviewed. Neither loads
+  // Firestore before the Workspace's first paint, and neither ever blocks it.
+  useEffect(() => {
+    if (runtime === null) return;
+    const metrics = startMetrics({ db: runtime.db, plane: startTeamPlane({ db: runtime.db }) });
+    return runtime.onCommitted((committed) => {
+      // A streamed piece of a draft changes no count.
+      if (committed.type === 'draft.delta') return;
+      metrics
+        .recordTicket(committed.ticketId)
+        .catch((error: unknown) => reportFailure('team counts', error));
+    });
+  }, [runtime]);
 
   // A page that was hidden or frozen may have missed a bank hint: its index catches up from
   // bankRevision when the Workspace shows and whenever the page becomes visible again.

@@ -15,6 +15,7 @@ export * from './lab/memory-stores.ts';
 export * from './lab/recorded-adapter.ts';
 export * from './lab/sync-queue.ts';
 export * from './lab/virtual-clock.ts';
+export * from './metrics/index.ts';
 export * from './policy.ts';
 export * from './ports.ts';
 export * from './prompts/clean.ts';

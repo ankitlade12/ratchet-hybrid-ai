@@ -8,7 +8,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "gen:remoteconfig": "node scripts/gen-remoteconfig.ts && biome format --write ../../remoteconfig.template.json"
+    "gen:remoteconfig": "node scripts/gen-remoteconfig.ts && biome format --write ../../remoteconfig.template.json",
+    "gen:rules": "node scripts/gen-rules.ts"
   },
   "dependencies": {
     "minisearch": "7.2.0"

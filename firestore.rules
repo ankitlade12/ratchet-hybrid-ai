@@ -1,0 +1,306 @@
+rules_version = '2';
+
+// Ratchet's Firestore rules (D-13 to D-20). Firestore holds team structure and hourly counts, never
+// ticket text or model output: every path has a closed schema, and the only free text is a team's
+// name (60 characters at most) and a member's chosen name (40 at most). Authorization comes from
+// membership documents only; users/{uid}.teamId is a pointer and authorizes nothing. Anything not
+// allowed below is denied. The counter and policy checks between the generated markers come from
+// packages/router (npm run gen:rules -w packages/router), and the firestore predeploy runs the rules
+// suite (npm run test:rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function isGoogle() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function teamPath(t) { return /databases/$(database)/documents/teams/$(t); }
+    function memberPath(t, u) { return /databases/$(database)/documents/teams/$(t)/members/$(u); }
+    function isMember(t) { return signedIn() && exists(memberPath(t, uid())); }
+    function nameOk(s, max) { return s is string && s.size() >= 1 && s.size() <= max; }
+    // A real team's ID is a 20-character Firestore auto ID; a sandbox's is its user's uid, which is
+    // 28 characters, so no real team can squat on a user's sandbox (Pitfall 7).
+    function realTeamId(t) { return t.matches('^[A-Za-z0-9]{20}$'); }
+
+    // BEGIN GENERATED BLOCK
+    // Generated from packages/router/src/metrics/schema.ts and POLICY by
+    // packages/router/scripts/gen-rules.ts; never edit it by hand.
+    // Counter schema v1: hours 29 keys, hourDetail 26 keys, at most 8 keys per function.
+    function hc0(n) {
+      return n.reviewed is int && n.reviewed >= 0 && n.reviewed <= 240
+        && n.localOnly is int && n.localOnly >= 0 && n.localOnly <= 240
+        && n.byNanoV is int && n.byNanoV >= 0 && n.byNanoV <= 240
+        && n.byNanoU is int && n.byNanoU >= 0 && n.byNanoU <= 240
+        && n.byCloud is int && n.byCloud >= 0 && n.byCloud <= 240
+        && n.triAgNanoV is int && n.triAgNanoV >= 0 && n.triAgNanoV <= 240
+        && n.triAgNanoU is int && n.triAgNanoU >= 0 && n.triAgNanoU <= 240
+        && n.triAgCloud is int && n.triAgCloud >= 0 && n.triAgCloud <= 240;
+    }
+    function hc1(n) {
+      return n.urgAgNanoV is int && n.urgAgNanoV >= 0 && n.urgAgNanoV <= 240
+        && n.urgDisNanoV is int && n.urgDisNanoV >= 0 && n.urgDisNanoV <= 240
+        && n.urgAgNanoU is int && n.urgAgNanoU >= 0 && n.urgAgNanoU <= 240
+        && n.urgDisNanoU is int && n.urgDisNanoU >= 0 && n.urgDisNanoU <= 240
+        && n.urgAgCloud is int && n.urgAgCloud >= 0 && n.urgAgCloud <= 240
+        && n.urgDisCloud is int && n.urgDisCloud >= 0 && n.urgDisCloud <= 240
+        && n.finConfirmed is int && n.finConfirmed >= 0 && n.finConfirmed <= 240
+        && n.finCorrected is int && n.finCorrected >= 0 && n.finCorrected <= 240;
+    }
+    function hc2(n) {
+      return n.callTriage is int && n.callTriage >= 0 && n.callTriage <= 960
+        && n.callShadow is int && n.callShadow >= 0 && n.callShadow <= 240
+        && n.callCue is int && n.callCue >= 0 && n.callCue <= 240
+        && n.callDraft is int && n.callDraft >= 0 && n.callDraft <= 1200
+        && n.baseTriage is int && n.baseTriage >= 0 && n.baseTriage <= 240
+        && n.baseDraft is int && n.baseDraft >= 0 && n.baseDraft <= 240
+        && n.costMicro is int && n.costMicro >= 0 && n.costMicro <= 50000000
+        && n.baseCostMicro is int && n.baseCostMicro >= 0 && n.baseCostMicro <= 50000000;
+    }
+    function hc3(n) {
+      return n.neverSent is int && n.neverSent >= 0 && n.neverSent <= 240
+        && n.afterSent is int && n.afterSent >= 0 && n.afterSent <= 240
+        && n.afterDiffered is int && n.afterDiffered >= 0 && n.afterDiffered <= 240
+        && n.afterUrgRaised is int && n.afterUrgRaised >= 0 && n.afterUrgRaised <= 240
+        && n.afterRevised is int && n.afterRevised >= 0 && n.afterRevised <= 960;
+    }
+    function hu0(n, o) {
+      return n.reviewed is int && n.reviewed >= o.reviewed && n.reviewed - o.reviewed <= 240
+        && n.localOnly is int && n.localOnly >= o.localOnly && n.localOnly - o.localOnly <= 240
+        && n.byNanoV is int && n.byNanoV >= o.byNanoV && n.byNanoV - o.byNanoV <= 240
+        && n.byNanoU is int && n.byNanoU >= o.byNanoU && n.byNanoU - o.byNanoU <= 240
+        && n.byCloud is int && n.byCloud >= o.byCloud && n.byCloud - o.byCloud <= 240
+        && n.triAgNanoV is int && n.triAgNanoV >= o.triAgNanoV && n.triAgNanoV - o.triAgNanoV <= 240
+        && n.triAgNanoU is int && n.triAgNanoU >= o.triAgNanoU && n.triAgNanoU - o.triAgNanoU <= 240
+        && n.triAgCloud is int && n.triAgCloud >= o.triAgCloud && n.triAgCloud - o.triAgCloud <= 240;
+    }
+    function hu1(n, o) {
+      return n.urgAgNanoV is int && n.urgAgNanoV >= o.urgAgNanoV && n.urgAgNanoV - o.urgAgNanoV <= 240
+        && n.urgDisNanoV is int && n.urgDisNanoV >= o.urgDisNanoV && n.urgDisNanoV - o.urgDisNanoV <= 240
+        && n.urgAgNanoU is int && n.urgAgNanoU >= o.urgAgNanoU && n.urgAgNanoU - o.urgAgNanoU <= 240
+        && n.urgDisNanoU is int && n.urgDisNanoU >= o.urgDisNanoU && n.urgDisNanoU - o.urgDisNanoU <= 240
+        && n.urgAgCloud is int && n.urgAgCloud >= o.urgAgCloud && n.urgAgCloud - o.urgAgCloud <= 240
+        && n.urgDisCloud is int && n.urgDisCloud >= o.urgDisCloud && n.urgDisCloud - o.urgDisCloud <= 240
+        && n.finConfirmed is int && n.finConfirmed >= o.finConfirmed && n.finConfirmed - o.finConfirmed <= 240
+        && n.finCorrected is int && n.finCorrected >= o.finCorrected && n.finCorrected - o.finCorrected <= 240;
+    }
+    function hu2(n, o) {
+      return n.callTriage is int && n.callTriage >= o.callTriage && n.callTriage - o.callTriage <= 960
+        && n.callShadow is int && n.callShadow >= o.callShadow && n.callShadow - o.callShadow <= 240
+        && n.callCue is int && n.callCue >= o.callCue && n.callCue - o.callCue <= 240
+        && n.callDraft is int && n.callDraft >= o.callDraft && n.callDraft - o.callDraft <= 1200
+        && n.baseTriage is int && n.baseTriage >= o.baseTriage && n.baseTriage - o.baseTriage <= 240
+        && n.baseDraft is int && n.baseDraft >= o.baseDraft && n.baseDraft - o.baseDraft <= 240
+        && n.costMicro is int && n.costMicro >= o.costMicro && n.costMicro - o.costMicro <= 50000000
+        && n.baseCostMicro is int && n.baseCostMicro >= o.baseCostMicro && n.baseCostMicro - o.baseCostMicro <= 50000000;
+    }
+    function hu3(n, o) {
+      return n.neverSent is int && n.neverSent >= o.neverSent && n.neverSent - o.neverSent <= 240
+        && n.afterSent is int && n.afterSent >= o.afterSent && n.afterSent - o.afterSent <= 240
+        && n.afterDiffered is int && n.afterDiffered >= o.afterDiffered && n.afterDiffered - o.afterDiffered <= 240
+        && n.afterUrgRaised is int && n.afterUrgRaised >= o.afterUrgRaised && n.afterUrgRaised - o.afterUrgRaised <= 240
+        && n.afterRevised is int && n.afterRevised >= o.afterRevised && n.afterRevised - o.afterRevised <= 960;
+    }
+    function hoursCreateOk(n) {
+      return n.keys().hasOnly(['v', 'reviewed', 'localOnly', 'byNanoV', 'byNanoU', 'byCloud', 'triAgNanoV', 'triAgNanoU', 'triAgCloud', 'urgAgNanoV', 'urgDisNanoV', 'urgAgNanoU', 'urgDisNanoU', 'urgAgCloud', 'urgDisCloud', 'finConfirmed', 'finCorrected', 'callTriage', 'callShadow', 'callCue', 'callDraft', 'baseTriage', 'baseDraft', 'costMicro', 'baseCostMicro', 'neverSent', 'afterSent', 'afterDiffered', 'afterUrgRaised', 'afterRevised'])
+        && n.keys().hasAll(['v', 'reviewed', 'localOnly', 'byNanoV', 'byNanoU', 'byCloud', 'triAgNanoV', 'triAgNanoU', 'triAgCloud', 'urgAgNanoV', 'urgDisNanoV', 'urgAgNanoU', 'urgDisNanoU', 'urgAgCloud', 'urgDisCloud', 'finConfirmed', 'finCorrected', 'callTriage', 'callShadow', 'callCue', 'callDraft', 'baseTriage', 'baseDraft', 'costMicro', 'baseCostMicro', 'neverSent', 'afterSent', 'afterDiffered', 'afterUrgRaised', 'afterRevised'])
+        && n.v == 1
+        && hc0(n)
+        && hc1(n)
+        && hc2(n)
+        && hc3(n);
+    }
+    function hoursUpdateOk(n, o) {
+      return n.keys().hasOnly(['v', 'reviewed', 'localOnly', 'byNanoV', 'byNanoU', 'byCloud', 'triAgNanoV', 'triAgNanoU', 'triAgCloud', 'urgAgNanoV', 'urgDisNanoV', 'urgAgNanoU', 'urgDisNanoU', 'urgAgCloud', 'urgDisCloud', 'finConfirmed', 'finCorrected', 'callTriage', 'callShadow', 'callCue', 'callDraft', 'baseTriage', 'baseDraft', 'costMicro', 'baseCostMicro', 'neverSent', 'afterSent', 'afterDiffered', 'afterUrgRaised', 'afterRevised'])
+        && n.v == 1
+        && hu0(n, o)
+        && hu1(n, o)
+        && hu2(n, o)
+        && hu3(n, o);
+    }
+    function dc0(n) {
+      return n.drShownDev is int && n.drShownDev >= 0 && n.drShownDev <= 240
+        && n.drShownCloud is int && n.drShownCloud >= 0 && n.drShownCloud <= 240
+        && n.drCopiedDev is int && n.drCopiedDev >= 0 && n.drCopiedDev <= 240
+        && n.drCopiedCloud is int && n.drCopiedCloud >= 0 && n.drCopiedCloud <= 240
+        && n.drLightDev is int && n.drLightDev >= 0 && n.drLightDev <= 240
+        && n.drLightCloud is int && n.drLightCloud >= 0 && n.drLightCloud <= 240
+        && n.drRegenDev is int && n.drRegenDev >= 0 && n.drRegenDev <= 960
+        && n.drRegenCloud is int && n.drRegenCloud >= 0 && n.drRegenCloud <= 960;
+    }
+    function dc1(n) {
+      return n.latDev0 is int && n.latDev0 >= 0 && n.latDev0 <= 240
+        && n.latDev1 is int && n.latDev1 >= 0 && n.latDev1 <= 240
+        && n.latDev2 is int && n.latDev2 >= 0 && n.latDev2 <= 240
+        && n.latDev3 is int && n.latDev3 >= 0 && n.latDev3 <= 240
+        && n.latDev4 is int && n.latDev4 >= 0 && n.latDev4 <= 240
+        && n.latDev5 is int && n.latDev5 >= 0 && n.latDev5 <= 240
+        && n.latDev6 is int && n.latDev6 >= 0 && n.latDev6 <= 240
+        && n.latDev7 is int && n.latDev7 >= 0 && n.latDev7 <= 240;
+    }
+    function dc2(n) {
+      return n.latDev8 is int && n.latDev8 >= 0 && n.latDev8 <= 240
+        && n.latCloud0 is int && n.latCloud0 >= 0 && n.latCloud0 <= 240
+        && n.latCloud1 is int && n.latCloud1 >= 0 && n.latCloud1 <= 240
+        && n.latCloud2 is int && n.latCloud2 >= 0 && n.latCloud2 <= 240
+        && n.latCloud3 is int && n.latCloud3 >= 0 && n.latCloud3 <= 240
+        && n.latCloud4 is int && n.latCloud4 >= 0 && n.latCloud4 <= 240
+        && n.latCloud5 is int && n.latCloud5 >= 0 && n.latCloud5 <= 240
+        && n.latCloud6 is int && n.latCloud6 >= 0 && n.latCloud6 <= 240;
+    }
+    function dc3(n) {
+      return n.latCloud7 is int && n.latCloud7 >= 0 && n.latCloud7 <= 240
+        && n.latCloud8 is int && n.latCloud8 >= 0 && n.latCloud8 <= 240;
+    }
+    function du0(n, o) {
+      return n.drShownDev is int && n.drShownDev >= o.drShownDev && n.drShownDev - o.drShownDev <= 240
+        && n.drShownCloud is int && n.drShownCloud >= o.drShownCloud && n.drShownCloud - o.drShownCloud <= 240
+        && n.drCopiedDev is int && n.drCopiedDev >= o.drCopiedDev && n.drCopiedDev - o.drCopiedDev <= 240
+        && n.drCopiedCloud is int && n.drCopiedCloud >= o.drCopiedCloud && n.drCopiedCloud - o.drCopiedCloud <= 240
+        && n.drLightDev is int && n.drLightDev >= o.drLightDev && n.drLightDev - o.drLightDev <= 240
+        && n.drLightCloud is int && n.drLightCloud >= o.drLightCloud && n.drLightCloud - o.drLightCloud <= 240
+        && n.drRegenDev is int && n.drRegenDev >= o.drRegenDev && n.drRegenDev - o.drRegenDev <= 960
+        && n.drRegenCloud is int && n.drRegenCloud >= o.drRegenCloud && n.drRegenCloud - o.drRegenCloud <= 960;
+    }
+    function du1(n, o) {
+      return n.latDev0 is int && n.latDev0 >= o.latDev0 && n.latDev0 - o.latDev0 <= 240
+        && n.latDev1 is int && n.latDev1 >= o.latDev1 && n.latDev1 - o.latDev1 <= 240
+        && n.latDev2 is int && n.latDev2 >= o.latDev2 && n.latDev2 - o.latDev2 <= 240
+        && n.latDev3 is int && n.latDev3 >= o.latDev3 && n.latDev3 - o.latDev3 <= 240
+        && n.latDev4 is int && n.latDev4 >= o.latDev4 && n.latDev4 - o.latDev4 <= 240
+        && n.latDev5 is int && n.latDev5 >= o.latDev5 && n.latDev5 - o.latDev5 <= 240
+        && n.latDev6 is int && n.latDev6 >= o.latDev6 && n.latDev6 - o.latDev6 <= 240
+        && n.latDev7 is int && n.latDev7 >= o.latDev7 && n.latDev7 - o.latDev7 <= 240;
+    }
+    function du2(n, o) {
+      return n.latDev8 is int && n.latDev8 >= o.latDev8 && n.latDev8 - o.latDev8 <= 240
+        && n.latCloud0 is int && n.latCloud0 >= o.latCloud0 && n.latCloud0 - o.latCloud0 <= 240
+        && n.latCloud1 is int && n.latCloud1 >= o.latCloud1 && n.latCloud1 - o.latCloud1 <= 240
+        && n.latCloud2 is int && n.latCloud2 >= o.latCloud2 && n.latCloud2 - o.latCloud2 <= 240
+        && n.latCloud3 is int && n.latCloud3 >= o.latCloud3 && n.latCloud3 - o.latCloud3 <= 240
+        && n.latCloud4 is int && n.latCloud4 >= o.latCloud4 && n.latCloud4 - o.latCloud4 <= 240
+        && n.latCloud5 is int && n.latCloud5 >= o.latCloud5 && n.latCloud5 - o.latCloud5 <= 240
+        && n.latCloud6 is int && n.latCloud6 >= o.latCloud6 && n.latCloud6 - o.latCloud6 <= 240;
+    }
+    function du3(n, o) {
+      return n.latCloud7 is int && n.latCloud7 >= o.latCloud7 && n.latCloud7 - o.latCloud7 <= 240
+        && n.latCloud8 is int && n.latCloud8 >= o.latCloud8 && n.latCloud8 - o.latCloud8 <= 240;
+    }
+    function detailCreateOk(n) {
+      return n.keys().hasOnly(['v', 'drShownDev', 'drShownCloud', 'drCopiedDev', 'drCopiedCloud', 'drLightDev', 'drLightCloud', 'drRegenDev', 'drRegenCloud', 'latDev0', 'latDev1', 'latDev2', 'latDev3', 'latDev4', 'latDev5', 'latDev6', 'latDev7', 'latDev8', 'latCloud0', 'latCloud1', 'latCloud2', 'latCloud3', 'latCloud4', 'latCloud5', 'latCloud6', 'latCloud7', 'latCloud8'])
+        && n.keys().hasAll(['v', 'drShownDev', 'drShownCloud', 'drCopiedDev', 'drCopiedCloud', 'drLightDev', 'drLightCloud', 'drRegenDev', 'drRegenCloud', 'latDev0', 'latDev1', 'latDev2', 'latDev3', 'latDev4', 'latDev5', 'latDev6', 'latDev7', 'latDev8', 'latCloud0', 'latCloud1', 'latCloud2', 'latCloud3', 'latCloud4', 'latCloud5', 'latCloud6', 'latCloud7', 'latCloud8'])
+        && n.v == 1
+        && dc0(n)
+        && dc1(n)
+        && dc2(n)
+        && dc3(n);
+    }
+    function detailUpdateOk(n, o) {
+      return n.keys().hasOnly(['v', 'drShownDev', 'drShownCloud', 'drCopiedDev', 'drCopiedCloud', 'drLightDev', 'drLightCloud', 'drRegenDev', 'drRegenCloud', 'latDev0', 'latDev1', 'latDev2', 'latDev3', 'latDev4', 'latDev5', 'latDev6', 'latDev7', 'latDev8', 'latCloud0', 'latCloud1', 'latCloud2', 'latCloud3', 'latCloud4', 'latCloud5', 'latCloud6', 'latCloud7', 'latCloud8'])
+        && n.v == 1
+        && du0(n, o)
+        && du1(n, o)
+        && du2(n, o)
+        && du3(n, o);
+    }
+    function policyOk(p) {
+      return p.keys().hasOnly(['tau', 'shadowRate', 'window', 'updatedBy', 'updatedAt'])
+        && p.keys().hasAll(['tau', 'shadowRate', 'window', 'updatedBy', 'updatedAt'])
+        && p.tau is number && p.tau >= 0.8 && p.tau <= 0.97
+        && p.shadowRate is number && p.shadowRate >= 0.05 && p.shadowRate <= 0.5
+        && p.window is int && p.window >= 50 && p.window <= 500
+        && p.updatedBy == request.auth.uid
+        && p.updatedAt == request.time;
+    }
+    // END GENERATED BLOCK
+
+    // An hour key, yyyymmddHH in UTC, for an hour that starts at most 30 days back and at most one
+    // hour ahead (clock skew). timestamp.date refuses dates that don't exist, such as Feb 30.
+    function hourStart(h) {
+      return timestamp.date(int(h[0:4]), int(h[4:6]), int(h[6:8])) + duration.value(int(h[8:10]), 'h');
+    }
+    function hourOk(h) {
+      return h.matches('^20[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])$')
+        && hourStart(h) >= request.time - duration.value(30, 'd')
+        && hourStart(h) <= request.time + duration.value(1, 'h');
+    }
+
+    // The current-team pointer: the user's own, holding only an ID shape (their own uid for the
+    // sandbox, or a real team's 20-character ID), never anything that could carry text.
+    match /users/{u} {
+      allow get: if signedIn() && u == uid();
+      allow create, update: if signedIn() && u == uid()
+        && request.resource.data.keys().hasOnly(['teamId', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['teamId', 'updatedAt'])
+        && request.resource.data.teamId is string
+        && (request.resource.data.teamId == uid() || realTeamId(request.resource.data.teamId))
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && u == uid();
+    }
+
+    match /teams/{t} {
+      allow get: if isMember(t);
+      // Created once, in one batch with its lead's membership: a sandbox by its own user, a real
+      // team only by a Google user. No updates or deletes in v1.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'createdBy', 'createdAt', 'sandbox'])
+        && request.resource.data.keys().hasAll(['name', 'createdBy', 'createdAt', 'sandbox'])
+        && nameOk(request.resource.data.name, 60)
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.createdAt == request.time
+        && ((request.resource.data.sandbox == true && t == uid())
+            || (request.resource.data.sandbox == false && isGoogle() && realTeamId(t)))
+        && getAfter(memberPath(t, uid())).data.role == 'lead';
+      allow update, delete: if false;
+
+      match /members/{m} {
+        allow read: if isMember(t);
+        // Self only, and the lead only in the batch that creates the team: the team must not exist
+        // before the batch and must name this user as its creator after it. No one can update a
+        // membership, so no one can grant a role, their own included.
+        allow create: if signedIn() && m == uid()
+          && request.resource.data.joinedAt == request.time
+          && nameOk(request.resource.data.name, 40)
+          && request.resource.data.keys().hasOnly(['role', 'joinedAt', 'name'])
+          && request.resource.data.keys().hasAll(['role', 'joinedAt', 'name'])
+          && request.resource.data.role == 'lead'
+          && !exists(teamPath(t))
+          && getAfter(teamPath(t)).data.createdBy == uid();
+        allow update: if false;
+      }
+
+      // Hourly counts: members add to them, increase only and within each key's cap, in an hour no
+      // more than 30 days back or one hour ahead. Nobody deletes them.
+      match /hours/{h} {
+        allow read: if isMember(t);
+        allow create: if isMember(t) && hourOk(h) && hoursCreateOk(request.resource.data);
+        allow update: if isMember(t) && hourOk(h) && hoursUpdateOk(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      match /hourDetail/{h} {
+        allow read: if isMember(t);
+        allow create: if isMember(t) && hourOk(h) && detailCreateOk(request.resource.data);
+        allow update: if isMember(t) && hourOk(h) && detailUpdateOk(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      // Each device's flush receipt (D-27), written in the same batch as each hour document: its
+      // seq rises by exactly 1, so a batch that already committed is denied as a whole when it is
+      // sent again. A receipt belongs to one uid. Reading one that doesn't exist yet is allowed, so
+      // a device can tell "absent" from "denied".
+      match /clients/{c} {
+        allow get: if isMember(t) && (resource == null || resource.data.uid == uid());
+        allow list: if isMember(t);
+        allow create: if isMember(t) && c.matches('^[A-Za-z0-9_-]{16,40}$')
+          && request.resource.data.keys().hasOnly(['uid', 'seq'])
+          && request.resource.data.keys().hasAll(['uid', 'seq'])
+          && request.resource.data.uid == uid()
+          && request.resource.data.seq == 1;
+        allow update: if isMember(t) && resource.data.uid == uid()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seq'])
+          && request.resource.data.seq == resource.data.seq + 1;
+        allow delete: if false;
+      }
+    }
+  }
+}
