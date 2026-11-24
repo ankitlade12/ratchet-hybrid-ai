@@ -1199,8 +1199,25 @@ async function openPrivacy(ctx: Ctx, path = '/app/privacy'): Promise<Page> {
   return page;
 }
 
+// A reader reaches the privacy page from the page before it: in the panel through the Menu, in a tab
+// through the count record's link. Its strip then prints the on-device state that page learned, with
+// the Menu where it sat (04-UI-SPEC A7). The same page after a cold load has nothing to print.
+async function arrivePrivacy(ctx: Ctx): Promise<Page> {
+  const page = await openDashboard(ctx, {
+    identity: ANON,
+    docs: sandbox(LEAD_UID, WEEK, WEEK_DETAILS),
+  });
+  await live(page);
+  await expect(strip(page)).toContainText('On-device AI not available here');
+  if (ctx.v.panel) await navigate(page, ctx, 'Privacy');
+  else await record(page).getByRole('link', { name: 'What Ratchet stores where' }).click();
+  await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
+  await expect(strip(page)).toContainText('On-device AI not available here');
+  return page;
+}
+
 states('SS4-33', 'privacy, tab', [T_LIGHT, T_DARK, W_LIGHT, W_DARK], async (ctx) => {
-  const page = await openPrivacy(ctx);
+  const page = await arrivePrivacy(ctx);
   await expect(page.locator('.privacy-updated')).toHaveText(
     /^Updated [A-Z][a-z]{2} \d{1,2}, 2026\.$/,
   );
@@ -1210,9 +1227,8 @@ states('SS4-33', 'privacy, tab', [T_LIGHT, T_DARK, W_LIGHT, W_DARK], async (ctx)
   await ctx.shot(page, 'terms', { focus: section(page, 'Google’s terms for cloud answers') });
   await ctx.shot(page, 'end', { focus: section(page, 'What you can do'), block: 'end' });
 });
-
 states('SS4-34', 'privacy in the panel', PANEL, async (ctx) => {
-  const page = await openPrivacy(ctx);
+  const page = await arrivePrivacy(ctx);
   await ctx.shot(page, 'top');
   await ctx.shot(page, 'device', { focus: page.locator('#on-this-device') });
   await ctx.shot(page, 'firestore', { focus: page.locator('#firestore') });
@@ -1220,8 +1236,11 @@ states('SS4-34', 'privacy in the panel', PANEL, async (ctx) => {
   await ctx.shot(page, 'terms', { focus: section(page, 'Google’s terms for cloud answers') });
   await ctx.shot(page, 'who', { focus: section(page, 'Who processes data') });
   await ctx.shot(page, 'end', { focus: section(page, 'What you can do'), block: 'end' });
+  // The same page after a cold load: nothing has looked at Nano, so the strip prints no state.
+  const cold = await openPrivacy(ctx);
+  await expect(strip(cold)).toHaveText(/^Ratchet\s+Menu$/, { useInnerText: true });
+  await ctx.shot(cold, 'cold-top');
 });
-
 states('SS4-35', 'privacy at #gemini', FOUR, async (ctx) => {
   const page = await openPrivacy(ctx, '/app/privacy#gemini');
   await expect(page.locator('#gemini')).toHaveAttribute('data-targeted', 'true');
