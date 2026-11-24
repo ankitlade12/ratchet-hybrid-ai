@@ -67,15 +67,17 @@ export type IdbTicketStore = TicketStore & {
   // text and its device prompt, and (plan 03-13) the draft's text: the agent's edit, the text of
   // every draft.delta and draft.done in the log and the snapshot's draft. It sets purged, only when
   // the row is finalized, has no jobs row and is current on no surface, all checked in the one
-  // transaction that blanks it. True when this call removed text; false, with nothing changed,
-  // otherwise. The log's events, who drafted and when, the ledger, the labels and Changed after
-  // review's items stay (D-24).
-  purge(ticketId: string): Promise<boolean>;
+  // transaction that blanks it, and (T-03-48) no page shows it: `shown` holds the tickets the pages'
+  // shown-ticket locks name, read just before. True when this call removed text; false, with
+  // nothing changed, otherwise. The log's events, who drafted and when, the ledger, the labels and
+  // Changed after review's items stay (D-24).
+  purge(ticketId: string, shown?: ReadonlySet<string>): Promise<boolean>;
   // The finalized tickets whose text is still on this device, for the sweep at boot.
   retained(): Promise<string[]>;
   // Deletes the oldest finalized rows that no surface shows and no job needs until at most `max`
-  // rows remain, and returns their IDs. An open row, a current one or one with a jobs row stays.
-  enforceCap(max: number): Promise<string[]>;
+  // rows remain, and returns their IDs. An open row, a current one, one a page shows (`shown`) or
+  // one with a jobs row stays.
+  enforceCap(max: number, shown?: ReadonlySet<string>): Promise<string[]>;
   // Plan 03-13 (D-02): keeps the agent's edit of the draft and when it was made; null clears it.
   saveDraftEdit(ticketId: string, text: string | null, at: number): Promise<void>;
   // Plan 03-13 (D-19, D-24): appends one Copy to the row's history.
@@ -241,7 +243,7 @@ export function createIdbTicketStore(
       }
       return rows;
     },
-    async purge(ticketId) {
+    async purge(ticketId, shown) {
       const tx: RetentionTx = db.transaction(['tickets', 'jobs', 'meta'], 'readwrite');
       void tx.done.catch(() => {});
       const tickets = tx.objectStore('tickets');
@@ -250,6 +252,7 @@ export function createIdbTicketStore(
         row !== undefined &&
         row.state === 'finalized' &&
         keepsText(row) &&
+        shown?.has(ticketId) !== true &&
         (await tx.objectStore('jobs').index('ticketId').count(ticketId)) === 0 &&
         !(await currentIds(tx)).has(ticketId);
       if (removable) await tickets.put({ ...blanked(row), updatedAt: clock.now() });
@@ -269,7 +272,7 @@ export function createIdbTicketStore(
       return ids;
     },
     // Walks the createdAt index from the oldest row, in one transaction with the checks.
-    async enforceCap(max) {
+    async enforceCap(max, shown) {
       const tx: RetentionTx = db.transaction(['tickets', 'jobs', 'meta'], 'readwrite');
       void tx.done.catch(() => {});
       const tickets = tx.objectStore('tickets');
@@ -285,6 +288,7 @@ export function createIdbTicketStore(
             row !== undefined &&
             row.state === 'finalized' &&
             !current.has(row.id) &&
+            shown?.has(row.id) !== true &&
             (await jobs.count(row.id)) === 0
           ) {
             await cursor.delete();

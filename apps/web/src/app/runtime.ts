@@ -139,6 +139,8 @@ export type RuntimeParts = {
   visibility?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
   // The Web Locks that cap cloud jobs across pages; the page uses navigator.locks.
   locks?: LockManagerLike;
+  // The shared Web Locks that mark the tickets the pages show (T-03-48); navigator.locks by default.
+  shownLocks?: ShownLocks;
   // The polite live region (§15.4); the page uses the shared one.
   announce?: (message: string) => void;
   // Where Copy draft writes (plan 03-12); the page uses navigator.clipboard.
@@ -223,6 +225,19 @@ export type WorkspaceRuntime = {
 };
 
 const report = reportFailure;
+
+// Each page holds a shared Web Lock named for the ticket it shows, for as long as it shows it, and
+// the browser drops it when the page goes, so retention can ask which tickets any page shows right
+// now (T-03-48): two tabs share one current:tab record, but each holds its own lock.
+export const SHOWN_LOCK_PREFIX = 'ratchet:shown:';
+export type ShownLocks = {
+  request<T>(
+    name: string,
+    options: { mode: 'shared' },
+    callback: (lock: unknown) => Promise<T>,
+  ): Promise<T>;
+  query(): Promise<{ held?: { name?: string }[] }>;
+};
 
 type CurrentTicket = { id: string; text: string; localOnly: boolean };
 
@@ -363,6 +378,46 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   // finished tickets; and the retention pass in flight, so passes run one at a time.
   const retained = new Set<string>();
   let retiring: Promise<unknown> = Promise.resolve();
+  // This page's shown-ticket lock (T-03-48): the ticket it marks, how to let it go, and the last
+  // release, which settles once the browser has dropped that lock.
+  const shownLocks: ShownLocks | null =
+    parts.shownLocks ?? (typeof navigator === 'undefined' ? null : (navigator.locks ?? null));
+  let shownId: string | null = null;
+  let letGo: (() => void) | null = null;
+  let held: Promise<unknown> = Promise.resolve();
+  let released: Promise<unknown> = Promise.resolve();
+
+  // Marks the ticket this page shows now, or none, and lets go of the one it showed before.
+  function markShown(id: string | null): void {
+    if (id === shownId) return;
+    letGo?.();
+    letGo = null;
+    released = held;
+    shownId = id;
+    if (id === null || shownLocks === null) {
+      held = Promise.resolve();
+      return;
+    }
+    const kept = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    held = shownLocks
+      .request(SHOWN_LOCK_PREFIX + id, { mode: 'shared' }, () => kept)
+      .catch((error: unknown) => report('shown ticket lock', error));
+  }
+
+  // The tickets any page of this origin shows right now, once this page's last let-go has landed.
+  async function shownTickets(): Promise<Set<string>> {
+    if (shownLocks === null) return new Set();
+    await released;
+    const snapshot = await shownLocks.query();
+    return new Set(
+      (snapshot.held ?? [])
+        .map((lock) => lock.name ?? '')
+        .filter((name) => name.startsWith(SHOWN_LOCK_PREFIX))
+        .map((name) => name.slice(SHOWN_LOCK_PREFIX.length)),
+    );
+  }
 
   function setOnDevice(next: Partial<OnDeviceFacts>): void {
     onDevice.value = { ...onDevice.peek(), ...next };
@@ -827,7 +882,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       const gone: string[] = [];
       for (const id of batch) {
         try {
-          if (await write(() => tickets.purge(id))) {
+          const shown = await shownTickets();
+          if (await write(() => tickets.purge(id, shown))) {
             retained.delete(id);
             gone.push(id);
           } else if (await stillHeld(id)) {
@@ -841,7 +897,8 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       }
       let evicted: string[] = [];
       try {
-        evicted = await write(() => tickets.enforceCap(TICKET_CAP));
+        const shown = await shownTickets();
+        evicted = await write(() => tickets.enforceCap(TICKET_CAP, shown));
       } catch (error) {
         report('ticket cap', error);
       }
@@ -867,6 +924,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
   function show(row: TicketRow): void {
     const restored = restoredView(row, working.has(row.id));
     current = { id: row.id, text: row.text, localOnly: restored.localOnly };
+    markShown(row.id);
     view.value = restored;
   }
 
@@ -1138,6 +1196,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       };
       const createdAt = parts.clock.now();
       current = ticket;
+      markShown(ticket.id);
       view.value = initView({ ...ticket, source: input.source, createdAt });
       try {
         // The row exists before the router writes its first send or snapshot to it.
@@ -1180,6 +1239,7 @@ export async function createWorkspaceRuntime(parts: RuntimeParts): Promise<Works
       saveEdit();
       const previous = current?.id ?? null;
       current = null;
+      markShown(null);
       view.value = null;
       write(() => tickets.setCurrent(surface, null)).catch((error: unknown) =>
         report('current ticket save', error),

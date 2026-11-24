@@ -398,7 +398,9 @@ export default function Workspace() {
         }}
         onFocusNotice={(id) => setFocusRequest({ id })}
       />
-      <main class="workspace">
+      {/* Never translated (security audit N-9): Chrome's opt-in "Always translate" would send the
+          ticket text, its fields and the draft to Google's translator. Ratchet is English-only. */}
+      <main class="workspace" translate={false}>
         <h1 class="visually-hidden">Ratchet Workspace</h1>
         <NoticeStack
           notices={notices}

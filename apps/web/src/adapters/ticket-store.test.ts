@@ -440,6 +440,36 @@ describe('Copy history on the row (D-24, WORK-09)', () => {
 // finalized, no job needs it and no surface shows it, and never sooner. One transaction over
 // tickets, jobs and meta checks all three before blanking. The store keeps at most 500 rows.
 describe('text retention (D-13)', () => {
+  // T-03-48: a ticket a page shows, by its shown-ticket lock, is never blanked or evicted, whatever
+  // the surfaces' current records say.
+  test('a ticket a page shows keeps its text and its row, whatever current:<surface> names', async () => {
+    const db = await database();
+    const store = createIdbTicketStore(db, clock);
+    await store.createTicket(ticket('T1'));
+    await store.appendEvent('T1', {
+      v: 1,
+      ticketId: 'T1',
+      seq: 0,
+      at: 2_000,
+      type: 'finalized',
+      reason: 'confirmed',
+      label: {
+        category: 'wrong_item',
+        urgency: 'low',
+        sentiment: 'neutral',
+        order_id: '',
+        product: 'coat',
+        customer_name: '',
+        amount: '',
+      },
+    });
+    expect(await store.purge('T1', new Set(['T1']))).toBe(false);
+    expect(await store.enforceCap(0, new Set(['T1']))).toEqual([]);
+    expect((await store.ticket('T1'))?.text).not.toBe('');
+    expect(await store.purge('T1', new Set(['T2']))).toBe(true);
+    expect(await store.enforceCap(0, new Set())).toEqual(['T1']);
+  });
+
   const REVIEW_KEY = 'review:T1:7';
 
   // A finalized ticket with a log, a ledger entry, a routing snapshot that kept its device prompt,

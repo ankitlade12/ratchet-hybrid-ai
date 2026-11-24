@@ -181,6 +181,30 @@ test('the paste well, the draft editor and a field’s editor are never spellche
   );
 });
 
+// Security audit N-9: Chrome's opt-in "Always translate" would send what it translates to Google,
+// so the Workspace, the ticket text, its fields and the draft included, is never translated.
+test('the ticket text, the record and the draft sit in a part of the page that is never translated', async ({
+  page,
+}) => {
+  await script(page, {
+    availability: 'unavailable',
+    calls: [{ task: 'triage', tier: 'cloud', text: ANSWER, chunks: 2, delayMs: 50 }],
+  });
+  await page.goto('/app');
+  await page.getByLabel('Ticket text').fill(TICKET);
+  await page.getByRole('button', { name: /^Triage ticket/ }).click();
+  await draftDone(page);
+  const main = page.getByRole('main');
+  await expect(main).toHaveAttribute('translate', 'no');
+  for (const region of [
+    main.getByRole('region', { name: 'Ticket', exact: true }),
+    main.getByRole('region', { name: 'Triage' }),
+    main.getByRole('region', { name: 'Draft reply' }),
+  ]) {
+    await expect(region).toBeVisible();
+  }
+});
+
 // "Keep using the cloud" while a ticket is current: the card goes with the click and focus goes to
 // the record, as there is no paste well to take it (code review B WR-10).
 test('Keep using the cloud with a ticket open moves focus to the record, not the page', async ({

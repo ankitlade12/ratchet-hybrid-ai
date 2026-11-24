@@ -1087,6 +1087,38 @@ describe('text retention (D-13)', () => {
     await vi.waitFor(() => expect(runtime.recent.value[0]).toMatchObject({ id, removed: true }));
   });
 
+  // T-03-48: two tabs share one current:tab record, so the surfaces' records alone would let a
+  // second tab make the first tab's reviewed ticket lose its text while the first tab still shows
+  // it. Each page's shown-ticket lock keeps it until no page shows it.
+  test('a ticket another tab still shows keeps its text when this tab moves on; it goes once no tab shows it', async () => {
+    const { runtime: first, db } = await runtimeWith('unavailable');
+    const store = createIdbTicketStore(db, first.clock);
+    const id = await first.startTicket({
+      text: TICKET,
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await confirm(first);
+    await first.eventsSettled(id);
+    // A second tab opens on the same surface, shows the same current ticket, then starts another,
+    // so current:tab names the second tab's new ticket.
+    const { runtime: second } = await runtimeWith('unavailable', { reopen: db.name });
+    expect(shown(second).ticketId).toBe(id);
+    await second.startTicket({
+      text: 'Wrong size\nHi, the boots I ordered are a size too small.',
+      source: { kind: 'paste' },
+      localOnly: false,
+    });
+    await second.eventsSettled();
+    await settle();
+    expect(await store.ticket(id)).toMatchObject({ text: TICKET, purged: false });
+    // The first tab moves on too: no page shows the ticket, so its text goes.
+    first.newTicket();
+    await vi.waitFor(async () =>
+      expect(await store.ticket(id)).toMatchObject({ text: '', purged: true }),
+    );
+  });
+
   test('a ticket not yet reviewed keeps its text after the agent moves on', async () => {
     const { runtime, db } = await runtimeWith('unavailable');
     const store = createIdbTicketStore(db, runtime.clock);
