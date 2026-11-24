@@ -55,8 +55,8 @@ describe('P1: the frame', () => {
   });
 
   test('"Updated {copyDate}." follows it, as a date a reader can parse', () => {
-    expect(html).toContain('<time datetime="2026-11-25">Nov 25, 2026</time>');
-    expect(words(html)).toContain('Updated Nov 25, 2026.');
+    expect(html).toContain('<time datetime="2026-11-24">Nov 24, 2026</time>');
+    expect(words(html)).toContain('Updated Nov 24, 2026.');
   });
 });
 

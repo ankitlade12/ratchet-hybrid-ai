@@ -97,6 +97,8 @@
 
 .notice p {
   margin: 0;
+  /* 34 sizes of the notice's own font: about 72 characters at 13px or at 15px. */
+  max-inline-size: 34em;
 }
 
 .notice strong {
@@ -130,6 +132,11 @@
   background: var(--color-critical-field);
   border: 1px solid var(--color-critical-mark);
   color: var(--color-ink);
+}
+
+/* In the entry chunk's stylesheet, because a chunk that failed to load never brings its own (E12). */
+.notice-critical .notice-first {
+  color: var(--color-critical-ink);
 }
 
 /* Buttons (§9.1): 32px in the panel, 36px in the tab, square corners, a verb and an object. */
@@ -255,6 +262,7 @@
 
 .inline-confirm-question {
   margin: 0;
+  max-width: calc(34 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }

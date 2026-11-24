@@ -112,6 +112,13 @@
   gap: var(--space-2);
 }
 
+/* The reason Triage is off belongs to the button above it, not to the Local only switch beside it:
+   under the button, at its right edge (GSD UI audit item 4). */
+.paste-well > .disabled-reason {
+  justify-self: end;
+  text-align: end;
+}
+
 /* W3: the hint lines under the samples (amendment A4), aligned with the card's text. */
 .start-hints {
   display: grid;

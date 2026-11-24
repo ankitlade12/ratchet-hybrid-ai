@@ -115,7 +115,7 @@ export function snippet(text: string): string {
 // S2, trust on this device: each row reads as the receipt's trust does; drafts are "learning"
 // until trusted (§17.3).
 export function trustRowText(group: FieldGroup, numbers: TrustNumbers, tau: number): string {
-  if (group === 'draft' && numbers.n > 0 && !numbers.trusted) {
+  if (group === 'draft' && !numbers.trusted) {
     return `Nano’s drafts: learning (n=${formatCount(numbers.n)})`;
   }
   return trustText(numbers, tau);

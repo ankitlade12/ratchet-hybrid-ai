@@ -71,3 +71,76 @@ describe('the craft floor: no coloured side stripe above 1px', () => {
     expect(bars).toEqual([]);
   });
 });
+
+// The measure of small reading text is set in font-size units. `ch` counts this face's zero, which is
+// wider than its average letter, so "65ch" and "72ch" set 86 to 96 characters a line at 13px and 15px
+// (GSD UI audit item 3; UI-SPEC amendment A18 measured the editor the same way). 34 sizes hold about
+// 72 characters of Public Sans a line, 31 about 65. Each cap here reads the rule that sets it.
+const CAPS: readonly [file: string, selector: string, declaration: string][] = [
+  ['workspace/receipt.css', '.explainer-block', 'max-width: calc(34 * var(--text-sm))'],
+  ['workspace/draft-card.css', '.draft-explainer p', 'max-width: calc(34 * var(--text-sm))'],
+  ['settings/settings.css', '.settings-line', 'max-width: calc(31 * var(--text-sm))'],
+  ['settings/settings.css', '.bank-row-snippet', 'max-width: calc(31 * var(--text-sm))'],
+  ['settings/settings.css', '.policy-row-text', 'max-width: calc(31 * var(--text-sm))'],
+  ['workspace/on-device-card.css', '.on-device-body', 'max-width: calc(31 * var(--text-sm))'],
+  ['dashboard/charts.css', '.timeline-summary', 'max-width: calc(34 * var(--text-sm))'],
+  ['dashboard/dashboard.css', '.dashboard-line', 'max-width: calc(34 * var(--text-sm))'],
+  ['privacy/privacy.css', '.privacy-lede', 'max-width: calc(34 * var(--text-md))'],
+  ['privacy/privacy.css', '.privacy-sources', 'max-width: calc(34 * var(--text-sm))'],
+  [
+    'privacy/privacy.css',
+    '.privacy-prose',
+    'grid-template-columns: minmax(0, calc(34 * var(--text-md)))',
+  ],
+  ['styles/app.css', '.notice p', 'max-inline-size: 34em'],
+  ['styles/app.css', '.inline-confirm-question', 'max-width: calc(34 * var(--text-sm))'],
+];
+
+describe('the craft floor: small reading text is measured in font-size units', () => {
+  it.each(CAPS)('%s %s sets %s', (file, selector, declaration) => {
+    const rule = ALL.find((each) => each.file === file && each.selector.includes(selector));
+    expect(rule, `${file} ${selector}`).toBeDefined();
+    expect(rule?.body.replace(/\s+/g, ' ')).toContain(declaration);
+    expect(rule?.body).not.toMatch(/\d\s*ch\b/);
+  });
+
+  // Phase 4's own surfaces and the shared controls. Four Phase 3 rules (the front door's entry text,
+  // Local only's helper, the ticket text and the teaching card) still set a measure in ch; the GSD UI
+  // audit's item 3 did not name them, so they wait for the next Workspace pass (deferred-items.md).
+  it('leaves no rule of the dashboard, team, privacy and shared UI that sets a measure in ch', () => {
+    const own = /^(?:dashboard|team|privacy|ui|styles)\//;
+    const inCh = ALL.filter(
+      (rule) =>
+        own.test(rule.file) &&
+        /font-size\s*:\s*var\(--text-(?:sm|md)\)/.test(rule.body) &&
+        /(?:max-(?:width|inline-size)|minmax\(0,)\s*:?\s*\d+ch\b/.test(rule.body),
+    ).map((rule) => `${rule.file}: ${rule.selector}`);
+    expect(inCh).toEqual([]);
+  });
+});
+
+// A dialog has an edge of its own: over the dimmed page in the dark theme its box would otherwise
+// lose its boundary (GSD UI audit item 6). The picker and the popovers carry the same outline, and
+// the sign-out dialog is the clear-bank dialog's twin (04-UI-SPEC T11).
+describe('the craft floor: the dialogs have an edge', () => {
+  it.each([
+    ['settings/settings.css', '.clear-dialog'],
+    ['team/team-page.css', '.team-dialog'],
+  ])('%s %s draws the 1px outline round the box', (file, selector) => {
+    const rule = ALL.find((each) => each.file === file && each.selector === selector);
+    expect(rule?.body).toMatch(/border\s*:\s*var\(--rule-outline\)/);
+    expect(rule?.body).not.toMatch(/border\s*:\s*0/);
+  });
+});
+
+// A failed chunk never loads its own stylesheet, so what its screen needs is in the entry chunk's.
+describe('the entry chunk carries the critical notice’s ink', () => {
+  it('sets the first sentence in critical ink in styles/app.css, not in a lazy stylesheet', () => {
+    const where = (file: string) =>
+      ALL.filter(
+        (rule) => rule.file === file && rule.selector === '.notice-critical .notice-first',
+      );
+    expect(where('styles/app.css')).toHaveLength(1);
+    expect(where('workspace/notice-stack.css')).toHaveLength(0);
+  });
+});

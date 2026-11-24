@@ -175,7 +175,10 @@ test('clearing the example bank: one dialog, nothing left behind, and trust rest
   await expect(bank.getByText('The example bank is already empty.', { exact: true })).toBeVisible();
   expect(await bankSize(page)).toBe(0);
   expect(await trustRecords(page)).toBe(0);
-  for (const row of await rows.all()) await expect(row).toContainText('no practice yet (n=0)');
+  // Triage and urgency have not practiced; Nano's drafts are learning (n=0), as the draft card says.
+  await expect(rows.nth(0)).toContainText('no practice yet (n=0)');
+  await expect(rows.nth(1)).toContainText('no practice yet (n=0)');
+  await expect(rows.nth(2)).toContainText('Nano’s drafts: learning (n=0)');
 
   // The Workspace says why trust restarted, and the next answer's meter starts again at n=0.
   await page.goto('/app');

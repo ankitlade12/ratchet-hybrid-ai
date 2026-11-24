@@ -9,9 +9,9 @@ import type { AuthKind } from '../team/auth-session.ts';
 import { formatCount, plural } from '../workspace/format.ts';
 import type { DeviceCounts } from './device-counts.ts';
 
-// {copyDate}: set at the copy review in plan 04-06; until then the planned day of that review
-// (04-UI-SPEC §18.4).
-export const COPY_DATE = { iso: '2026-11-25', text: 'Nov 25, 2026' } as const;
+// {copyDate} (04-UI-SPEC §18.4): the day the copy was last reviewed, set in plan 04-06's sweep. Change
+// it when the page's words change.
+export const COPY_DATE = { iso: '2026-11-24', text: 'Nov 24, 2026' } as const;
 
 export type PlaceId = 'on-this-device' | 'firestore' | 'gemini' | 'account';
 

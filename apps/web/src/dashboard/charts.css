@@ -92,7 +92,7 @@
 /* D4: the timeline. */
 .timeline-summary {
   margin: 0;
-  max-width: 65ch;
+  max-width: calc(34 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   text-wrap: pretty;
@@ -468,7 +468,7 @@
 
 .stat-tile-line {
   margin: 0;
-  max-width: 65ch;
+  max-width: calc(31 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-variant-numeric: tabular-nums lining-nums;

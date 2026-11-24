@@ -40,7 +40,7 @@
 
 .privacy-lede {
   margin: 0;
-  max-width: 72ch;
+  max-width: calc(34 * var(--text-md));
   font-size: var(--text-md);
   line-height: var(--leading-md);
   text-wrap: pretty;
@@ -175,7 +175,7 @@
 .inv-note p,
 .inv-aside p {
   margin: 0;
-  max-width: 72ch;
+  max-width: calc(34 * var(--text-sm));
   text-wrap: pretty;
 }
 
@@ -223,7 +223,7 @@
    column's own 15px, so the sources wrap where the sentence above them does). */
 .privacy-prose {
   display: grid;
-  grid-template-columns: minmax(0, 72ch);
+  grid-template-columns: minmax(0, calc(34 * var(--text-md)));
   gap: var(--space-2);
   margin-block-start: var(--space-5);
   padding-block-start: var(--space-5);
@@ -242,6 +242,7 @@
 }
 
 .privacy-sources {
+  max-width: calc(34 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   color: var(--color-ink-secondary);

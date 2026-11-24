@@ -26,7 +26,7 @@
 
 .draft-explainer p {
   margin: 0;
-  max-width: 72ch;
+  max-width: calc(34 * var(--text-sm));
 }
 
 .draft-editor,

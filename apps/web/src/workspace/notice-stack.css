@@ -1,15 +1,11 @@
-/* The notice stack (UI-SPEC W2, §9.7), tokens only. The notice primitives (fill, bar, padding) are
-   the shared ones in styles/app.css; this adds the stack's rhythm, the critical notice's first
-   sentence in critical ink, the second line at the label size, and the static action of a
-   fixture render. */
+/* The notice stack (UI-SPEC W2, §9.7), tokens only. The notice primitives (fill, outline, padding,
+   the critical notice's first sentence in critical ink) are the shared ones in styles/app.css; this
+   adds the stack's rhythm, the second line at the label size, and the static action of a fixture
+   render. */
 
 .notice-stack {
   display: grid;
   gap: var(--space-2);
-}
-
-.notice-critical .notice-first {
-  color: var(--color-critical-ink);
 }
 
 .notice-note {

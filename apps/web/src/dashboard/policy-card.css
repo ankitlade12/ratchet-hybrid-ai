@@ -14,7 +14,7 @@
 .policy-error p,
 .policy-note p {
   margin: 0;
-  max-width: 65ch;
+  max-width: calc(31 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   overflow-wrap: anywhere;

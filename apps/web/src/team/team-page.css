@@ -51,7 +51,7 @@
 .team-status,
 .team-next {
   margin: 0;
-  max-width: 65ch;
+  max-width: calc(34 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   text-wrap: pretty;
@@ -108,7 +108,7 @@
 .team-error p,
 .sign-in-error {
   margin: 0;
-  max-width: 65ch;
+  max-width: calc(31 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   color: var(--color-critical-ink);
@@ -127,7 +127,7 @@
   max-width: none;
   margin: auto;
   padding: var(--space-3);
-  border: 0;
+  border: var(--rule-outline);
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-ink);

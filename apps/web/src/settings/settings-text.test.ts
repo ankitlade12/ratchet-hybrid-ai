@@ -139,8 +139,9 @@ describe('the trust card (S2)', () => {
     expect(trustRowText('draft', trustNumbers({ n: 4, agree: 4, bound: 0.6 }, tau, 200), tau)).toBe(
       'Nano’s drafts: learning (n=4)',
     );
+    // At n=0 too, as the draft card says it (§17.3 reserves "learning" for draft trust).
     expect(trustRowText('draft', trustNumbers({ n: 0, agree: 0, bound: 0.1 }, tau, 200), tau)).toBe(
-      'no practice yet (n=0)',
+      'Nano’s drafts: learning (n=0)',
     );
     expect(
       trustRowText('draft', trustNumbers({ n: 120, agree: 119, bound: 0.95 }, tau, 200), tau),

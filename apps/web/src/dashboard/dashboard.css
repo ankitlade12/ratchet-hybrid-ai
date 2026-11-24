@@ -46,7 +46,7 @@
 
 .dashboard-line {
   margin: 0;
-  max-width: 65ch;
+  max-width: calc(34 * var(--text-sm));
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   color: var(--color-ink-secondary);
@@ -247,7 +247,7 @@
 /* D9's empty card, in place of D3 to D7. */
 .dashboard-empty-line {
   margin: 0;
-  max-width: 65ch;
+  max-width: calc(31 * var(--text-md));
   font-size: var(--text-md);
   line-height: var(--leading-md);
 }

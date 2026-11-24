@@ -152,7 +152,63 @@ test.describe('a Workspace chunk that fails to load', () => {
     await expect(page.getByLabel('Ticket text')).toHaveCount(0);
     expect(aborted).toBeGreaterThan(0);
   });
+
+  // The failed chunk's own stylesheet never loads, so the screen keeps what the entry chunk has: the
+  // strip, and the critical notice's field, outline and ink (finish polish, GSD UI audit item 2).
+  test('draws the strip and a critical notice, its first sentence in critical ink', async ({
+    page,
+  }) => {
+    await page.route(/\/assets\/workspace-[^/]*\.js(\?.*)?$/, (route) => route.abort());
+    await page.goto('/app');
+    await expect(page.getByRole('banner').getByText('Ratchet', { exact: true })).toBeVisible();
+    const notice = page.locator('.notice.notice-critical');
+    await expect(notice).toHaveAttribute('role', 'alert');
+    const first = notice.locator('.notice-first');
+    await expect(first).toHaveText('Ratchet couldn’t load this page.');
+    const style = await notice.evaluate((element) => {
+      const edge = getComputedStyle(element);
+      return {
+        outline: edge.borderTopWidth,
+        field: edge.backgroundColor,
+        ink: getComputedStyle(element.querySelector('.notice-first') as Element).color,
+      };
+    });
+    // --color-critical-field #FCE6E3 and --color-critical-ink #A8231B, in the light theme.
+    expect(style).toEqual({
+      outline: '1px',
+      field: 'rgb(252, 230, 227)',
+      ink: 'rgb(168, 35, 27)',
+    });
+    await expect(notice.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
+  });
 });
+
+// "Paste a ticket first." belongs to the Triage button above it, not to the Local only switch beside
+// it: it sits under the button, at its right edge (finish polish, GSD UI audit item 4).
+for (const viewport of [
+  { width: 360, height: 800 },
+  { width: 1280, height: 800 },
+]) {
+  test(`the reason Triage is off sits under the button at its right edge, at ${viewport.width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await script(page, { availability: 'available', calls: [] });
+    await page.goto(viewport.width < 900 ? '/app?surface=panel' : '/app');
+    const reason = page.getByText('Paste a ticket first.', { exact: true });
+    const button = page.getByRole('button', { name: /^Triage ticket/ });
+    // The row settles once the runtime has booted and the Local only switch is in it.
+    await expect(page.getByRole('switch', { name: 'Local only' })).toBeVisible();
+    await expect(reason).toBeVisible();
+    const [under, above] = [await reason.boundingBox(), await button.boundingBox()];
+    expect(under).not.toBeNull();
+    expect(above).not.toBeNull();
+    if (under === null || above === null) return;
+    expect(under.y).toBeGreaterThanOrEqual(above.y + above.height);
+    expect(Math.abs(under.x + under.width - (above.x + above.width))).toBeLessThanOrEqual(1);
+    expect(await reason.evaluate((element) => getComputedStyle(element).textAlign)).toBe('end');
+  });
+}
 
 // Chrome's Enhanced spell check sends what is typed in a spellchecked field to Google, so no field
 // that holds ticket text or a value read from it is ever spellchecked: the paste well, the draft

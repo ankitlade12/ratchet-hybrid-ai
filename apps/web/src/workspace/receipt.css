@@ -318,7 +318,7 @@
 .explainer-block {
   display: grid;
   gap: var(--space-1);
-  max-width: 72ch;
+  max-width: calc(34 * var(--text-sm));
 }
 
 .explainer-heading {
