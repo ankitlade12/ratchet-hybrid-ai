@@ -621,3 +621,31 @@ describe('the team’s notices, by route (T12, T13, E13 to E15, E21)', () => {
     expect(ids(shellNotices(gone, null))).toEqual(['membership-lost']);
   });
 });
+
+// T2's missed pickup (D-04): the side panel opened a sign-in tab and didn't pick up a session by
+// the time it came back into view.
+describe('“Signed in in another tab?” (T2, D-04)', () => {
+  const elsewhere = {
+    lost: null,
+    switched: false,
+    signedInElsewhere: true,
+    sandboxFailed: false,
+    retrying: false,
+    unreachable: false,
+  };
+
+  test('shows on Team as a neutral notice whose action reloads Ratchet', () => {
+    expect(only(shellNotices(state({ team: elsewhere, route: 'team' }), null))).toMatchObject({
+      id: 'signed-in-elsewhere',
+      tone: 'neutral',
+      first: 'Signed in in another tab?',
+      rest: 'Reload Ratchet to pick up your sign-in.',
+      action: 'reload',
+    });
+  });
+
+  test('only on Team, where its link was', () => {
+    expect(shellNotices(state({ team: elsewhere, route: 'workspace' }), null)).toEqual([]);
+    expect(shellNotices(state({ team: elsewhere, route: 'dashboard' }), null)).toEqual([]);
+  });
+});

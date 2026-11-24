@@ -2,7 +2,7 @@
 // the page's App Check-protected app (indexedDBLocalPersistence, so the side panel and a tab share
 // one user, D-18) and Firestore behind the team data port, itself loaded on first use. Google
 // sign-in links the anonymous user in place with linkWithPopup, in a normal tab only (D-02, D-19);
-// it never uses chrome.identity or firebase/auth/web-extension.
+// never Chrome's own identity API or Firebase's web-extension Auth build (a repo fence holds it).
 import {
   type AuthError,
   GoogleAuthProvider,

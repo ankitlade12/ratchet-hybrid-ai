@@ -12,7 +12,7 @@ import {
   type Where,
 } from '../platform/data-port.ts';
 import type { AuthProvider, LinkOutcome, SessionUser } from './auth-session.ts';
-import { createTeamPlane, type TeamPlane } from './team-plane.ts';
+import { createTeamPlane, type TeamPlane, type TeamPlaneDeps } from './team-plane.ts';
 import { TEAM_CURRENT_KEY } from './team-service.ts';
 
 // The team plane's identity and membership transitions (D-03, D-05, D-06, D-12, D-14), in Node:
@@ -173,7 +173,11 @@ afterEach(async () => {
   for (const name of dbs.splice(0)) await deleteDB(name);
 });
 
-async function start(user: SessionUser | null, seed: (docs: Map<string, Doc>) => void = () => {}) {
+async function start(
+  user: SessionUser | null,
+  seed: (docs: Map<string, Doc>) => void = () => {},
+  extra: Partial<TeamPlaneDeps> = {},
+) {
   count += 1;
   const name = `team-plane-${count}`;
   dbs.push(name);
@@ -191,6 +195,7 @@ async function start(user: SessionUser | null, seed: (docs: Map<string, Doc>) =>
     onOnline: () => () => {},
     now: () => Date.now(),
     report,
+    ...extra,
   });
   return { plane, store, identity, db, report };
 }
@@ -488,5 +493,84 @@ describe('the team’s lists, while the Team page watches them (T7, T8)', () => 
     await vi.waitFor(() => expect(plane.teamState.value.members.kind).toBe('ready'));
     expect(plane.teamState.value.invites.kind).toBe('idle');
     stop();
+  });
+});
+
+// The side panel can't show Google's popup (Phase 1 D-19), so its sign-in opens a tab; the panel then
+// picks the session up from the shared IndexedDB (D-04, research Pitfall 3).
+describe('the side panel picks up a sign-in made in a tab (D-04, TEAM-04)', () => {
+  const ANON: SessionUser = {
+    uid: 'panelAnon'.padEnd(28, '0'),
+    isAnonymous: true,
+    displayName: null,
+  };
+  const seedAnon = (docs: Map<string, Doc>) => {
+    docs.set(`teams/${ANON.uid}`, { name: 'Sandbox', createdBy: ANON.uid, createdAt: 1, sandbox: true });
+    docs.set(`teams/${ANON.uid}/members/${ANON.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
+    docs.set(`users/${ANON.uid}`, { teamId: ANON.uid, updatedAt: 1 });
+  };
+  // The panel coming back into view: Chrome's focus or visibilitychange.
+  function returns() {
+    const listeners = new Set<() => void>();
+    return {
+      onReturn(listener: () => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      fire() {
+        for (const listener of [...listeners]) listener();
+      },
+    };
+  }
+
+  test('a same-uid ID-token event that is no longer anonymous moves the session to Google within one event', async () => {
+    const { plane, identity } = await start(ANON, seedAnon);
+    await teamReady(plane, ANON.uid);
+    identity.set({ ...ANON, isAnonymous: false, displayName: 'Dana Whitfield' });
+    expect(plane.session.value).toEqual({
+      kind: 'ready',
+      uid: ANON.uid,
+      isAnonymous: false,
+      displayName: 'Dana Whitfield',
+    });
+  });
+
+  test('with the link opened and no pickup by the next focus or visibilitychange, "Signed in in another tab?" shows', async () => {
+    const back = returns();
+    const { plane, identity } = await start(ANON, seedAnon, { onReturn: back.onReturn });
+    await teamReady(plane, ANON.uid);
+    plane.awaitSignInElsewhere();
+    expect(plane.notices.value.signedInElsewhere).toBe(false);
+    back.fire();
+    expect(plane.notices.value.signedInElsewhere).toBe(true);
+    // The pickup arriving late takes the notice back.
+    identity.set({ ...ANON, isAnonymous: false, displayName: 'Dana Whitfield' });
+    expect(plane.notices.value.signedInElsewhere).toBe(false);
+  });
+
+  test('a pickup before the panel comes back raises nothing, and is heard once', async () => {
+    const back = returns();
+    const { plane, identity } = await start(ANON, seedAnon, { onReturn: back.onReturn });
+    await teamReady(plane, ANON.uid);
+    const heard = vi.fn();
+    plane.onPickup(heard);
+    plane.awaitSignInElsewhere();
+    identity.set({ ...ANON, isAnonymous: false, displayName: 'Dana Whitfield' });
+    back.fire();
+    expect(plane.notices.value.signedInElsewhere).toBe(false);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Dana Whitfield' }));
+  });
+
+  test('without the link opened, coming back raises nothing; this page’s own sign-in is no pickup', async () => {
+    const back = returns();
+    const { plane } = await start(ANON, seedAnon, { onReturn: back.onReturn });
+    await teamReady(plane, ANON.uid);
+    back.fire();
+    expect(plane.notices.value.signedInElsewhere).toBe(false);
+    const heard = vi.fn();
+    plane.onPickup(heard);
+    await plane.linkGoogle();
+    expect(heard).not.toHaveBeenCalled();
   });
 });

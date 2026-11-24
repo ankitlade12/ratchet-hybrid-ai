@@ -1,6 +1,16 @@
+import { h } from 'preact';
+import { renderToString } from 'preact-render-to-string';
 import { describe, expect, test } from 'vitest';
 import type { ShellView } from '../app/shell-state.ts';
-import { backOnlineMessage, offlineMessage, type StripItem, stripItems } from './strip-items.ts';
+import { StatusStrip } from './status-strip.tsx';
+import {
+  backOnlineMessage,
+  menuLinks,
+  navLinks,
+  offlineMessage,
+  type StripItem,
+  stripItems,
+} from './strip-items.ts';
 
 // The status strip's items (UI-SPEC W1, W13; D-25, ONB-01): the on-device state first, then only
 // what is present, in W1's order, with W1's words, tones and actions.
@@ -310,5 +320,68 @@ describe('warming up (W1, D-16)', () => {
   test('a paused lane still reads paused while a warm-up is under way', () => {
     const view = shell({ onDevice: { availability: 'available', paused: true, warming: true } });
     expect(item(view, 'on-device')).toMatchObject({ text: 'On-device AI paused', tone: 'caution' });
+  });
+});
+
+// Phase 4's navigation (04-UI-SPEC §7.2, §14): the tab's nav gains Dashboard and Team, and the
+// panel's row 1 trades "Settings" for "Menu", a popover nav of every page.
+describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
+  test('the tab nav lists Workspace, Dashboard, Team, Settings, in order, the current one marked', () => {
+    expect(navLinks('team', 'tab')).toEqual([
+      { page: 'workspace', text: 'Workspace', href: '/app', current: false },
+      { page: 'dashboard', text: 'Dashboard', href: '/app/dashboard', current: false },
+      { page: 'team', text: 'Team', href: '/app/team', current: true },
+      { page: 'settings', text: 'Settings', href: '/app/settings', current: false },
+    ]);
+    expect(navLinks('workspace', 'tab').filter((link) => link.current).map((l) => l.text)).toEqual([
+      'Workspace',
+    ]);
+  });
+
+  test('the panel Menu lists the five pages, keeping the panel hint, the current one marked', () => {
+    expect(menuLinks('settings', 'panel').map((l) => [l.text, l.href, l.current])).toEqual([
+      ['Workspace', '/app?surface=panel', false],
+      ['Dashboard', '/app/dashboard?surface=panel', false],
+      ['Team', '/app/team?surface=panel', false],
+      ['Settings', '/app/settings?surface=panel', true],
+      ['Privacy', '/app/privacy?surface=panel', false],
+    ]);
+  });
+
+  test('the strip draws the tab nav with aria-current, and the panel’s row 1 as the lockup, the on-device state and Menu', () => {
+    const html = renderToString(
+      h(StatusStrip, { items: stripItems(SHELL, 'panel'), page: 'dashboard', surface: 'panel' }),
+    );
+    // Row 1: the plain lockup, the on-device state, then "Menu", which owns its popover nav.
+    expect(html).toMatch(/strip-lockup-plain[\s\S]*On-device AI ready[\s\S]*Menu/);
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*popovertarget="[^"]+"/);
+    expect(html).toMatch(/popover="auto"/);
+    const menu = html.slice(html.indexOf('popover="auto"'));
+    expect([...menu.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1])).toEqual([
+      'Workspace',
+      'Dashboard',
+      'Team',
+      'Settings',
+      'Privacy',
+    ]);
+    expect(menu).toMatch(/href="\/app\/dashboard\?surface=panel"[^>]*aria-current="page"/);
+    // The tab nav, for wide strips, with its four links.
+    const nav = html.slice(html.indexOf('class="strip-nav"'), html.indexOf('</nav>'));
+    expect([...nav.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1])).toEqual([
+      'Workspace',
+      'Dashboard',
+      'Team',
+      'Settings',
+    ]);
+    // The old text button is gone from the live strip.
+    expect(html).not.toMatch(/strip-page/);
+  });
+
+  test('fixture mode still renders no Menu and no nav, as the landing’s static strip always has', () => {
+    const html = renderToString(
+      h(StatusStrip, { items: stripItems(SHELL, 'panel'), surface: 'panel', interactive: false }),
+    );
+    expect(html).not.toMatch(/Menu|<nav|popover|<a |<button/);
+    expect(html).toMatch(/<span class="text-button strip-page is-static">Settings<\/span>/);
   });
 });
