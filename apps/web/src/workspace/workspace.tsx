@@ -20,7 +20,7 @@ import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { hasMod, shortcutHint } from '../platform/keyboard.ts';
 import { swUpdate } from '../platform/sw-update.ts';
-import { startTeamPlane } from '../team/team-plane.ts';
+import { startTeamPlane, type TeamPlane } from '../team/team-plane.ts';
 import { DraftCard, draftCloud } from './draft-card.tsx';
 import { formatCount } from './format.ts';
 import { LocalOnlySwitch } from './local-only-switch.tsx';
@@ -126,10 +126,12 @@ function clearStartNotices(): void {
 
 // A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
 // waiting version, another "Reload Ratchet" reloads the page, "Dismiss notice" dismisses (a
-// re-proving notice for good, W18), and "{n} more notices" shows every re-proving notice.
+// re-proving notice for good, W18; T12 for this page's plane), and "{n} more notices" shows every
+// re-proving notice.
 function runNoticeAction(
   notice: Notice,
   runtime: WorkspaceRuntime | null,
+  plane: TeamPlane | null,
   showAllReproving: () => void,
 ): void {
   if (notice.action === 'update') {
@@ -138,6 +140,8 @@ function runNoticeAction(
     location.reload();
   } else if (notice.action === 'expand') {
     showAllReproving();
+  } else if (notice.id === 'membership-lost') {
+    plane?.dismissNotice('membership-lost');
   } else if (notice.id === 'unknown-sample' || notice.id === 'empty-handoff') {
     dismissNotice(notice.id);
   } else if (notice.id.startsWith(NOTICE_PREFIX) && runtime !== null) {
@@ -246,6 +250,8 @@ export default function Workspace() {
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const view = runtime?.view.value ?? null;
   const shellView = readShell(shell);
+  // The page's team plane, once started: T12's dismissal goes to it.
+  const [plane, setPlane] = useState<TeamPlane | null>(null);
 
   // Plan 04-01 (D-01, D-24, D-35): once the runtime is up and this render has committed, the team
   // plane starts the invisible anonymous session and its sandbox, and every event this page makes
@@ -253,7 +259,11 @@ export default function Workspace() {
   // Firestore before the Workspace's first paint, and neither ever blocks it.
   useEffect(() => {
     if (runtime === null) return;
-    const metrics = startMetrics({ db: runtime.db, plane: startTeamPlane({ db: runtime.db }) });
+    const started = startTeamPlane({ db: runtime.db });
+    // The shell carries the plane's notices: T12 shows here when a membership is lost (D-14).
+    shell.attachTeam(started);
+    setPlane(started);
+    const metrics = startMetrics({ db: runtime.db, plane: started });
     return runtime.onCommitted((committed) => {
       // A streamed piece of a draft changes no count.
       if (committed.type === 'draft.delta') return;
@@ -381,6 +391,7 @@ export default function Workspace() {
       start: startNotices.value,
       reproving: trustNotices.value,
       allReproving,
+      route: 'workspace',
     },
     view === null ? null : view.finalized !== null,
   );
@@ -404,7 +415,9 @@ export default function Workspace() {
         <h1 class="visually-hidden">Ratchet Workspace</h1>
         <NoticeStack
           notices={notices}
-          onAction={(notice) => runNoticeAction(notice, runtime, () => setAllReproving(true))}
+          onAction={(notice) =>
+            runNoticeAction(notice, runtime, plane, () => setAllReproving(true))
+          }
           class="workspace-notices"
         />
         <div class="workspace-ticket">

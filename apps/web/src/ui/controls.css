@@ -179,6 +179,104 @@
   }
 }
 
+/* Checkbox: native, 16 × 16, in ink, with its label and a helper below. */
+.checkbox {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  align-items: start;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.checkbox input {
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--color-ink);
+}
+
+.checkbox-helper {
+  grid-column: 2;
+  margin: 0;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+/* ListRow: at least 44px, its title and tags on line 1, its facts on line 2, its actions at the end
+   (wrapping below in the panel); rows split by hairlines. A StruckRow is a retracted record: line 1
+   struck through in ink-secondary, with its tag, and no actions. */
+.list-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list-row {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border-block-start: var(--rule-hair);
+}
+
+.list-row:first-child {
+  border-block-start: 0;
+}
+
+.list-row-text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.list-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.list-row-facts {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.list-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.list-row-confirm {
+  flex: 1 1 100%;
+}
+
+.list-row.is-struck .list-row-name {
+  color: var(--color-ink-secondary);
+  text-decoration: line-through 1px;
+}
+
+.list-row.is-skeleton .skeleton-line {
+  width: 60%;
+}
+
 /* GoogleSignInButton (Google's sign-in branding): 40px, rectangular, Google's own fill, stroke and
    text colours, the G 12px before the label. Hover and press lay a flat wash over the fill. */
 .gsi-button {

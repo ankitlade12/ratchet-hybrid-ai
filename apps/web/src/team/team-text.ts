@@ -2,6 +2,7 @@
 // from here, from its inputs, so the copy review reads one file and Node tests pin each string.
 // Names arrive as data and are inserted by the components as text nodes, never as markup. Shipped
 // strings use typographic quotes.
+import { plural } from '../workspace/format.ts';
 import { formatInviteCode } from './invite-code.ts';
 
 // {date}: "Nov 22", with the year when it isn't this year (§18.4).
@@ -204,7 +205,8 @@ export type TeamAction =
   | { kind: 'delete-invite' }
   | { kind: 'remove'; name: string }
   | { kind: 'join'; team: string }
-  | { kind: 'leave'; team: string };
+  | { kind: 'leave'; team: string }
+  | { kind: 'sign-out' };
 
 function actionWords(action: TeamAction): string {
   switch (action.kind) {
@@ -222,6 +224,8 @@ function actionWords(action: TeamAction): string {
       return `join ${action.team}`;
     case 'leave':
       return `leave ${action.team}`;
+    case 'sign-out':
+      return 'sign you out';
   }
 }
 
@@ -244,8 +248,182 @@ export function actionFailed(action: TeamAction, code: string, context: FailureC
 }
 
 export const TRY_AGAIN = 'Try again';
+export const TRYING = 'Trying…';
 
-// E16, under the Google button. Plan 04-03 Task 2 maps each of its causes.
-export function signInFailed(_code: string, _online: boolean): string {
-  return 'Sign-in didn’t work. Try again, or reload Ratchet.';
+// E16, under the Google button: why the sign-in didn't finish, from Auth's code alone.
+const SIGN_IN_FAILED: Readonly<Record<string, string>> = {
+  'auth/popup-closed-by-user': 'Sign-in didn’t finish because the Google window closed. Try again.',
+  'auth/cancelled-popup-request':
+    'Sign-in didn’t finish because the Google window closed. Try again.',
+  'auth/popup-blocked':
+    'Chrome blocked the Google sign-in window. Allow pop-ups for this site, then try again.',
+  'auth/network-request-failed':
+    'Ratchet couldn’t reach Google. Check your connection, then try again.',
+  'auth/too-many-requests':
+    'Google is limiting sign-in attempts from this network. Try again in a few minutes.',
+};
+
+export function signInFailed(code: string, online: boolean): string {
+  if (!online) return 'Sign-in needs a connection.';
+  return SIGN_IN_FAILED[code] ?? 'Sign-in didn’t work. Try again, or reload Ratchet.';
 }
+
+// T7 -------------------------------------------------------------------------------------------
+
+export const INVITES_TITLE = 'Invites';
+export const NO_INVITES = 'No invites yet.';
+export const REVOKE_INVITE = 'Revoke invite';
+export const KEEP_INVITE = 'Keep invite';
+export const DELETE_INVITE = 'Delete invite';
+export const EXPIRED_TAG = 'Expired';
+export const REVOKED_TAG = 'Revoked';
+export const REMOVED_TAG = 'Removed';
+
+// A row's facts: "created Nov 22 · expires Nov 29, 10:42 AM", or "created … · expired Nov 21".
+export function inviteFacts(invite: { createdAt: number; expiresAt: number }, now: number): string {
+  const created = `created ${formatDate(invite.createdAt, now)}`;
+  return now >= invite.expiresAt
+    ? `${created} · expired ${formatDate(invite.expiresAt, now)}`
+    : `${created} · expires ${formatExpiry(invite.expiresAt, now)}`;
+}
+
+export function revokeQuestion(code: string): string {
+  return `Revoke ${code}? Agents who haven’t joined yet can’t use it. Agents who already joined stay.`;
+}
+
+export function revokeName(code: string): string {
+  return `Revoke invite ${code}`;
+}
+
+export function deleteName(code: string): string {
+  return `Delete invite ${code}`;
+}
+
+// The status sentences said politely after a confirmed revocation or removal (§16).
+export function revokedStatus(code: string): string {
+  return `Invite ${code} revoked.`;
+}
+
+export function removedStatus(name: string): string {
+  return `${name} removed.`;
+}
+
+// T8 -------------------------------------------------------------------------------------------
+
+export const MEMBERS_TITLE = 'Members';
+export const ONLY_LEAD_MANAGES = 'Only the lead can add or remove members.';
+export const REMOVE_MEMBER = 'Remove member';
+export const KEEP_MEMBER = 'Keep member';
+export const ALSO_REVOKE_HELPER =
+  'Otherwise they could rejoin with it until it expires. Agents who haven’t joined yet can’t use it either.';
+
+export function membersLine(count: number): string {
+  return `${plural(count, 'member', 'members')}, including you.`;
+}
+
+export function memberName(name: string, you: boolean): string {
+  return you ? `${name} (you)` : name;
+}
+
+export function roleTag(role: 'lead' | 'agent'): string {
+  return role === 'lead' ? 'Lead' : 'Agent';
+}
+
+export function joinedOn(at: number, now: number): string {
+  return `joined ${formatDate(at, now)}`;
+}
+
+export function removeLabel(name: string): string {
+  return `Remove ${name}`;
+}
+
+export function removeName(name: string, team: string): string {
+  return `Remove ${name} from ${team}`;
+}
+
+export function removeQuestion(name: string, team: string): string {
+  return `Remove ${name} from ${team}? Their counts so far stay with the team.`;
+}
+
+export function alsoRevoke(code: string): string {
+  return `Also revoke their invite (${code})`;
+}
+
+// T9 -------------------------------------------------------------------------------------------
+
+export const LEAVE_TEAM = 'Leave team';
+export const STAY_IN_TEAM = 'Stay in team';
+
+export function leaveLabel(team: string): string {
+  return `Leave ${team}`;
+}
+
+export function leaveQuestion(team: string): string {
+  return `Leave ${team}? Your reviewed tickets will count in your own sandbox. Counts already sent stay with ${team}.`;
+}
+
+export function left(team: string): string {
+  return `You left ${team}. Ratchet counts your tickets in your own sandbox.`;
+}
+
+// T11 ------------------------------------------------------------------------------------------
+
+export const SIGN_OUT = 'Sign out';
+export const SIGN_OUT_TITLE = 'Sign out of Ratchet?';
+export const KEEP_SIGNED_IN = 'Keep me signed in';
+export const SIGNING_OUT = 'Signing out…';
+export const ALSO_CLEAR_BANK = 'Also clear this device’s example bank';
+export const SIGNED_OUT = 'Signed out. This browser now uses a new sandbox.';
+export const BANK_CLEARED = 'Example bank cleared. Trust restarts at n=0.';
+// 03 E11, said where the clear was asked for.
+export const BANK_CLEAR_FAILED = 'Ratchet couldn’t clear the example bank. Nothing was deleted.';
+
+// {team} for a real team, else "your account".
+export function signOutBody(team: string | null): string {
+  return `This browser goes back to an anonymous sandbox. Sign in again any time to get back to ${team ?? 'your account'}. Your example bank and trust stay on this device unless you clear them.`;
+}
+
+export function clearBankHelper(examples: number): string {
+  return `For shared computers. Deletes ${plural(examples, 'example', 'examples')} and restarts trust at n=0.`;
+}
+
+export function signOutButton(clearBank: boolean): string {
+  return clearBank ? 'Sign out and clear the example bank' : SIGN_OUT;
+}
+
+// T12, T13, and the errors on Team and the Dashboard (§15) --------------------------------------
+
+export type NoticeCopy = { first: string; rest: string };
+
+export function membershipLost(team: string): NoticeCopy {
+  return {
+    first: `You’re no longer in ${team}.`,
+    rest: 'Ratchet counts your tickets in your own sandbox.',
+  };
+}
+
+export const ACCOUNT_SWITCHED: NoticeCopy = {
+  first: 'This Google account already used Ratchet, so you’re now signed in to that account.',
+  rest: 'Counts from before you signed in stay with your earlier sandbox.',
+};
+
+// E13.
+export const TEAM_UNREACHABLE: NoticeCopy = {
+  first: 'Ratchet couldn’t reach your team’s data.',
+  rest: 'The Workspace still works, and this device keeps its counts until they can be sent.',
+};
+
+// E14: E1 gains this after its first sentence on Team and the Dashboard.
+export const TEAM_DATA_WAITS = 'Your team’s data can’t load until then.';
+
+// E15.
+export const TEAM_DENIED: NoticeCopy = {
+  first: 'Ratchet couldn’t open your team’s data: you don’t have access to it anymore.',
+  rest: 'Reload Ratchet.',
+};
+
+// E21.
+export const SANDBOX_FAILED: NoticeCopy = {
+  first: 'Ratchet couldn’t start your sandbox, so team counts can’t load right now.',
+  rest: 'The Workspace still works, and this device keeps its counts. Try again in a few minutes.',
+};

@@ -6,9 +6,16 @@
 // The backend is Firebase in the app, loaded through import() (Auth, then Firestore on first use),
 // and the scripted team store in test builds that carry a team script. A test build without one runs
 // no team plane at all (`off`) and never touches Firebase.
-import { type ReadonlySignal, signal } from '@preact/signals';
+//
+// Plan 04-03 adds the identity and membership transitions: the Google link and the switch to an
+// account that already had Ratchet (D-02, D-03), leaving (D-12), signing out (D-05, D-06), the
+// member-document and pointer listeners that notice a lost membership or a team joined in another
+// tab (D-04, D-13, D-14), the notices those raise (T12, T13, E13, E21), and the team's lists while
+// the Team page watches them (T7, T8).
+import { computed, effect, type ReadonlySignal, signal } from '@preact/signals';
 import type { IDBPDatabase } from 'idb';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
+import type { TeamShell } from '../app/shell-state.ts';
 import { PortError, portCode, SERVER_TIME, type TeamDataPort } from '../platform/data-port.ts';
 import {
   ANON_MARKER_KEY,
@@ -23,10 +30,21 @@ import {
 import {
   type CurrentTeam,
   ensureSandbox,
+  INVITES,
+  invitesOf,
+  leaveTeam as leaveTeamBatch,
+  memberPath,
+  membersPath,
+  parseInvite,
+  parseMember,
   parseStoredTeam,
   readCurrentTeam,
   SANDBOX_NAME,
+  sortInvites,
+  sortMembers,
   TEAM_CURRENT_KEY,
+  type TeamInvite,
+  type TeamMember,
   userPath,
 } from './team-service.ts';
 
@@ -44,6 +62,23 @@ export type SessionState =
   | { kind: 'ready'; uid: string; isAnonymous: boolean; displayName: string | null };
 
 export type IdentityChange = { from: string; to: string };
+
+// A list the Team page shows: not watched, loading, its items, or why it couldn't load.
+export type ListState<T> =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; items: readonly T[] }
+  | { kind: 'failed'; code: string };
+
+// The current real team's lists (T7, T8): its members, and for its lead its invites.
+export type TeamState = {
+  teamId: string | null;
+  members: ListState<TeamMember>;
+  invites: ListState<TeamInvite>;
+};
+
+// The notices a person dismisses.
+export type TeamNoticeId = 'membership-lost' | 'account-switched' | 'signed-in-elsewhere';
 
 export type TeamPlane = {
   session: ReadonlySignal<SessionState>;
@@ -67,6 +102,19 @@ export type TeamPlane = {
   linkGoogle(): Promise<GoogleSignIn>;
   // Reads the current team again, after this page created or joined one.
   refreshTeam(): Promise<void>;
+  // What the notices say (T12, T13, E13, E21), as the shell carries them.
+  notices: ReadonlySignal<TeamShell>;
+  dismissNotice(id: TeamNoticeId): void;
+  // The current real team's lists, live while at least one watcher holds them (the Team page).
+  teamState: ReadonlySignal<TeamState>;
+  watchTeam(): () => void;
+  // An agent leaves (D-12, T9): one best-effort pass, then the member delete and the pointer to the
+  // sandbox, then the rows still waiting move to the sandbox. No T12: the agent chose it.
+  leaveTeam(): Promise<void>;
+  // Google users sign out (D-05, T11): the bank clear first when asked (its failure stops
+  // everything), the best-effort pass, then a fresh anonymous session and its own new sandbox. The
+  // device's bank, trust, tickets, queue and settings stay as they are (D-06).
+  signOut(options?: { clearBank?: () => Promise<void> }): Promise<void>;
 };
 
 // What a backend supplies: Auth's four calls and the team data port.
@@ -105,6 +153,25 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
   let identityQueue: Promise<void> = Promise.resolve();
   // The best-effort pass already ran for the switch under way.
   let preFlushed = false;
+  // The team this page is leaving: its member document's deletion is no lost membership.
+  let leaving: string | null = null;
+
+  // The notices' own state (the shell carries them, T12, T13, T2, E13, E21).
+  const lostNotice = signal<{ teamId: string; name: string } | null>(null);
+  const switched = signal(false);
+  const elsewhere = signal(false);
+  const retrying = signal(false);
+  // E21 stays up, reading "Trying…", while a retry of a failed sign-in runs.
+  const retryingFailure = signal(false);
+  const unreachable = signal(false);
+  const notices = computed<TeamShell>(() => ({
+    lost: lostNotice.value,
+    switched: switched.value,
+    signedInElsewhere: elsewhere.value,
+    sandboxFailed: session.value.kind === 'failed' || retryingFailure.value,
+    retrying: retrying.value,
+    unreachable: unreachable.value,
+  }));
 
   const loadBackend = () => {
     backend ??= deps.backend().catch((error: unknown) => {
@@ -144,10 +211,23 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       const port = await from.port();
       await ensureSandbox(port, uid);
       const team = await readCurrentTeam(port, uid);
+      unreachable.value = false;
       if (team !== null && readyUid() === uid) await saveCurrent(team, uid);
     } catch (error) {
       deps.report('team load', error);
+      // E13: online, and the team's data out of reach (a refusal is no reachability problem).
+      if (deps.online() && portCode(error) !== 'permission-denied') unreachable.value = true;
     }
+  }
+
+  // The sandbox as the current team, and the rows of the team that went move to it (the metrics'
+  // membership-lost listener). The pointer is the caller's to write.
+  async function moveToSandbox(uid: string, from: CurrentTeam): Promise<void> {
+    await saveCurrent(
+      { teamId: uid, name: SANDBOX_NAME, sandbox: true, role: 'lead', since: 0 },
+      uid,
+    );
+    for (const listener of membershipLost) listener(from);
   }
 
   function setReady(user: SessionUser): void {
@@ -221,6 +301,17 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     });
   }
 
+  // What ensureAnonymousSession needs from this backend, with the page's lock, marker and clock.
+  const sessionSeams = (from: TeamBackend) => ({
+    ...from.auth,
+    locks: deps.locks,
+    readMarker: async () => parseMarker((await deps.db.get('meta', ANON_MARKER_KEY))?.value),
+    writeMarker: async (marker: AnonMarker) => {
+      await deps.db.put('meta', { key: ANON_MARKER_KEY, value: marker });
+    },
+    now: deps.now,
+  });
+
   async function run(): Promise<void> {
     let from: TeamBackend | null;
     try {
@@ -241,15 +332,7 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     session.value = { kind: 'starting' };
     let user: SessionUser;
     try {
-      user = await ensureAnonymousSession({
-        ...from.auth,
-        locks: deps.locks,
-        readMarker: async () => parseMarker((await deps.db.get('meta', ANON_MARKER_KEY))?.value),
-        writeMarker: async (marker) => {
-          await deps.db.put('meta', { key: ANON_MARKER_KEY, value: marker });
-        },
-        now: deps.now,
-      });
+      user = await ensureAnonymousSession(sessionSeams(from));
     } catch (error) {
       if (!deps.online()) {
         waitForOnline();
@@ -277,6 +360,166 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     return from.port();
   }
 
+  // D-14: the membership in this team is gone. T12 says so once, the sandbox becomes current (the
+  // team's policy stops applying), the rows move, and the pointer goes back to the sandbox.
+  async function fallBackToSandbox(teamId: string): Promise<void> {
+    const uid = readyUid();
+    const lost = current.peek();
+    if (uid === null || lost === null || lost.teamId !== teamId || lost.sandbox) return;
+    lostNotice.value = { teamId: lost.teamId, name: lost.name };
+    await moveToSandbox(uid, lost);
+    try {
+      const port = await data();
+      await port.commit([
+        { op: 'set', path: userPath(uid), data: { teamId: uid, updatedAt: SERVER_TIME } },
+      ]);
+      const from = await loadBackend();
+      if (from !== null) await loadTeam(from, uid);
+    } catch (error) {
+      deps.report('sandbox fallback', error);
+    }
+  }
+
+  // A refusal on the member document: the membership is gone if the user can still read their own
+  // pointer (App Check is fine); otherwise the refusal is App Check's or the session's, not D-14.
+  async function confirmLost(port: TeamDataPort, uid: string, teamId: string): Promise<void> {
+    try {
+      await port.get(userPath(uid));
+    } catch {
+      return;
+    }
+    await fallBackToSandbox(teamId);
+  }
+
+  // The member document and the pointer, watched while a session exists (D-04, D-13, D-14): a
+  // member document that goes means the membership is lost; a pointer that names another team means
+  // another tab created, joined or left one, so the current team is read again.
+  const watchKey = computed(() => {
+    const state = session.value;
+    const team = current.value;
+    if (state.kind !== 'ready') return null;
+    return `${state.uid}|${team === null ? '' : team.sandbox ? 'sandbox' : team.teamId}`;
+  });
+  effect(() => {
+    if (watchKey.value === null) return;
+    const uid = readyUid();
+    const team = current.peek();
+    if (uid === null) return;
+    let live = true;
+    const stops: (() => void)[] = [];
+    data().then(
+      (port) => {
+        if (!live) return;
+        stops.push(
+          port.listen(
+            userPath(uid),
+            (pointer) => {
+              const pointed = typeof pointer?.teamId === 'string' ? pointer.teamId : null;
+              const now = current.peek();
+              if (pointed === null || now === null || pointed === now.teamId) return;
+              if (readyUid() === uid && loaded !== null) void loadTeam(loaded, uid);
+            },
+            (error) => deps.report('pointer watch', error),
+          ),
+        );
+        if (team === null || team.sandbox) return;
+        stops.push(
+          port.listen(
+            memberPath(team.teamId, uid),
+            (member) => {
+              if (member === null && leaving !== team.teamId) void fallBackToSandbox(team.teamId);
+            },
+            (error) => {
+              if (error.code === 'permission-denied' && leaving !== team.teamId) {
+                void confirmLost(port, uid, team.teamId);
+              } else {
+                deps.report('membership watch', error);
+              }
+            },
+          ),
+        );
+      },
+      (error: unknown) => deps.report('membership watch', error),
+    );
+    return () => {
+      live = false;
+      for (const stop of stops.splice(0)) stop();
+    };
+  });
+
+  // The team's lists (T7, T8), live while watched.
+  const IDLE: TeamState = { teamId: null, members: { kind: 'idle' }, invites: { kind: 'idle' } };
+  const teamState = signal<TeamState>(IDLE);
+  let watchers = 0;
+  let stopLists: (() => void) | null = null;
+  const listKey = computed(() => {
+    const team = current.value;
+    return session.value.kind === 'ready' && team !== null && !team.sandbox
+      ? `${team.teamId}|${team.role}`
+      : null;
+  });
+  const startLists = () =>
+    effect(() => {
+      if (listKey.value === null) {
+        teamState.value = IDLE;
+        return;
+      }
+      const team = current.peek();
+      if (team === null) return;
+      const lead = team.role === 'lead';
+      teamState.value = {
+        teamId: team.teamId,
+        members: { kind: 'loading' },
+        invites: lead ? { kind: 'loading' } : { kind: 'idle' },
+      };
+      const set = (part: Partial<TeamState>) => {
+        teamState.value = { ...teamState.peek(), ...part };
+      };
+      let live = true;
+      const stops: (() => void)[] = [];
+      data().then(
+        (port) => {
+          if (!live) return;
+          stops.push(
+            port.listenQuery(
+              membersPath(team.teamId),
+              [],
+              (entries) =>
+                set({
+                  members: {
+                    kind: 'ready',
+                    items: sortMembers(entries.flatMap((e) => parseMember(e.id, e.data) ?? [])),
+                  },
+                }),
+              (error) => set({ members: { kind: 'failed', code: error.code } }),
+            ),
+          );
+          if (!lead) return;
+          stops.push(
+            port.listenQuery(
+              INVITES,
+              invitesOf(team.teamId),
+              (entries) =>
+                set({
+                  invites: {
+                    kind: 'ready',
+                    items: sortInvites(entries.flatMap((e) => parseInvite(e.id, e.data) ?? [])),
+                  },
+                }),
+              (error) => set({ invites: { kind: 'failed', code: error.code } }),
+            ),
+          );
+        },
+        (error: unknown) => {
+          if (live) set({ members: { kind: 'failed', code: portCode(error) } });
+        },
+      );
+      return () => {
+        live = false;
+        for (const stop of stops.splice(0)) stop();
+      };
+    });
+
   void signIn();
 
   return {
@@ -284,38 +527,22 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     current,
     data,
     async retrySignIn() {
-      const state = session.peek();
-      if (state.kind === 'ready') {
-        const from = await loadBackend();
-        if (from !== null) await loadTeam(from, state.uid);
-        return;
-      }
-      await signIn();
-    },
-    async fallBackToSandbox(teamId) {
-      const uid = readyUid();
-      const lost = current.peek();
-      if (uid === null || lost === null || lost.teamId !== teamId || lost.sandbox) return;
-      const sandbox: CurrentTeam = {
-        teamId: uid,
-        name: SANDBOX_NAME,
-        sandbox: true,
-        role: 'lead',
-        since: 0,
-      };
-      await saveCurrent(sandbox, uid);
-      for (const listener of membershipLost) listener(lost);
+      retrying.value = true;
+      retryingFailure.value = session.peek().kind === 'failed';
       try {
-        const port = await data();
-        await port.commit([
-          { op: 'set', path: userPath(uid), data: { teamId: uid, updatedAt: SERVER_TIME } },
-        ]);
-        const from = await loadBackend();
-        if (from !== null) await loadTeam(from, uid);
-      } catch (error) {
-        deps.report('sandbox fallback', error);
+        const state = session.peek();
+        if (state.kind === 'ready') {
+          const from = await loadBackend();
+          if (from !== null) await loadTeam(from, state.uid);
+          return;
+        }
+        await signIn();
+      } finally {
+        retrying.value = false;
+        retryingFailure.value = false;
       }
     },
+    fallBackToSandbox,
     onMembershipLost(listener) {
       membershipLost.add(listener);
       return () => membershipLost.delete(listener);
@@ -343,6 +570,8 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
           if (result.user.uid === readyUid()) setReady(result.user);
         } else {
           await changeIdentity(from, result.user);
+          // T13: the counts from before stay with the earlier sandbox, and the page says so.
+          switched.value = true;
         }
         return result;
       });
@@ -350,6 +579,64 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     async refreshTeam() {
       const uid = readyUid();
       if (uid !== null && loaded !== null) await loadTeam(loaded, uid);
+    },
+    notices,
+    dismissNotice(id) {
+      if (id === 'membership-lost') lostNotice.value = null;
+      else if (id === 'account-switched') switched.value = false;
+      else elsewhere.value = false;
+    },
+    teamState,
+    watchTeam() {
+      watchers += 1;
+      if (watchers === 1) stopLists = startLists();
+      let stopped = false;
+      return () => {
+        if (stopped) return;
+        stopped = true;
+        watchers -= 1;
+        if (watchers > 0) return;
+        stopLists?.();
+        stopLists = null;
+        teamState.value = IDLE;
+      };
+    },
+    async leaveTeam() {
+      const uid = readyUid();
+      const team = current.peek();
+      if (uid === null || team === null || team.sandbox || team.role !== 'agent') {
+        throw new PortError('failed-precondition');
+      }
+      // Counts already reviewed go first, to the team they were counted for (T9).
+      await beforeNewIdentity();
+      const port = await data();
+      leaving = team.teamId;
+      try {
+        await leaveTeamBatch(port, uid, team.teamId);
+        await moveToSandbox(uid, team);
+      } finally {
+        leaving = null;
+      }
+    },
+    async signOut(options = {}) {
+      const from = loaded;
+      if (from === null || readyUid() === null) throw new PortError('auth/no-current-user');
+      if (options.clearBank !== undefined) await options.clearBank();
+      await beforeNewIdentity();
+      preFlushed = true;
+      try {
+        await from.auth.signOut();
+        // The fresh anonymous session is this page's own: no peer to wait for.
+        try {
+          await deps.db.delete('meta', ANON_MARKER_KEY);
+        } catch (error) {
+          deps.report('anonymous marker clear', error);
+        }
+        const user = await ensureAnonymousSession(sessionSeams(from));
+        await changeIdentity(from, user);
+      } finally {
+        preFlushed = false;
+      }
     },
   };
 }

@@ -88,7 +88,10 @@ function memoryPort() {
       listeners.add(emit);
       return () => listeners.delete(emit);
     },
-    newId: () => `TeamAutoId${String((ids += 1)).padStart(10, '0')}`,
+    newId: () => {
+      ids += 1;
+      return `TeamAutoId${String(ids).padStart(10, '0')}`;
+    },
   };
   return { port, docs, notify };
 }
@@ -162,9 +165,11 @@ function seedAgent(docs: Map<string, Doc>, uid = MAYA.uid): void {
   docs.set(`users/${uid}`, { teamId: TEAM, updatedAt: 2 });
 }
 
-let dbs: string[] = [];
+const dbs: string[] = [];
+const open: IDBPDatabase<RatchetDB>[] = [];
 let count = 0;
 afterEach(async () => {
+  for (const db of open.splice(0)) db.close();
   for (const name of dbs.splice(0)) await deleteDB(name);
 });
 
@@ -173,6 +178,7 @@ async function start(user: SessionUser | null, seed: (docs: Map<string, Doc>) =>
   const name = `team-plane-${count}`;
   dbs.push(name);
   const db: IDBPDatabase<RatchetDB> = await openRatchetDb(name);
+  open.push(db);
   const store = memoryPort();
   seed(store.docs);
   const identity = memoryAuth(user);
@@ -206,7 +212,8 @@ describe('losing the membership (D-14, T12)', () => {
     // Current is the sandbox, so the team's policy no longer applies (D-31's layer follows it).
     expect(plane.current.value).toMatchObject({ teamId: MAYA.uid, sandbox: true });
     expect(plane.notices.value.lost).toEqual({ teamId: TEAM, name: 'Northwind support' });
-    expect(lost).toHaveBeenCalledTimes(1);
+    // The rows move once the sandbox is saved as current.
+    await vi.waitFor(() => expect(lost).toHaveBeenCalledTimes(1));
     expect(lost.mock.calls[0]?.[0]).toMatchObject({ teamId: TEAM });
     await vi.waitFor(() => expect(store.docs.get(`users/${MAYA.uid}`)?.teamId).toBe(MAYA.uid));
     // Dismissed, it stays dismissed: the same loss heard again (the flusher's denial) changes nothing.
@@ -331,7 +338,12 @@ describe('the Google account already had Ratchet (D-03, T13)', () => {
     };
     const { plane, identity } = await start(anon, (docs) => {
       seedAgent(docs);
-      docs.set(`teams/${anon.uid}`, { name: 'Sandbox', createdBy: anon.uid, createdAt: 1, sandbox: true });
+      docs.set(`teams/${anon.uid}`, {
+        name: 'Sandbox',
+        createdBy: anon.uid,
+        createdAt: 1,
+        sandbox: true,
+      });
       docs.set(`teams/${anon.uid}/members/${anon.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
       docs.set(`users/${anon.uid}`, { teamId: anon.uid, updatedAt: 1 });
     });
@@ -366,10 +378,11 @@ describe('E21: the sandbox that couldn’t start', () => {
     const name = `team-plane-${count}`;
     dbs.push(name);
     const db = await openRatchetDb(name);
+    open.push(db);
     const store = memoryPort();
     const identity = memoryAuth(null);
     let fail = true;
-    let release: () => void = () => {};
+    let release: (() => void) | null = null;
     identity.auth.signInAnonymously = async () => {
       if (fail) throw new PortError('auth/too-many-requests');
       await new Promise<void>((resolve) => {
@@ -392,8 +405,11 @@ describe('E21: the sandbox that couldn’t start', () => {
     expect(plane.notices.value).toMatchObject({ sandboxFailed: true, retrying: false });
     fail = false;
     const retry = plane.retrySignIn();
-    await vi.waitFor(() => expect(plane.notices.value.retrying).toBe(true));
-    release();
+    expect(plane.notices.value).toMatchObject({ sandboxFailed: true, retrying: true });
+    // The retried sign-in is with Auth now: E21 stays up, still "Trying…".
+    await vi.waitFor(() => expect(release).not.toBeNull());
+    expect(plane.notices.value).toMatchObject({ sandboxFailed: true, retrying: true });
+    (release as (() => void) | null)?.();
     await retry;
     expect(plane.notices.value).toMatchObject({ sandboxFailed: false, retrying: false });
     expect(plane.session.value.kind).toBe('ready');
@@ -402,10 +418,19 @@ describe('E21: the sandbox that couldn’t start', () => {
 
 describe('the team’s lists, while the Team page watches them (T7, T8)', () => {
   test('members lead first, and for a lead the invites newest first, kept live', async () => {
-    const lead: SessionUser = { uid: 'leadUid'.padEnd(28, '0'), isAnonymous: false, displayName: 'Dana' };
+    const lead: SessionUser = {
+      uid: 'leadUid'.padEnd(28, '0'),
+      isAnonymous: false,
+      displayName: 'Dana',
+    };
     const { plane, store } = await start(lead, (docs) => {
       seedAgent(docs);
-      docs.set(`teams/${lead.uid}`, { name: 'Sandbox', createdBy: lead.uid, createdAt: 1, sandbox: true });
+      docs.set(`teams/${lead.uid}`, {
+        name: 'Sandbox',
+        createdBy: lead.uid,
+        createdAt: 1,
+        sandbox: true,
+      });
       docs.set(`teams/${lead.uid}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
       docs.set(`teams/${TEAM}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'Dana' });
       docs.set(`users/${lead.uid}`, { teamId: TEAM, updatedAt: 1 });

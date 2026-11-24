@@ -159,3 +159,383 @@ test.describe('the tracer: a lead creates a team and an agent joins it with the 
     await agent.context().close();
   });
 });
+
+// A team as the tracer leaves it, seeded straight into the scripted store: Dana leads Northwind
+// support, Maya joined with CODE yesterday, and an older code expired two days ago.
+const DAY = 86_400_000;
+const LEAD_UID = 'leadUid'.padEnd(28, '0');
+const TEAM_ID = 'TeamAutoId0000000001';
+const CODE = '7K3M9QXR2B5T8VWZ';
+const OLD_CODE = '9QXR7K3M8VWZ2B5T';
+const DANA = { uid: LEAD_UID, isAnonymous: false, displayName: 'Dana Whitfield' };
+const MAYA = { uid: AGENT_UID, isAnonymous: false, displayName: 'Maya Okafor' };
+
+function seededTeam(): NonNullable<TeamScript['docs']> {
+  const now = Date.now();
+  return {
+    [`teams/${LEAD_UID}`]: {
+      name: 'Sandbox',
+      createdBy: LEAD_UID,
+      createdAt: now - 3 * DAY,
+      sandbox: true,
+    },
+    [`teams/${LEAD_UID}/members/${LEAD_UID}`]: {
+      role: 'lead',
+      joinedAt: now - 3 * DAY,
+      name: 'You',
+    },
+    [`teams/${AGENT_UID}`]: {
+      name: 'Sandbox',
+      createdBy: AGENT_UID,
+      createdAt: now - 3 * DAY,
+      sandbox: true,
+    },
+    [`teams/${AGENT_UID}/members/${AGENT_UID}`]: {
+      role: 'lead',
+      joinedAt: now - 3 * DAY,
+      name: 'You',
+    },
+    [`teams/${TEAM_ID}`]: {
+      name: 'Northwind support',
+      createdBy: LEAD_UID,
+      createdAt: now - 2 * DAY,
+      sandbox: false,
+    },
+    [`teams/${TEAM_ID}/members/${LEAD_UID}`]: {
+      role: 'lead',
+      joinedAt: now - 2 * DAY,
+      name: 'Dana',
+    },
+    [`teams/${TEAM_ID}/members/${AGENT_UID}`]: {
+      role: 'agent',
+      joinedAt: now - DAY,
+      name: 'Maya',
+      inviteCode: CODE,
+    },
+    [`invites/${CODE}`]: {
+      teamId: TEAM_ID,
+      teamName: 'Northwind support',
+      createdBy: LEAD_UID,
+      createdAt: now - DAY,
+    },
+    [`invites/${OLD_CODE}`]: {
+      teamId: TEAM_ID,
+      teamName: 'Northwind support',
+      createdBy: LEAD_UID,
+      createdAt: now - 9 * DAY,
+    },
+    [`users/${LEAD_UID}`]: { teamId: TEAM_ID, updatedAt: now - 2 * DAY },
+    [`users/${AGENT_UID}`]: { teamId: TEAM_ID, updatedAt: now - DAY },
+  };
+}
+
+const section = (page: Page, name: string) => page.getByRole('region', { name });
+// The page itself, without the live regions that repeat its status sentences.
+const main = (page: Page) => page.getByRole('main');
+
+test.describe('managing the team (T7, T8, TEAM-02)', () => {
+  test('the lead removes Maya with “Also revoke their invite” checked by default, and her row stays struck', async ({
+    page,
+  }) => {
+    await openTeam(page, { identity: DANA, docs: seededTeam() });
+    const members = section(page, 'Members');
+    await expect(members.getByText('2 members, including you.', { exact: true })).toBeVisible();
+    await expect(members.getByText('Dana (you)', { exact: true })).toBeVisible();
+    await expect(members.getByText('Lead', { exact: true })).toBeVisible();
+    await expect(members.getByText('Agent', { exact: true })).toBeVisible();
+    await members.getByRole('button', { name: 'Remove Maya from Northwind support' }).click();
+    await expect(
+      members.getByText(
+        'Remove Maya from Northwind support? Their counts so far stay with the team.',
+        {
+          exact: true,
+        },
+      ),
+    ).toBeVisible();
+    const revoke = members.getByRole('checkbox', {
+      name: 'Also revoke their invite (7K3M-9QXR-2B5T-8VWZ)',
+    });
+    await expect(revoke).toBeChecked();
+    await expect(members.getByRole('button', { name: 'Keep member' })).toBeFocused();
+    await members.getByRole('button', { name: 'Remove member' }).click();
+    // After the confirmed write: struck through, tagged, focused, and the code revoked with it.
+    const removed = members.locator('.list-row.is-struck');
+    await expect(removed).toContainText('Maya');
+    await expect(removed.getByText('Removed', { exact: true })).toBeFocused();
+    await expect(members.getByText('1 member, including you.', { exact: true })).toBeVisible();
+    const docs = await teamDocs(page);
+    expect(docs[`teams/${TEAM_ID}/members/${AGENT_UID}`]).toBeUndefined();
+    expect(docs[`invites/${CODE}`]).toBeUndefined();
+  });
+
+  test('the lead revokes a live invite after a confirm, and deletes an expired one at once', async ({
+    page,
+  }) => {
+    await openTeam(page, { identity: DANA, docs: seededTeam() });
+    const invites = section(page, 'Invites');
+    // Newest first, each with its dates; the expired one tagged.
+    const rows = invites.locator('.list-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('7K3M-9QXR-2B5T-8VWZ');
+    await expect(rows.nth(0)).toContainText(/created [A-Z][a-z]{2} \d{1,2} · expires /);
+    await expect(rows.nth(1)).toContainText('9QXR-7K3M-8VWZ-2B5T');
+    await expect(rows.nth(1).getByText('Expired', { exact: true })).toBeVisible();
+    await expect(rows.nth(1)).toContainText(/ · expired [A-Z][a-z]{2} \d{1,2}/);
+
+    await invites.getByRole('button', { name: 'Delete invite 9QXR-7K3M-8VWZ-2B5T' }).click();
+    await expect(rows.nth(1).getByText('Revoked', { exact: true })).toBeFocused();
+    expect((await teamDocs(page))[`invites/${OLD_CODE}`]).toBeUndefined();
+
+    await invites.getByRole('button', { name: 'Revoke invite 7K3M-9QXR-2B5T-8VWZ' }).click();
+    await expect(
+      invites.getByText(
+        'Revoke 7K3M-9QXR-2B5T-8VWZ? Agents who haven’t joined yet can’t use it. Agents who already joined stay.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(invites.getByRole('button', { name: 'Keep invite' })).toBeFocused();
+    await invites.getByRole('button', { name: 'Revoke invite', exact: true }).click();
+    await expect(rows.nth(0).getByText('Revoked', { exact: true })).toBeFocused();
+    expect((await teamDocs(page))[`invites/${CODE}`]).toBeUndefined();
+    // With no live invite, the card offers a new one.
+    await expect(
+      section(page, 'Invite agents').getByText(
+        'Agents join with a code you share. Each code works for 7 days.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test('an agent sees the members read-only and leaves for their sandbox', async ({ page }) => {
+    await openTeam(page, { identity: MAYA, docs: seededTeam() });
+    await expect(page.getByText(/^You’re an agent · joined /)).toBeVisible();
+    const members = section(page, 'Members');
+    await expect(
+      members.getByText('Only the lead can add or remove members.', { exact: true }),
+    ).toBeVisible();
+    await expect(members.getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Invites' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Leave Northwind support' }).click();
+    await expect(
+      page.getByText(
+        'Leave Northwind support? Your reviewed tickets will count in your own sandbox. Counts already sent stay with Northwind support.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Stay in team' })).toBeFocused();
+    await page.getByRole('button', { name: 'Leave team' }).click();
+    await expect(
+      main(page).getByText(
+        'You left Northwind support. Ratchet counts your tickets in your own sandbox.',
+        {
+          exact: true,
+        },
+      ),
+    ).toBeVisible();
+    // State B: the chooser, its legend focused.
+    await expect(page.locator('legend', { hasText: 'Create or join a team' })).toBeFocused();
+    const docs = await teamDocs(page);
+    expect(docs[`teams/${TEAM_ID}/members/${AGENT_UID}`]).toBeUndefined();
+    expect(docs[`users/${AGENT_UID}`]).toMatchObject({ teamId: AGENT_UID });
+  });
+});
+
+test.describe('signing out (T11, D-05)', () => {
+  test('“Keep me signed in” keeps the session; “Sign out” starts a fresh anonymous sandbox', async ({
+    page,
+  }) => {
+    await openTeam(page, { identity: DANA, docs: seededTeam() });
+    const account = section(page, 'Your account');
+    await expect(
+      account.getByText('Signed in with Google as Dana Whitfield.', { exact: true }),
+    ).toBeVisible();
+    await account.getByRole('button', { name: 'Sign out', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Sign out of Ratchet?' });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByText(
+        'This browser goes back to an anonymous sandbox. Sign in again any time to get back to Northwind support. Your example bank and trust stay on this device unless you clear them.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Keep me signed in' })).toBeFocused();
+    await expect(
+      dialog.getByRole('checkbox', { name: 'Also clear this device’s example bank' }),
+    ).not.toBeChecked();
+    await dialog.getByRole('button', { name: 'Keep me signed in' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(account.getByRole('button', { name: 'Sign out', exact: true })).toBeFocused();
+    expect((await teamStore(page)).user).toMatchObject({ uid: LEAD_UID });
+
+    await account.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(
+      main(page).getByText('Signed out. This browser now uses a new sandbox.', { exact: true }),
+    ).toBeVisible();
+    const after = await teamStore(page);
+    expect(after.user).toMatchObject({ isAnonymous: true });
+    expect(after.user?.uid).not.toBe(LEAD_UID);
+    // A fresh sandbox of its own, and the chooser (state A).
+    expect(after.docs[`teams/${after.user?.uid}`]).toMatchObject({ sandbox: true });
+    await expect(page.getByRole('group', { name: 'Create or join a team' })).toBeVisible();
+  });
+
+  test('with “Also clear this device’s example bank”, the button turns destructive and the bank clears first', async ({
+    page,
+  }) => {
+    await openTeam(page, { identity: DANA, docs: seededTeam() });
+    await section(page, 'Your account')
+      .getByRole('button', { name: 'Sign out', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Sign out of Ratchet?' });
+    await expect(
+      dialog.getByText('For shared computers. Deletes 0 examples and restarts trust at n=0.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await dialog.getByRole('checkbox', { name: 'Also clear this device’s example bank' }).check();
+    const confirm = dialog.getByRole('button', { name: 'Sign out and clear the example bank' });
+    await expect(confirm).toHaveClass(/button-destructive/);
+    await confirm.click();
+    await expect(
+      main(page).getByText(
+        'Signed out. This browser now uses a new sandbox. Example bank cleared. Trust restarts at n=0.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    expect((await teamStore(page)).user).toMatchObject({ isAnonymous: true });
+  });
+});
+
+test.describe('identity and membership changes (T12, T13, E16, E21)', () => {
+  test('T12: the member document vanishes (the lead removed Maya elsewhere), and the page falls back to the sandbox', async ({
+    page,
+    context,
+  }) => {
+    await openTeam(page, { identity: MAYA, docs: seededTeam() });
+    await expect(page.getByText(/^You’re an agent · joined /)).toBeVisible();
+    // The lead's removal lands in the shared store from another page of this context.
+    const elsewhere = await context.newPage();
+    await elsewhere.goto('/');
+    await elsewhere.evaluate((path) => {
+      const store = JSON.parse(localStorage.getItem('ratchet-test:team') ?? '{}');
+      delete store.docs[path];
+      localStorage.setItem('ratchet-test:team', JSON.stringify(store));
+    }, `teams/${TEAM_ID}/members/${AGENT_UID}`);
+    const notice = page.locator('[data-notice="membership-lost"]');
+    await expect(notice).toContainText(
+      'You’re no longer in Northwind support. Ratchet counts your tickets in your own sandbox.',
+    );
+    await expect(page.getByRole('group', { name: 'Create or join a team' })).toBeVisible();
+    await notice.getByRole('button', { name: 'Dismiss notice' }).click();
+    await expect(notice).toHaveCount(0);
+    await expect
+      .poll(async () => (await teamDocs(page))[`users/${AGENT_UID}`]?.teamId)
+      .toBe(AGENT_UID);
+    await elsewhere.close();
+  });
+
+  test('T13: the Google account already had Ratchet, so the page switches to it and says so', async ({
+    page,
+  }) => {
+    const anon = { uid: 'anonUid'.padEnd(28, '0'), isAnonymous: true, displayName: null };
+    await openTeam(page, {
+      identity: anon,
+      docs: seededTeam(),
+      link: 'credential-already-in-use',
+      google: { uid: LEAD_UID, displayName: 'Dana Whitfield', givenName: 'Dana' },
+    });
+    await section(page, 'Your account')
+      .getByRole('button', { name: 'Sign in with Google' })
+      .click();
+    const notice = page.locator('[data-notice="account-switched"]');
+    await expect(notice).toContainText(
+      'This Google account already used Ratchet, so you’re now signed in to that account. Counts from before you signed in stay with your earlier sandbox.',
+    );
+    // That account's state: Dana leads Northwind support.
+    await expect(page.getByText(/^You’re the lead · created /)).toBeVisible();
+    expect((await teamStore(page)).user).toMatchObject({ uid: LEAD_UID, isAnonymous: false });
+  });
+
+  test('E16: a blocked popup says what to do, under the button', async ({ page }) => {
+    await openTeam(page, { identity: 'none', link: 'auth/popup-blocked' });
+    const account = section(page, 'Your account');
+    await account.getByRole('button', { name: 'Sign in with Google' }).click();
+    await expect(
+      account.getByText(
+        'Chrome blocked the Google sign-in window. Allow pop-ups for this site, then try again.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    expect((await teamStore(page)).user).toMatchObject({ isAnonymous: true });
+  });
+
+  test('E21: the sandbox can’t start; the chooser waits, and “Try again” reads “Trying…” while it runs', async ({
+    page,
+  }) => {
+    await openTeam(page, {
+      identity: 'none',
+      signIn: { code: 'auth/too-many-requests', delayMs: 400 },
+    });
+    const notice = page.locator('[data-notice="sandbox-failed"]');
+    await expect(notice).toContainText(
+      'Ratchet couldn’t start your sandbox, so team counts can’t load right now. The Workspace still works, and this device keeps its counts. Try again in a few minutes.',
+    );
+    await expect(page.getByRole('group', { name: 'Create or join a team' })).toHaveCount(0);
+    await expect(
+      section(page, 'Your account').getByText(
+        'Sign-in with Google is available once your sandbox starts.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect(notice.getByRole('button', { name: 'Trying…' })).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+});
+
+test.describe('one real team at a time (D-13)', () => {
+  test('an agent who opens an invite to another team is told to leave first; their own team’s code says they’re in', async ({
+    page,
+  }) => {
+    const docs = seededTeam();
+    const OTHER_CODE = 'WD4RJH8N7K3M9QX2';
+    docs[`invites/${OTHER_CODE}`] = {
+      teamId: 'OtherTeamAutoId00003',
+      teamName: 'Elsewhere',
+      createdBy: 'someoneUid'.padEnd(28, '0'),
+      createdAt: Date.now() - DAY,
+    };
+    await openTeam(page, { identity: MAYA, docs }, `/app/team?join=${OTHER_CODE}`);
+    await expect(
+      main(page).getByText(
+        'You opened an invite to another team. Leave Northwind support before joining another.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText(/^You’re an agent · joined /)).toBeVisible();
+    expect(new URL(page.url()).searchParams.has('join')).toBe(false);
+
+    await page.goto(`/app/team?join=${CODE.toLowerCase()}`);
+    await expect(
+      main(page).getByText('You’re already in Northwind support.', { exact: true }),
+    ).toBeVisible();
+  });
+
+  test('a lead can’t join another team, and the page says why', async ({ page }) => {
+    const docs = seededTeam();
+    docs['invites/WD4RJH8N7K3M9QX2'] = {
+      teamId: 'OtherTeamAutoId00003',
+      teamName: 'Elsewhere',
+      createdBy: 'someoneUid'.padEnd(28, '0'),
+      createdAt: Date.now() - DAY,
+    };
+    await openTeam(page, { identity: DANA, docs }, '/app/team?join=WD4R-JH8N-7K3M-9QX2');
+    await expect(
+      main(page).getByText(
+        'You opened an invite to another team. You lead Northwind support, and a lead can’t leave or hand over a team yet, so you can’t join another.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+});

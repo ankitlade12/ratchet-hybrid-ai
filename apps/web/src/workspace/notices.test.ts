@@ -566,7 +566,9 @@ describe('the team’s notices, by route (T12, T13, E13 to E15, E21)', () => {
 
   test('E13 when the team’s data can’t be reached, and E15 when access is gone, on Team and the Dashboard', () => {
     expect(
-      only(shellNotices(state({ team: { ...TEAM_QUIET, unreachable: true }, route: 'team' }), null)),
+      only(
+        shellNotices(state({ team: { ...TEAM_QUIET, unreachable: true }, route: 'team' }), null),
+      ),
     ).toMatchObject({
       id: 'team-unreachable',
       tone: 'caution',
@@ -592,21 +594,30 @@ describe('the team’s notices, by route (T12, T13, E13 to E15, E21)', () => {
     ).toEqual([]);
   });
 
-  test('order: critical, then caution (the cloud’s, E21, E13), then the neutral team notices', () => {
+  test('order: critical, then caution (the cloud’s, then E13), then the neutral team notices', () => {
     const everything = state({
       route: 'team',
       cloud: { appCheckBlocked: true, busy: true, paused: false },
-      team: { ...lost, switched: true, sandboxFailed: true, unreachable: true },
+      team: { ...TEAM_QUIET, switched: true, unreachable: true },
       teamData: 'denied',
     });
     expect(ids(shellNotices(everything, null))).toEqual([
       'app-check',
       'cloud-busy',
-      'sandbox-failed',
       'team-unreachable',
       'team-denied',
-      'membership-lost',
       'account-switched',
     ]);
+  });
+
+  test('E13 and E15 never stand in for E21, and a lost membership reads as T12, not E15 (§15)', () => {
+    const noSession = state({
+      route: 'dashboard',
+      team: { ...TEAM_QUIET, sandboxFailed: true, unreachable: true },
+      teamData: 'denied',
+    });
+    expect(ids(shellNotices(noSession, null))).toEqual(['sandbox-failed']);
+    const gone = state({ route: 'team', team: lost, teamData: 'denied' });
+    expect(ids(shellNotices(gone, null))).toEqual(['membership-lost']);
   });
 });

@@ -7,17 +7,24 @@
 // - C, the lead of a real team: the team header and the invite, then the account;
 // - D, an agent: the team header, then the account.
 // ?join=<code> preselects Join with the code, ?task=create preselects Create; each leaves the URL
-// once handled. Names are inserted as text and wrap anywhere (§18.4).
+// once handled. In states C and D a ?join= code says why it can't be used here (D-13). The team's
+// lists are live while the page is open (T7, T8); an agent leaves from the header (T9); signing out
+// offers the bank clear (T11); T12, T13, E13, E15 and E21 come through the shared notice stack.
+// Names are inserted as text and wrap anywhere (§18.4).
 import type { Ref } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { bankActions } from '../app/bank-actions.ts';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import { pageShell, updateOpened } from '../app/page-shell.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { readShell } from '../app/shell-state.ts';
+import { dismissTrustNotice, NOTICE_PREFIX, trustNotices } from '../app/trust-notices.ts';
 import { startMetrics } from '../metrics/metrics-root.ts';
-import { errorCode } from '../platform/errors.ts';
+import { portCode } from '../platform/data-port.ts';
+import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { swUpdate } from '../platform/sw-update.ts';
+import { InlineConfirm } from '../workspace/inline-confirm.tsx';
 import { announce } from '../workspace/live-regions.tsx';
 import { NoticeStack } from '../workspace/notice-stack.tsx';
 import { type Notice, type NoticeId, shellNotices } from '../workspace/notices.ts';
@@ -29,23 +36,42 @@ import type { GoogleSignIn } from './auth-session.ts';
 import { Chooser, type TeamTask } from './chooser.tsx';
 import { CreateTeam } from './create-team.tsx';
 import { InviteCard } from './invite-card.tsx';
+import { isInviteCode, normalizeInviteCode } from './invite-code.ts';
+import { InvitesList } from './invites-list.tsx';
 import { JoinTeam } from './join-team.tsx';
+import { MembersList } from './members-list.tsx';
+import type { SignOutResult } from './sign-out-dialog.tsx';
 import {
   type CurrentTeam,
   type SessionState,
   startTeamPlane,
   type TeamPlane,
 } from './team-plane.ts';
+import { findInvite } from './team-service.ts';
 import {
+  actionFailed,
+  alreadyIn,
+  BANK_CLEARED,
+  CODE_NOT_FOUND,
+  CODE_SHAPE,
+  inviteExpired,
+  inviteToAnotherTeam,
   joined,
   LEAD_CANT_LEAVE,
+  LEAVE_TEAM,
+  leaveLabel,
+  leaveQuestion,
+  left,
   OPEN_DASHBOARD,
   roleLine,
   SANDBOX_BODY,
   SANDBOX_TITLE,
   SANDBOX_WAITS_ONLINE,
+  SIGNED_OUT,
   STARTING_SANDBOX,
+  STAY_IN_TEAM,
   TEAM_TITLE,
+  TRY_AGAIN,
   teamReady,
 } from './team-text.ts';
 import './team-page.css';
@@ -104,14 +130,90 @@ function SandboxSection({ surface }: { surface: StripSurface }) {
   );
 }
 
+// T9: an agent leaves through an inline confirm ("Stay in team" takes focus).
+function LeaveTeam({
+  plane,
+  team,
+  appCheckBlocked,
+  onLeft,
+}: {
+  plane: TeamPlane;
+  team: CurrentTeam;
+  appCheckBlocked: boolean;
+  onLeft(team: string): void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  async function leave(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await plane.leaveTeam();
+      onLeft(team.name);
+    } catch (error) {
+      setFailed(portCode(error));
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {confirming ? (
+        <InlineConfirm
+          question={leaveQuestion(team.name)}
+          confirm={LEAVE_TEAM}
+          keep={STAY_IN_TEAM}
+          busy={busy}
+          onConfirm={() => void leave()}
+          onKeep={() => setConfirming(false)}
+        />
+      ) : (
+        <div class="team-actions">
+          <button
+            type="button"
+            class="button button-secondary team-name-text"
+            onClick={() => setConfirming(true)}
+          >
+            {leaveLabel(team.name)}
+          </button>
+        </div>
+      )}
+      {failed !== null && (
+        <div class="team-error" role="status">
+          <p>
+            {actionFailed({ kind: 'leave', team: team.name }, failed, {
+              online: navigator.onLine,
+              appCheckBlocked,
+            })}
+          </p>
+          <button type="button" class="text-button" onClick={() => void leave()}>
+            {TRY_AGAIN}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function TeamHeader({
+  plane,
   team,
   surface,
   titleRef,
+  appCheckBlocked,
+  onLeft,
 }: {
+  plane: TeamPlane;
   team: CurrentTeam;
   surface: StripSurface;
   titleRef: Ref<HTMLHeadingElement>;
+  appCheckBlocked: boolean;
+  onLeft(team: string): void;
 }) {
   return (
     <section class="card team-section team-header" aria-labelledby="team-header-title">
@@ -124,9 +226,26 @@ function TeamHeader({
           {OPEN_DASHBOARD}
         </a>
       </p>
-      {team.role === 'lead' && <p class="team-line is-secondary">{LEAD_CANT_LEAVE}</p>}
+      {team.role === 'lead' ? (
+        <p class="team-line is-secondary">{LEAD_CANT_LEAVE}</p>
+      ) : (
+        <LeaveTeam plane={plane} team={team} appCheckBlocked={appCheckBlocked} onLeft={onLeft} />
+      )}
     </section>
   );
+}
+
+// D-13 in states C and D: what a ?join= code opened by someone already in a real team says.
+async function inviteHere(plane: TeamPlane, team: CurrentTeam, raw: string): Promise<string> {
+  const code = normalizeInviteCode(raw);
+  if (!isInviteCode(code)) return CODE_SHAPE;
+  const now = Date.now();
+  const found = await findInvite(await plane.data(), code, now);
+  if (found.kind === 'not-found') return CODE_NOT_FOUND;
+  if (found.kind === 'expired') return inviteExpired(found.expiresAt, now);
+  return found.invite.teamId === team.teamId
+    ? alreadyIn(team.name)
+    : inviteToAnotherTeam(team.role, team.name);
 }
 
 export function TeamPage() {
@@ -148,6 +267,12 @@ export function TeamPage() {
   const title = useRef<HTMLHeadingElement>(null);
   const teamTitle = useRef<HTMLHeadingElement>(null);
   const [focusTeamTitle, setFocusTeamTitle] = useState(false);
+  const [focusLegend, setFocusLegend] = useState(false);
+  const legend = useRef<HTMLLegendElement>(null);
+  // "{n} more notices" asked to show every re-proving notice (W18).
+  const [allReproving, setAllReproving] = useState(false);
+  // What a ?join= code says in states C and D (D-13), once looked up.
+  const [joinHere, setJoinHere] = useState<string | null>(null);
 
   // After an in-app navigation, the page's h1 takes focus (UI-SPEC §7.2).
   useEffect(() => {
@@ -161,6 +286,7 @@ export function TeamPage() {
         if (!live) return;
         pageShell.attach(runtime);
         const plane = startTeamPlane({ db: runtime.db });
+        pageShell.attachTeam(plane);
         // The metrics' best-effort pass runs before any identity change this page makes (D-03).
         startMetrics({ db: runtime.db, plane });
         setBoot({ kind: 'ready', runtime, plane });
@@ -191,14 +317,49 @@ export function TeamPage() {
   const surface: StripSurface = panelHint ? 'panel' : 'tab';
   const appCheckBlocked = shellView.cloud.appCheckBlocked;
 
-  // Joining moves focus to the team header's title (§16).
+  // The team's lists, live while this page is open (T7, T8).
+  useEffect(() => plane?.watchTeam(), [plane]);
+  const lists = plane?.teamState.value ?? null;
+
+  // Joining moves focus to the team header's title, and leaving to the chooser's legend (§16).
   useEffect(() => {
     if (focusTeamTitle && state === 'D') {
       teamTitle.current?.focus();
       setFocusTeamTitle(false);
     }
-  }, [focusTeamTitle, state]);
+    if (focusLegend && (state === 'A' || state === 'B')) {
+      legend.current?.focus();
+      setFocusLegend(false);
+    }
+  }, [focusTeamTitle, focusLegend, state]);
 
+  // D-13: a ?join= code opened by someone already in a real team is looked up once and explained.
+  const joinCheck = useRef(false);
+  useEffect(() => {
+    if (plane === null || team === null || arrival.join === null || joinCheck.current) return;
+    if (state !== 'C' && state !== 'D') return;
+    joinCheck.current = true;
+    inviteHere(plane, team, arrival.join).then(
+      (message) => {
+        setJoinHere(message);
+        dropParam('join');
+      },
+      (error: unknown) =>
+        setJoinHere(
+          actionFailed({ kind: 'join', team: 'the team' }, portCode(error), {
+            online: navigator.onLine,
+            appCheckBlocked,
+          }),
+        ),
+    );
+  }, [plane, team, state]);
+
+  // E15: the team's own lists refused while the membership stands.
+  const denied =
+    lists !== null &&
+    [lists.members, lists.invites].some(
+      (list) => list.kind === 'failed' && list.code === 'permission-denied',
+    );
   const notices = shellNotices(
     {
       ...shellView,
@@ -207,13 +368,65 @@ export function TeamPage() {
       updateFailed: swUpdate.failed.value,
       workspaceFailed: boot.kind === 'failed' && !boot.storage,
       start: [],
+      reproving: trustNotices.value,
+      allReproving,
+      route: 'team',
+      teamData: denied ? 'denied' : null,
     },
     null,
   );
 
+  // A notice's one action, only ever from a click (§9.7).
   function runNoticeAction(notice: Notice): void {
     if (notice.action === 'update') void swUpdate.reload();
     else if (notice.action === 'reload') location.reload();
+    else if (notice.action === 'expand') setAllReproving(true);
+    else if (notice.action === 'retry') {
+      void plane?.retrySignIn().catch((error: unknown) => reportFailure('team retry', error));
+    } else if (
+      notice.id === 'membership-lost' ||
+      notice.id === 'account-switched' ||
+      notice.id === 'signed-in-elsewhere'
+    ) {
+      plane?.dismissNotice(notice.id);
+    } else if (notice.id.startsWith(NOTICE_PREFIX) && runtime !== null) {
+      void dismissTrustNotice(runtime.db, notice.id).catch((error: unknown) =>
+        reportFailure('notice dismissal', error),
+      );
+    }
+  }
+
+  // T11: the bank clear first when asked (its failure keeps everyone signed in), then the plane's
+  // sign-out and the fresh sandbox.
+  async function signOut(clearBank: boolean): Promise<SignOutResult> {
+    if (plane === null || runtime === null) return { failed: 'unavailable' };
+    let bankFailed = false;
+    try {
+      await plane.signOut({
+        clearBank: clearBank
+          ? async () => {
+              const outcome = await bankActions(runtime).clear();
+              if (outcome.kind === 'failed') {
+                bankFailed = true;
+                throw new Error('bank-clear-failed');
+              }
+            }
+          : undefined,
+      });
+      return 'signed-out';
+    } catch (error) {
+      return bankFailed ? 'bank-failed' : { failed: portCode(error) };
+    }
+  }
+
+  async function bankSize(): Promise<number | null> {
+    if (runtime === null) return null;
+    try {
+      return await runtime.db.count('examples');
+    } catch (error) {
+      reportFailure('example bank count', error);
+      return null;
+    }
   }
 
   function signedIn(result: GoogleSignIn): void {
@@ -228,6 +441,7 @@ export function TeamPage() {
   const chooser = plane !== null && ready !== null && (state === 'A' || state === 'B') && (
     <Chooser
       task={task}
+      legendRef={legend}
       onTask={(next) => {
         setTask(next);
         if (next !== 'create') dropParam('task');
@@ -303,22 +517,69 @@ export function TeamPage() {
               <span class="skeleton-line" />
             </div>
           )}
-          {chooser}
-          {team !== null && (state === 'C' || state === 'D') && (
-            <TeamHeader team={team} surface={surface} titleRef={teamTitle} />
+          {joinHere !== null && (state === 'C' || state === 'D') && (
+            <div class="notice notice-neutral" role="status">
+              <p class="team-name-text">{joinHere}</p>
+            </div>
           )}
-          {plane !== null && ready !== null && team !== null && state === 'C' && (
+          {chooser}
+          {plane !== null && team !== null && (state === 'C' || state === 'D') && (
+            <TeamHeader
+              plane={plane}
+              team={team}
+              surface={surface}
+              titleRef={teamTitle}
+              appCheckBlocked={appCheckBlocked}
+              onLeft={(name) => {
+                say(left(name));
+                setTask(null);
+                setFocusLegend(true);
+              }}
+            />
+          )}
+          {plane !== null && ready !== null && team !== null && lists !== null && state === 'C' && (
             <InviteCard
               plane={plane}
               uid={ready.uid}
               team={team}
+              invites={lists.invites}
               appCheckBlocked={appCheckBlocked}
               focusCreate={focusCreateInvite}
             />
           )}
         </div>
+        {plane !== null &&
+          ready !== null &&
+          team !== null &&
+          lists !== null &&
+          (state === 'C' || state === 'D') && (
+            <MembersList
+              plane={plane}
+              team={team}
+              uid={ready.uid}
+              members={lists.members}
+              invites={lists.invites}
+              appCheckBlocked={appCheckBlocked}
+            />
+          )}
+        {plane !== null && lists !== null && state === 'C' && (
+          <InvitesList plane={plane} invites={lists.invites} appCheckBlocked={appCheckBlocked} />
+        )}
         {(state === '0' || state === 'A' || state === 'B') && <SandboxSection surface={surface} />}
-        <AccountSection plane={plane} session={session} team={team} onSignedIn={signedIn} />
+        <AccountSection
+          plane={plane}
+          session={session}
+          team={team}
+          appCheckBlocked={appCheckBlocked}
+          onSignedIn={signedIn}
+          onSignOut={signOut}
+          bankSize={bankSize}
+          onSignedOut={(bankCleared) => {
+            setTask(null);
+            say(bankCleared ? `${SIGNED_OUT} ${BANK_CLEARED}` : SIGNED_OUT);
+            title.current?.focus();
+          }}
+        />
       </main>
     </>
   );

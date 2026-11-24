@@ -35,7 +35,9 @@ describe('T1 to T6, as Task 1 built them', () => {
   });
 
   test('create and join say what happened in their own words', () => {
-    expect(text.teamReady('Northwind support')).toBe('Northwind support is ready. You’re its lead.');
+    expect(text.teamReady('Northwind support')).toBe(
+      'Northwind support is ready. You’re its lead.',
+    );
     expect(text.joinQuestion('Northwind support')).toBe('Join Northwind support?');
     expect(text.joinBody('Northwind support')).toBe(
       'Your reviewed tickets will count in Northwind support’s dashboard instead of your sandbox. The team sees the name you choose, not your tickets.',
@@ -77,8 +79,14 @@ describe('T1 to T6, as Task 1 built them', () => {
 
 describe('E16, why a Google sign-in failed, from Auth’s code (§15)', () => {
   test.each([
-    ['auth/popup-closed-by-user', 'Sign-in didn’t finish because the Google window closed. Try again.'],
-    ['auth/cancelled-popup-request', 'Sign-in didn’t finish because the Google window closed. Try again.'],
+    [
+      'auth/popup-closed-by-user',
+      'Sign-in didn’t finish because the Google window closed. Try again.',
+    ],
+    [
+      'auth/cancelled-popup-request',
+      'Sign-in didn’t finish because the Google window closed. Try again.',
+    ],
     [
       'auth/popup-blocked',
       'Chrome blocked the Google sign-in window. Allow pop-ups for this site, then try again.',

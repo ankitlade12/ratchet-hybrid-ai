@@ -582,7 +582,10 @@ describe('the team plane’s notices in the shell (D-14, D-03, D-01)', () => {
       unreachable: false,
     });
     shell.attachTeam({ notices });
-    notices.value = { ...notices.value, lost: { teamId: 'TeamAutoId0000000001', name: 'Northwind' } };
+    notices.value = {
+      ...notices.value,
+      lost: { teamId: 'TeamAutoId0000000001', name: 'Northwind' },
+    };
     expect(readShell(shell).team?.lost).toEqual({
       teamId: 'TeamAutoId0000000001',
       name: 'Northwind',

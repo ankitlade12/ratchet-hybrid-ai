@@ -6,8 +6,17 @@
 // The re-proving notices (W18) follow the update, newest first, two at most. Fixture-safe: only
 // types from app/.
 import type { FieldGroup } from '@ratchet/router';
-import type { ShellView } from '../app/shell-state.ts';
+import type { ShellView, TeamShell } from '../app/shell-state.ts';
 import type { TrustNotice } from '../app/trust-notices.ts';
+import {
+  ACCOUNT_SWITCHED,
+  membershipLost,
+  type NoticeCopy,
+  SANDBOX_FAILED,
+  TEAM_DATA_WAITS,
+  TEAM_DENIED,
+  TEAM_UNREACHABLE,
+} from '../team/team-text.ts';
 import { modelDisplayName, plural } from './format.ts';
 import type { GlossaryTerm } from './glossary.ts';
 
@@ -29,12 +38,19 @@ export type NoticeId =
   | 'reproving-more'
   | 'unknown-sample'
   | 'empty-handoff'
-  | 'handoff';
+  | 'handoff'
+  // Phase 4's team notices (04-UI-SPEC §14, §15): T12, T2's missed pickup, T13, E13, E15, E21.
+  | 'membership-lost'
+  | 'signed-in-elsewhere'
+  | 'account-switched'
+  | 'team-unreachable'
+  | 'team-denied'
+  | 'sandbox-failed';
 
 // reload: "Reload Ratchet" reloads the page; update: "Reload Ratchet" applies the waiting update;
-// dismiss: "Dismiss notice"; expand: "{n} more notices" shows the rest. A notice holds one action at
-// most (§9.7).
-export type NoticeAction = 'reload' | 'update' | 'dismiss' | 'expand';
+// dismiss: "Dismiss notice"; expand: "{n} more notices" shows the rest; retry: "Try again" (E13,
+// E21), "Trying…" while it runs. A notice holds one action at most (§9.7).
+export type NoticeAction = 'reload' | 'update' | 'dismiss' | 'expand' | 'retry';
 
 export type Notice = {
   id: NoticeId;
@@ -52,7 +68,13 @@ export type Notice = {
   announce: 'polite' | null;
   // The term help that follows the first sentence (§9.13).
   help?: GlossaryTerm;
+  // The action is under way ("Trying…").
+  busy?: boolean;
 };
+
+// Which page the stack is on: the team's notices show only where §14 and §15 put them, and a page
+// that names no route (Settings) shows none of them.
+export type NoticeRoute = 'workspace' | 'team' | 'dashboard';
 
 // The Workspace's own notices about how a ticket arrived (W2, W3, W17).
 export type StartNotice = 'unknown-sample' | 'empty-handoff' | 'handoff';
@@ -71,6 +93,9 @@ export type NoticeState = ShellView & {
   // see them all.
   reproving?: readonly TrustNotice[];
   allReproving?: boolean;
+  route?: NoticeRoute;
+  // The page's own read of the team's data was refused while the membership stands (E15).
+  teamData?: 'denied' | null;
 };
 
 // The second sentence of every re-proving notice (W18).
@@ -247,18 +272,23 @@ function critical(id: NoticeId, first: string, rest: string, note: string | null
   return { id, tone: 'critical', first, rest, note, action: 'reload', announce: null };
 }
 
+// The pages that read the team's data: Team and the Dashboard.
+const readsTeamData = (state: NoticeState) => state.route === 'team' || state.route === 'dashboard';
+
 // The critical notices: App Check (E1, then D-44's offline boot), storage (E7 to E9), then a
-// Workspace that failed to start (E12's words).
+// Workspace that failed to start (E12's words). On Team and the Dashboard, E1 says the team's data
+// waits too (E14).
 function criticalNotices(state: NoticeState, withNano: boolean): Notice[] {
   const notices: Notice[] = [];
   if (state.cloud.appCheckBlocked) {
+    const waits = readsTeamData(state) ? `${TEAM_DATA_WAITS} ` : '';
     notices.push(
       critical(
         'app-check',
         'Cloud blocked by App Check.',
         withNano
-          ? 'On-device answers still work. Reload Ratchet to retry.'
-          : 'Tickets wait on this device. Reload Ratchet to retry.',
+          ? `${waits}On-device answers still work. Reload Ratchet to retry.`
+          : `${waits}Tickets wait on this device. Reload Ratchet to retry.`,
         state.judgeToken
           ? 'The judge token in use was refused. Check it in Settings, or remove it, then reload.'
           : 'Judges: add your judge token in Settings, then reload.',
@@ -344,10 +374,72 @@ function updateNotice(state: NoticeState, ticketReviewed: boolean | null): Notic
   };
 }
 
+function teamNotice(
+  id: NoticeId,
+  tone: NoticeTone,
+  copy: NoticeCopy,
+  action: NoticeAction,
+  busy?: boolean,
+): Notice {
+  return {
+    id,
+    tone,
+    first: copy.first,
+    rest: copy.rest,
+    note: null,
+    action,
+    announce: 'polite',
+    ...(busy === undefined ? {} : { busy }),
+  };
+}
+
+// E21, then E13: the sandbox that couldn't start, and the team's data out of reach. Team and the
+// Dashboard only: the Workspace never needs a session (§15).
+function teamCautionNotices(state: NoticeState, team: TeamShell): Notice[] {
+  if (!readsTeamData(state)) return [];
+  const notices: Notice[] = [];
+  if (team.sandboxFailed) {
+    notices.push(teamNotice('sandbox-failed', 'caution', SANDBOX_FAILED, 'retry', team.retrying));
+  } else if (team.unreachable) {
+    notices.push(
+      teamNotice('team-unreachable', 'caution', TEAM_UNREACHABLE, 'retry', team.retrying),
+    );
+  }
+  return notices;
+}
+
+// The neutral team notices: E15 (Team and the Dashboard), T12 (and the Workspace), T13 (Team),
+// then T2's missed pickup (Team, in the side panel, where its link was).
+function teamNeutralNotices(state: NoticeState, team: TeamShell): Notice[] {
+  const notices: Notice[] = [];
+  if (state.route === undefined) return notices;
+  if (
+    readsTeamData(state) &&
+    state.teamData === 'denied' &&
+    team.lost === null &&
+    !team.sandboxFailed
+  ) {
+    notices.push(teamNotice('team-denied', 'neutral', TEAM_DENIED, 'reload'));
+  }
+  if (team.lost !== null) {
+    notices.push(
+      teamNotice('membership-lost', 'neutral', membershipLost(team.lost.name), 'dismiss'),
+    );
+  }
+  if (state.route === 'team' && team.switched) {
+    notices.push(teamNotice('account-switched', 'neutral', ACCOUNT_SWITCHED, 'dismiss'));
+  }
+  return notices;
+}
+
 // `ticketReviewed` is null when no ticket is current, else whether it has been reviewed.
 export function shellNotices(state: NoticeState, ticketReviewed: boolean | null): Notice[] {
   const withNano = state.onDevice.availability === 'available';
+  const team = state.team;
   const notices = [...criticalNotices(state, withNano), ...cautionNotices(state, withNano)];
+  if (team !== undefined) {
+    notices.push(...teamCautionNotices(state, team), ...teamNeutralNotices(state, team));
+  }
   const update = updateNotice(state, ticketReviewed);
   if (update !== null) notices.push(update);
   notices.push(...reprovingNotices(state));

@@ -43,6 +43,28 @@ export type OnDeviceShell = {
 export type StorageState = 'ok' | 'blocked' | 'blocking' | 'unavailable';
 export type CloudHealth = { appCheckBlocked: boolean; busy: boolean; paused: boolean };
 
+// The team plane's notice state (Phase 4: D-01, D-03, D-04, D-14), as the plane keeps it: the team
+// this device was dropped from (T12), the switch to an account that already had Ratchet (T13), a
+// sign-in in another tab the panel didn't pick up (T2), the sandbox that couldn't start (E21) with
+// whether "Try again" is running, and the team's data out of reach (E13).
+export type TeamShell = {
+  lost: { teamId: string; name: string } | null;
+  switched: boolean;
+  signedInElsewhere: boolean;
+  sandboxFailed: boolean;
+  retrying: boolean;
+  unreachable: boolean;
+};
+
+export const NO_TEAM_SHELL: TeamShell = {
+  lost: null,
+  switched: false,
+  signedInElsewhere: false,
+  sandboxFailed: false,
+  retrying: false,
+  unreachable: false,
+};
+
 // One plain snapshot of the shell, what the pure item and notice lists read.
 export type ShellView = {
   online: boolean;
@@ -54,6 +76,8 @@ export type ShellView = {
   storage: StorageState;
   updateReady: boolean;
   appCheckStuck: boolean;
+  // The team plane's notices, once a page started the plane (Phase 4).
+  team?: TeamShell;
 };
 
 // What the live root learns while it boots (E7 to E9, D-44): IndexedDB blocked, blocking or not
@@ -100,8 +124,11 @@ export type ShellState = {
   storage: ReadonlySignal<StorageState>;
   updateReady: ReadonlySignal<boolean>;
   appCheckStuck: ReadonlySignal<boolean>;
+  team: ReadonlySignal<TeamShell>;
   // Connects the runtime: its events, its queue and its availability. Once per shell.
   attach(runtime: ShellRuntime): void;
+  // Connects the page's team plane: its notices. Once per shell, as the plane is one per page.
+  attachTeam(plane: { notices: ReadonlySignal<TeamShell> }): void;
   stop(): void;
 };
 
@@ -156,6 +183,8 @@ export function createShellState(deps: ShellDeps): ShellState {
   const report = deps.report ?? reportFailure;
   const say = deps.announce ?? ((message: string) => announce(message));
   const runtime = signal<ShellRuntime | null>(null);
+  const teamSource = signal<ReadonlySignal<TeamShell> | null>(null);
+  const team = computed(() => teamSource.value?.value ?? NO_TEAM_SHELL);
   const pending = signal<PendingCounts>(NOTHING_PENDING);
   const backOnline = signal<{ count: number } | null>(null);
   const devicePaused = signal(false);
@@ -335,11 +364,16 @@ export function createShellState(deps: ShellDeps): ShellState {
     storage: deps.storage ?? signal<StorageState>('ok'),
     updateReady: deps.updateReady ?? signal(false),
     appCheckStuck: deps.appCheckStuck ?? signal(false),
+    team,
     attach(next) {
       if (runtime.peek() !== null) return;
       runtime.value = next;
       cleanups.push(next.onEvent(onEvent));
       void recount();
+    },
+    attachTeam(plane) {
+      if (teamSource.peek() !== null) return;
+      teamSource.value = plane.notices;
     },
     stop() {
       for (const cleanup of cleanups.splice(0).reverse()) cleanup();
@@ -358,5 +392,6 @@ export function readShell(shell: ShellState): ShellView {
     storage: shell.storage.value,
     updateReady: shell.updateReady.value,
     appCheckStuck: shell.appCheckStuck.value,
+    team: shell.team.value,
   };
 }
