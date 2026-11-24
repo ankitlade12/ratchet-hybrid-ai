@@ -84,6 +84,21 @@ export function firstNameFrom(givenName: unknown, displayName: string | null): s
   return first === '' ? null : [...first].slice(0, 40).join('');
 }
 
+// The name the account shows (T1): its own display name, else Google's. Linking Google onto the
+// anonymous user copies only the email onto the account, so after linkWithPopup the account's own
+// displayName stays empty and Google's name sits on the provider entry.
+export type NamedAccount = {
+  displayName: string | null;
+  providerData: readonly { providerId: string; displayName: string | null }[];
+};
+
+export function accountName(account: NamedAccount): string | null {
+  if (account.displayName !== null && account.displayName.trim() !== '') return account.displayName;
+  const google = account.providerData.find((p) => p.providerId === 'google.com');
+  const name = google?.displayName?.trim() ?? '';
+  return name === '' ? null : name;
+}
+
 export const AUTH_LOCK = 'ratchet:auth';
 // meta: the anonymous sign-in's marker.
 export const ANON_MARKER_KEY = 'auth:anon-marker';

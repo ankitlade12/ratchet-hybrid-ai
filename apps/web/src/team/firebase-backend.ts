@@ -19,6 +19,7 @@ import { PortError, portCode } from '../platform/data-port.ts';
 import { getFirebase } from '../platform/firebase.ts';
 import { getFirestorePort } from '../platform/firestore.ts';
 import {
+  accountName,
   firstNameFrom,
   type GoogleUser,
   type LinkOutcome,
@@ -27,7 +28,7 @@ import {
 import type { TeamBackend } from './team-plane.ts';
 
 function sessionUser(user: User): SessionUser {
-  return { uid: user.uid, isAnonymous: user.isAnonymous, displayName: user.displayName };
+  return { uid: user.uid, isAnonymous: user.isAnonymous, displayName: accountName(user) };
 }
 
 // The user and the first name the Google profile offers (getAdditionalUserInfo's given_name).

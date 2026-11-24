@@ -3,6 +3,7 @@ import {
   type AnonMarker,
   type AuthLocks,
   type AuthSeams,
+  accountName,
   ensureAnonymousSession,
   firstNameFrom,
   type LinkOutcome,
@@ -241,5 +242,26 @@ describe('firstNameFrom (D-11)', () => {
     ['A'.repeat(50), null, 'A'.repeat(40)],
   ])('given %j and display name %j: %j', (given, display, expected) => {
     expect(firstNameFrom(given, display)).toBe(expected);
+  });
+});
+
+// Linking Google onto the anonymous user copies only the email onto the account (seen live on
+// 2026-11-24, and in the Auth emulator's link handler), so Google's name sits on the provider entry.
+describe('accountName (T1 "Signed in with Google as {displayName}.")', () => {
+  const google = (displayName: string | null) => ({ providerId: 'google.com', displayName });
+  test.each([
+    ['the account’s own name first', 'Dana Whitfield', [google('Dana W.')], 'Dana Whitfield'],
+    ['a linked account: Google’s name', null, [google('Dana Whitfield')], 'Dana Whitfield'],
+    ['an empty own name: Google’s name', '  ', [google('Maya Chen')], 'Maya Chen'],
+    [
+      'another provider’s name is never used',
+      null,
+      [{ providerId: 'password', displayName: 'Sam' }],
+      null,
+    ],
+    ['Google with no name: none', null, [google('   ')], null],
+    ['anonymous, no providers: none', null, [], null],
+  ])('%s', (_case, own, providers, expected) => {
+    expect(accountName({ displayName: own, providerData: providers })).toBe(expected);
   });
 });
