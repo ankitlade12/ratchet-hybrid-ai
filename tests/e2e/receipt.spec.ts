@@ -96,7 +96,7 @@ test('a cloud answer says who answered, where the text went, why the cloud, and 
   ).toBeVisible();
   await expect(record.locator('.receipt-trust')).toHaveText(/^Why the cloud: /);
 
-  const meter = record.getByRole('region', { name: 'Nano practiced on this device' });
+  const meter = record.getByRole('region', { name: 'Nano’s practice on this device' });
   await expect(
     meter.getByText(
       'No practice yet on this device (n=0). 21 matches in a row let Nano answer on its own.',
@@ -236,7 +236,7 @@ test('term help opens with Enter, takes focus, and closes with Esc back to its �
   page,
 }) => {
   await cloudAnswer(page);
-  const meter = card(page).getByRole('region', { name: 'Nano practiced on this device' });
+  const meter = card(page).getByRole('region', { name: 'Nano’s practice on this device' });
   const help = meter.getByRole('button', { name: 'What does trust mean?' });
   await help.focus();
   await page.keyboard.press('Enter');
@@ -263,7 +263,7 @@ test('a browser without Nano says so in the meter, with no whisker and no progre
   });
   await page.goto('/app');
   await triage(page, TICKET);
-  const meter = card(page).getByRole('region', { name: 'Nano practiced on this device' });
+  const meter = card(page).getByRole('region', { name: 'Nano’s practice on this device' });
   await expect(
     meter.getByText(
       'Nano isn’t available in this browser, so it can’t practice here. The cloud answers every ticket.',
@@ -284,7 +284,7 @@ test('in the panel, the meter’s “Set up on-device AI” keeps the panel’s 
   });
   await page.goto('/app?surface=panel');
   await triage(page, TICKET);
-  const meter = card(page).getByRole('region', { name: 'Nano practiced on this device' });
+  const meter = card(page).getByRole('region', { name: 'Nano’s practice on this device' });
   await expect(
     meter.getByText('Nano isn’t downloaded on this device, so it can’t practice yet.', {
       exact: true,

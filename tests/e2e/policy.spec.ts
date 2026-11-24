@@ -189,7 +189,7 @@ test.describe('the tracer: a lead’s saved policy reaches the next ticket (DASH
     // The practice line reads the trust needed: 44 straight matches at 95% (UI-SPEC W10).
     await expect(
       record
-        .getByRole('region', { name: 'Nano practiced on this device' })
+        .getByRole('region', { name: 'Nano’s practice on this device' })
         .getByText(
           'No practice yet on this device (n=0). 44 matches in a row let Nano answer on its own.',
           { exact: true },

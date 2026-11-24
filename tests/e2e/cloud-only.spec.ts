@@ -67,7 +67,7 @@ test('without Nano, the cloud answers, drafts, copies and regenerates; Local onl
   await expect(record.getByRole('button', { name: /^Customer: Theo Lindgren\./ })).toBeVisible();
 
   // The practice meter's no-Nano line, with no whisker.
-  const meter = record.getByRole('region', { name: 'Nano practiced on this device' });
+  const meter = record.getByRole('region', { name: 'Nano’s practice on this device' });
   await expect(
     meter.getByText(
       'Nano isn’t available in this browser, so it can’t practice here. The cloud answers every ticket.',

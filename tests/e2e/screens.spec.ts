@@ -853,7 +853,7 @@ test.describe('streaming and final answers (SS07 to SS16, SS43, SS49)', () => {
       await shot(page, 'SS13', v, { suffix: 'notice' });
       await shot(page, 'SS13', v, {
         suffix: 'meter',
-        focus: record(page).getByRole('region', { name: 'Nano practiced on this device' }),
+        focus: record(page).getByRole('region', { name: 'Nano’s practice on this device' }),
         block: 'center',
       });
       await context.close();

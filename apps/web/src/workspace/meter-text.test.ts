@@ -75,7 +75,7 @@ function nanoCouldNotRun(extra: Step[] = []) {
 
 describe('the practice meter (W10)', () => {
   test('is titled for what Nano did on this device', () => {
-    expect(meter(PRACTICING).title).toBe('Nano practiced on this device');
+    expect(meter(PRACTICING).title).toBe('Nano’s practice on this device');
   });
 
   test('practicing: 13 of 13 reads 84% and about 8 more matches to go', () => {

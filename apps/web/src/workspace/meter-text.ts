@@ -42,7 +42,7 @@ export type MeterLines = {
   outcome: string | null;
 };
 
-export const METER_TITLE = 'Nano practiced on this device';
+export const METER_TITLE = 'Nano’s practice on this device';
 const SET_UP_LABEL = 'Set up on-device AI';
 
 // The Copy dwell in seconds (core/finalize.ts MIN_DWELL_MS, which is not fixture-safe; a test pins

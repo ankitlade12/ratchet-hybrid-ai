@@ -193,7 +193,7 @@ test('clearing the example bank: one dialog, nothing left behind, and trust rest
   ).toBeVisible();
   await expect(notice.getByRole('button', { name: 'Dismiss notice' })).toBeVisible();
   await triage(page, NEXT);
-  const meter = card(page).getByRole('region', { name: 'Nano practiced on this device' });
+  const meter = card(page).getByRole('region', { name: 'Nano’s practice on this device' });
   await expect(
     meter.getByText(
       'Practice restarted after the example bank was cleared (n=0). 21 matches in a row let Nano answer on its own.',
