@@ -26,6 +26,15 @@ const DRAFT = [
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
+// Drafts count in their own hour and the review in its own (D-22, D-24), so a draft shown about 5.5 s
+// before its Copy fell in the previous UTC hour about 1 run in 650, making two hourDetail documents
+// and a third batch. The page's clock starts at half past the current hour and runs from there, as
+// plan 04-02 pinned the rules tracer's reviews, so the run's seconds stay inside one hour.
+const HOUR_MS = 3_600_000;
+function halfPastTheHour(now: number): number {
+  return Math.floor(now / HOUR_MS) * HOUR_MS + HOUR_MS / 2;
+}
+
 // The current tab's ticket row, read from the app's own IndexedDB.
 function currentRow(page: Page): Promise<Record<string, unknown> | undefined> {
   return page.evaluate(
@@ -70,6 +79,7 @@ test('a first visit gets a sandbox, and one copied sample reads “1 reviewed ti
     ],
   });
   await teamScript(page, { identity: 'none' });
+  await page.clock.install({ time: halfPastTheHour(Date.now()) });
   await page.goto('/app?sample=missing-order');
 
   // No account prompt: the anonymous session and its sandbox appear on their own, in one batch
