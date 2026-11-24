@@ -1,0 +1,66 @@
+/* Team policy (04-UI-SPEC D8), the right rail's card, tokens only. Its lines are the record's 13px
+   label size; fields sit 16px apart, each a label with its "?", the select and the sentence 4px
+   below. Every sentence wraps in the 300px rail, and the selects stay full width (§19 E7). */
+
+.policy-card {
+  min-width: 0;
+  font-variant-numeric: tabular-nums lining-nums;
+  scroll-margin-block-start: var(--space-3);
+}
+
+.policy-line,
+.policy-error {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.policy-line.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+.policy-error {
+  color: var(--color-critical-ink);
+}
+
+.policy-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin-block-start: var(--space-2);
+}
+
+.policy-field-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.policy-field-label {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+  text-wrap: pretty;
+}
+
+.policy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+.policy-readout {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}

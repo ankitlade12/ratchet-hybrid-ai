@@ -17,6 +17,7 @@ import { dismissTrustNotice, NOTICE_PREFIX, trustNotices } from '../app/trust-no
 import { errorCode, reportFailure } from '../platform/errors.ts';
 import { hasJudgeToken } from '../platform/judge-token.ts';
 import { swUpdate } from '../platform/sw-update.ts';
+import { startTeamPlane } from '../team/team-plane.ts';
 import { NoticeStack } from '../workspace/notice-stack.tsx';
 import { type Notice, type NoticeId, shellNotices } from '../workspace/notices.ts';
 import { type CategoryTime, OnDeviceCard, type WarmUp } from '../workspace/on-device-card.tsx';
@@ -98,6 +99,9 @@ export function Settings() {
         pageShell.attach(runtime);
         setBoot({ kind: 'ready', runtime });
         void runtime.probeAvailability();
+        // After the first paint, the team plane (D-01): the policy's team layer follows it, so S5
+        // tags what the team's lead set and hears each team snapshot (D-31).
+        startTeamPlane({ db: runtime.db });
       },
       (error: unknown) => {
         console.error(`Ratchet: Settings failed to start (${errorCode(error)})`);

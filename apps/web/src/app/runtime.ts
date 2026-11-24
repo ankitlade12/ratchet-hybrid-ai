@@ -1,7 +1,6 @@
 import { type ReadonlySignal, type Signal, signal } from '@preact/signals';
 import {
   type Availability,
-  type ClampSource,
   type Clock,
   createRouter,
   type DraftReason,
@@ -12,8 +11,6 @@ import {
   MIN_DWELL_MS,
   type ModelAdapter,
   POLICIES,
-  type PolicyKey,
-  type PolicySource,
   type Rng,
   type Router,
   type TicketEvent,
@@ -36,6 +33,7 @@ import {
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { type Surface, surfaceOf } from '../platform/embed.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
+import type { ClampedPolicySource } from '../platform/policy-source.ts';
 import { copyDecision } from '../workspace/finalize-actions.ts';
 import { announce as announceLive } from '../workspace/live-regions.tsx';
 import {
@@ -114,7 +112,9 @@ export const DRAFT_EDIT_DEBOUNCE_MS = 500;
 export type RuntimeParts = {
   db: IDBPDatabase<RatchetDB>;
   adapter: RuntimeAdapter;
-  policy: PolicySource & { sources(): Record<PolicyKey, ClampSource> };
+  // The policy as it stands now, with its sources, Ratchet's defaults, the team policy in force
+  // and its listeners (D-29 to D-31); the router takes one snapshot of it per ticket.
+  policy: ClampedPolicySource;
   clock: Clock;
   rng: Rng;
   hash: Hasher;

@@ -265,6 +265,27 @@ test('a trust window read from the live policy applies as soon as it changes', a
   expect(await trust.snapshot('triage', 'v1')).toMatchObject({ n: 2, agree: 1 });
 });
 
+// D-31: a team's basis changes the window at the next snapshot with no data change, because the
+// ring keeps the most recent outcomes up to the largest window; going back loses nothing.
+test('a team’s basis of 50 instead of 200 applies at the next snapshot, and 200 again restores it', async () => {
+  const live = { window: 200 };
+  const trust = createIdbTrustStore(await database(), { window: () => live.window });
+  for (let index = 0; index < 60; index += 1) {
+    await trust.apply('triage', 'v1', {
+      ticketId: `T${index}`,
+      category: 'refund_request',
+      // The first 10 disagree; the latest 50 all agree.
+      agree: index >= 10,
+      at: index,
+    });
+  }
+  expect(await trust.snapshot('triage', 'v1')).toMatchObject({ n: 60, agree: 50 });
+  live.window = 50;
+  expect(await trust.snapshot('triage', 'v1')).toMatchObject({ n: 50, agree: 50 });
+  live.window = 200;
+  expect(await trust.snapshot('triage', 'v1')).toMatchObject({ n: 60, agree: 50 });
+});
+
 test('upgrade blocking handlers are passed through', async () => {
   const name = `test-${crypto.randomUUID()}`;
   names.add(name);

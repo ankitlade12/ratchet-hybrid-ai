@@ -260,6 +260,34 @@ describe('how Ratchet decides (S5; D-37)', () => {
     expect(row('bank_min_size')?.source).toBe('built-in default');
   });
 
+  test('a value the team’s document sets reads “set by you” for its lead and “set by your team lead” for an agent', () => {
+    const sources = {
+      ...bundled.sources(),
+      trust_tau: 'team',
+      shadow_rate: 'team',
+      trust_window: 'clamped',
+    } as const;
+    const policy = { ...bundled.snapshot(), tau: 0.95, shadowRate: 1 / 3, window: 500 };
+    const lead = policySentences(policy, sources, 'lead');
+    const agent = policySentences(policy, sources, 'agent');
+    const tags = (rows: typeof lead) =>
+      Object.fromEntries(rows.map((row) => [row.key, row.source]));
+    expect(tags(lead)).toMatchObject({
+      trust_tau: 'set by you',
+      shadow_rate: 'set by you',
+      // A team value past a bound is held at it, and says so first.
+      trust_window: 'held at its limit',
+      bank_min_size: 'built-in default',
+    });
+    expect(tags(agent)).toMatchObject({
+      trust_tau: 'set by your team lead',
+      shadow_rate: 'set by your team lead',
+      trust_window: 'held at its limit',
+    });
+    expect(lead[0]?.text).toBe('Trust needed to answer on device: 95%');
+    expect(lead[2]?.text).toBe('Cloud double-checks: about 1 in 3 on-device answers');
+  });
+
   test('no sentence names a model ID, the thinking level or the prompt version', () => {
     const lite: Partial<Record<PolicyKey, string>> = {
       cloud_model_id: 'gemini-3.5-flash-lite',

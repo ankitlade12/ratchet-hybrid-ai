@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import {
   type Availability,
   bankEntryFor,
@@ -15,8 +16,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createIdbExampleStore } from '../adapters/examples-store.ts';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbTicketStore } from '../adapters/ticket-store.ts';
+import type { DocData, TeamDataPort } from '../platform/data-port.ts';
 import type { Surface } from '../platform/embed.ts';
-import { bundledPolicy } from '../platform/policy-source.ts';
+import { bundledPolicy, withTeamPolicy } from '../platform/policy-source.ts';
+import { createTeamPolicyLayer, saveTeamPolicy } from '../platform/team-policy.ts';
 import { bundledVersionKeys } from '../platform/version-keys.ts';
 import { onDeviceState } from '../workspace/on-device-state.ts';
 import type { ChipState, WorkspaceView } from '../workspace/view-model.ts';
@@ -1292,7 +1295,7 @@ test('the trust store reads the policy’s window as it is now, not as it was at
   const bundled = bundledPolicy();
   const live = { ...bundled.snapshot() };
   const { runtime } = await runtimeWith('unavailable', {
-    policy: { snapshot: () => live, sources: () => bundled.sources() },
+    policy: { ...bundled, snapshot: () => live },
   });
   const key = runtime.versionKeys.triage;
   for (const [index, agree] of [true, false, true].entries()) {
@@ -1306,6 +1309,74 @@ test('the trust store reads the policy’s window as it is now, not as it was at
   expect(await runtime.stores.trust.snapshot('triage', key)).toMatchObject({ n: 3 });
   live.window = 2;
   expect(await runtime.stores.trust.snapshot('triage', key)).toMatchObject({ n: 2, agree: 1 });
+});
+
+// A team data port that holds one policy document and tells its listener each time it changes.
+function policyPort() {
+  const docs = new Map<string, DocData>();
+  const listeners = new Map<string, (data: DocData | null) => void>();
+  const port: TeamDataPort = {
+    get: async (path) => docs.get(path) ?? null,
+    query: async () => [],
+    async commit(ops) {
+      for (const op of ops) {
+        if (op.op === 'delete') docs.delete(op.path);
+        else
+          docs.set(
+            op.path,
+            Object.fromEntries(
+              Object.entries(op.data).map(([key, value]) => [
+                key,
+                typeof value === 'object' && value !== null ? Date.now() : value,
+              ]),
+            ),
+          );
+        listeners.get(op.path)?.(docs.get(op.path) ?? null);
+      }
+    },
+    listen(path, next) {
+      listeners.set(path, next);
+      queueMicrotask(() => next(docs.get(path) ?? null));
+      return () => listeners.delete(path);
+    },
+    listenQuery: () => () => {},
+    newId: () => 'TeamAutoId0000000001',
+  };
+  return port;
+}
+
+// Plan 04-04's tracer, below the UI (D-29, D-31, DASH-03): the lead saves trust needed 95% for the
+// sandbox; the team layer hears the document, and the next ticket the runtime starts routes on a
+// snapshot that holds 0.95, while the ticket before it kept its own.
+test('a lead’s saved trust needed reaches the next ticket’s routing snapshot', async () => {
+  const port = policyPort();
+  const uid = 'leadUid'.padEnd(28, '0');
+  const layer = await createTeamPolicyLayer({ db: await database() });
+  layer.attach({
+    session: signal({ kind: 'ready', uid, isAnonymous: true, displayName: null }),
+    current: signal({ teamId: uid, name: 'Sandbox', sandbox: true, role: 'lead', since: 1 }),
+    data: async () => port,
+  });
+  const { runtime } = await runtimeWith('unavailable', {
+    policy: withTeamPolicy(bundledPolicy(), layer),
+  });
+  const before = await runtime.startTicket({
+    text: TICKET,
+    source: { kind: 'paste' },
+    localOnly: false,
+  });
+  expect((await runtime.stores.tickets.ticket(before))?.routing?.policy.tau).toBe(0.9);
+
+  await saveTeamPolicy(port, uid, uid, { tau: 0.95, shadowRate: 0.2, window: 200 });
+  await vi.waitFor(() => expect(runtime.policy.snapshot().tau).toBe(0.95));
+  expect(runtime.policy.sources().trust_tau).toBe('team');
+  const after = await runtime.startTicket({
+    text: TICKET,
+    source: { kind: 'paste' },
+    localOnly: false,
+  });
+  expect((await runtime.stores.tickets.ticket(after))?.routing?.policy.tau).toBe(0.95);
+  expect((await runtime.stores.tickets.ticket(before))?.routing?.policy.tau).toBe(0.9);
 });
 
 describe('the draft on the row (plan 03-13; D-02, UI-SPEC W11)', () => {

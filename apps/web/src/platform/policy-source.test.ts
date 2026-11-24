@@ -3,10 +3,14 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   bundledPolicy,
   createRemoteConfigPolicy,
+  policyRevision,
   type RemoteConfigSeams,
   resolvePolicy,
+  type TeamPolicyReader,
   withTeacher,
+  withTeamPolicy,
 } from './policy-source.ts';
+import { type PolicyTeam, readTeamPolicy, type TeamPolicyMeta } from './team-policy.ts';
 
 const ALL_DEFAULT = Object.fromEntries(POLICY_KEYS.map((key) => [key, 'default']));
 
@@ -167,5 +171,158 @@ describe('createRemoteConfigPolicy', () => {
     } finally {
       logged.mockRestore();
     }
+  });
+});
+
+// A team policy layer in place of the real one: the document it holds, read as the layer reads it,
+// and its listeners told whenever the test changes it.
+function teamReader(team: PolicyTeam | null = null) {
+  let doc: Record<string, number | string> | null = null;
+  let meta: TeamPolicyMeta | null = null;
+  const listeners = new Set<() => void>();
+  const reader: TeamPolicyReader = {
+    values: () => readTeamPolicy(doc),
+    meta: () => meta,
+    team: () => team,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return {
+    reader,
+    set(next: Record<string, number | string> | null, by = 'leadUid') {
+      doc = next;
+      meta = next === null ? null : { updatedBy: by, updatedAt: 1_795_000_000_000 };
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+const SANDBOX_TEAM: PolicyTeam = {
+  teamId: 'leadUid',
+  name: 'Sandbox',
+  sandbox: true,
+  role: 'lead',
+};
+
+describe('the team policy between Remote Config and the clamp (D-29, D-31)', () => {
+  test('the team’s three values take the place of Remote Config’s; every other key keeps Remote Config’s', async () => {
+    const remote = await createRemoteConfigPolicy(
+      seams({
+        trust_tau: ['0.85', 'remote'],
+        shadow_rate: ['0.25', 'remote'],
+        cloud_deadline_ms: ['9000', 'remote'],
+      }),
+    );
+    const team = teamReader(SANDBOX_TEAM);
+    const policy = withTeamPolicy(remote, team.reader);
+    expect(policy.snapshot()).toEqual(remote.snapshot());
+    expect(policy.sources()).toEqual(remote.sources());
+    expect(policy.teamPolicy()).toBeNull();
+
+    team.set({ tau: 0.95, shadowRate: 1 / 3, window: 300 });
+    expect(policy.snapshot()).toMatchObject({
+      tau: 0.95,
+      shadowRate: 1 / 3,
+      window: 300,
+      cloudDeadlineMs: 9000,
+      bankMinSize: 3,
+    });
+    expect(policy.sources()).toMatchObject({
+      trust_tau: 'team',
+      shadow_rate: 'team',
+      trust_window: 'team',
+      cloud_deadline_ms: 'remote',
+      bank_min_size: 'default',
+    });
+    // Ratchet's own values stay beneath, for the form's “Ratchet’s default” (D-32).
+    expect(policy.defaults()).toMatchObject({ tau: 0.85, shadowRate: 0.25, window: 200 });
+    expect(policy.teamPolicy()).toEqual({
+      team: SANDBOX_TEAM,
+      updatedBy: 'leadUid',
+      updatedAt: 1_795_000_000_000,
+    });
+  });
+
+  test('a team value past a bound is held there, whatever the document holds (T-04-15)', () => {
+    const team = teamReader(SANDBOX_TEAM);
+    const policy = withTeamPolicy(bundledPolicy(), team.reader);
+    team.set({ tau: 0.99, shadowRate: 0.9, window: 9000 });
+    expect(policy.snapshot()).toMatchObject({ tau: 0.97, shadowRate: 0.5, window: 500 });
+    expect(policy.sources()).toMatchObject({
+      trust_tau: 'clamped',
+      shadow_rate: 'clamped',
+      trust_window: 'clamped',
+    });
+    // A value that isn't one of its parameter's reads as missing: the bundled default applies.
+    team.set({ tau: 'high', shadowRate: 0.2, window: 120.5 });
+    expect(policy.snapshot()).toMatchObject({ tau: 0.9, shadowRate: 0.2, window: 200 });
+    expect(policy.sources()).toMatchObject({
+      trust_tau: 'default',
+      shadow_rate: 'team',
+      trust_window: 'default',
+    });
+  });
+
+  test('the kill switch stays Remote Config’s: a team document can’t set it', async () => {
+    const remote = await createRemoteConfigPolicy(
+      seams({ local_routing_kill_switch: ['true', 'remote'] }),
+    );
+    const team = teamReader(SANDBOX_TEAM);
+    const policy = withTeamPolicy(remote, team.reader);
+    team.set({ tau: 0.8, shadowRate: 0.05, window: 50, killSwitch: 0 });
+    expect(policy.snapshot().killSwitch).toBe(true);
+    expect(policy.sources().local_routing_kill_switch).toBe('remote');
+  });
+
+  test('its listeners hear a team change and a Remote Config change, and the revision signal moves', async () => {
+    const table: Partial<Record<PolicyKey, [string, string]>> = {};
+    let activate: (changed: boolean) => void = () => {};
+    const remote = await createRemoteConfigPolicy(
+      seams(table, {
+        fetchAndActivate: () =>
+          new Promise((resolve) => {
+            activate = resolve;
+          }),
+      }),
+    );
+    const team = teamReader(SANDBOX_TEAM);
+    const policy = withTeacher(withTeamPolicy(remote, team.reader), 'gemini-3.8-flash');
+    const heard = vi.fn();
+    policy.subscribe(heard);
+    const revision = policyRevision(policy);
+    expect(policyRevision(policy)).toBe(revision);
+
+    team.set({ tau: 0.95, shadowRate: 0.2, window: 200 });
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(revision.value).toBe(1);
+    expect(policy.snapshot().tau).toBe(0.95);
+
+    table.shadow_rate = ['0.1', 'remote'];
+    activate(true);
+    await remote.refreshed;
+    // The team still sets the double-checks; Ratchet's default beneath it moved.
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(policy.snapshot().shadowRate).toBe(0.2);
+    expect(policy.defaults().shadowRate).toBe(0.1);
+    expect(policy.teamPolicy()?.team).toEqual(SANDBOX_TEAM);
+  });
+
+  test('a fetch that changes nothing tells nobody', async () => {
+    const remote = await createRemoteConfigPolicy(
+      seams({ trust_tau: ['0.85', 'remote'] }, { fetchAndActivate: async () => true }),
+    );
+    const heard = vi.fn();
+    remote.subscribe(heard);
+    await remote.refreshed;
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  test('the bundled policy never changes and has no team policy', () => {
+    const policy = bundledPolicy();
+    expect(policy.defaults()).toEqual(policy.snapshot());
+    expect(policy.teamPolicy()).toBeNull();
+    expect(() => policy.subscribe(() => {})()).not.toThrow();
   });
 });

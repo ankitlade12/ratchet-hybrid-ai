@@ -2,8 +2,10 @@
 // count record's title (D3), "{n} reviewed tickets" over the last 7 days, from the team's hourly
 // counter documents only, never ticket text. It boots the page's runtime and shell as Settings does,
 // starts the team plane (the anonymous sandbox, D-01) and the metrics, asks the flusher for a pass
-// on open, and listens to the range's hour documents only while it is open (D-36). Plan 04-05 builds
-// the rest of the record, the timeline, the rows, the tiles and the days.
+// on open, and listens to the range's hour documents only while it is open (D-36). Plan 04-04 adds
+// the right rail's team policy card (D8), whose trade-off sentences read the range's answers Nano
+// gave on its own per day. Plan 04-05 builds the rest of the record, the timeline, the rows, the
+// tiles and the days.
 import { hourKey, sumCounters } from '@ratchet/router';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
@@ -11,13 +13,15 @@ import { pageShell } from '../app/page-shell.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { readShell } from '../app/shell-state.ts';
 import { startMetrics } from '../metrics/metrics-root.ts';
-import type { DocEntry } from '../platform/data-port.ts';
+import { type DocEntry, PortError } from '../platform/data-port.ts';
 import { errorCode } from '../platform/errors.ts';
+import { bundledPolicy } from '../platform/policy-source.ts';
 import { startTeamPlane, type TeamPlane } from '../team/team-plane.ts';
 import { formatTime, plural } from '../workspace/format.ts';
 import { StatusStrip } from '../workspace/status-strip.tsx';
 import { stripItems } from '../workspace/strip-items.ts';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
+import { PolicyCard } from './policy-card.tsx';
 import './dashboard.css';
 
 type Boot =
@@ -25,9 +29,12 @@ type Boot =
   | { kind: 'ready'; runtime: WorkspaceRuntime; plane: TeamPlane }
   | { kind: 'failed'; storage: boolean };
 
+// The range's days: "Last 7 days" (UI-SPEC D1).
+const RANGE_DAYS = 7;
+
 // The range's first hour: local midnight six days back, so the range is today and the six days
 // before it (UI-SPEC D1's "Last 7 days").
-export function rangeStartKey(now: number, days = 7): string {
+export function rangeStartKey(now: number, days = RANGE_DAYS): string {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - (days - 1));
@@ -39,7 +46,9 @@ export function reviewedTitle(n: number): string {
   return plural(n, 'reviewed ticket', 'reviewed tickets');
 }
 
-type Counts = { reviewed: number; at: number };
+// The range's reviewed tickets and the answers Nano gave on its own (byNanoV, the local share's
+// numerator), and when they were read.
+type Counts = { reviewed: number; byNanoV: number; at: number };
 
 export function Dashboard() {
   const [boot, setBoot] = useState<Boot>({ kind: 'starting' });
@@ -98,10 +107,8 @@ export function Dashboard() {
           [['__name__', '>=', rangeStartKey(Date.now())]],
           (docs: DocEntry[]) => {
             setUnreachable(false);
-            setCounts({
-              reviewed: sumCounters(docs.map((doc) => doc.data)).reviewed,
-              at: Date.now(),
-            });
+            const totals = sumCounters(docs.map((doc) => doc.data));
+            setCounts({ reviewed: totals.reviewed, byNanoV: totals.byNanoV, at: Date.now() });
           },
           (error) => {
             console.error(`Ratchet: team counts failed to load (${error.code})`);
@@ -123,6 +130,8 @@ export function Dashboard() {
   const shellView = readShell(pageShell);
   const surface = panelHint ? 'panel' : 'tab';
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
+  // Before the runtime starts, the bundled policy, as Settings reads it (03 §13 loading).
+  const [bundled] = useState(bundledPolicy);
   const now = Date.now();
   const status =
     boot.kind === 'failed' || session?.kind === 'failed' || session?.kind === 'off' || unreachable
@@ -150,37 +159,52 @@ export function Dashboard() {
             Counts cover tickets an agent confirmed, corrected or copied.
           </p>
         </header>
-        <section
-          class="card count-record"
-          aria-labelledby={counts === null ? undefined : recordId}
-          aria-label={counts === null ? 'Reviewed tickets' : undefined}
-          aria-busy={counts === null ? 'true' : undefined}
-        >
-          {counts === null ? (
-            <div aria-hidden="true" class="count-record-skeleton">
-              <span class="skeleton-line count-record-skeleton-title" />
-              <span class="skeleton-line" />
-            </div>
-          ) : counts.reviewed > 0 ? (
-            <h2 id={recordId} class="card-title">
-              {reviewedTitle(counts.reviewed)}
-            </h2>
-          ) : (
-            <>
-              <h2 id={recordId} class="card-title">
-                No reviewed tickets in the last 7 days
-              </h2>
-              <p class="count-record-line">
-                Counts appear after you confirm, correct or copy a ticket.
-              </p>
-              {team?.sandbox === true && (
-                <p class="count-record-line">
-                  This is your sandbox, so only your own tickets count here.
-                </p>
+        <div class="dashboard-grid">
+          <div class="dashboard-main">
+            <section
+              class="card count-record"
+              aria-labelledby={counts === null ? undefined : recordId}
+              aria-label={counts === null ? 'Reviewed tickets' : undefined}
+              aria-busy={counts === null ? 'true' : undefined}
+            >
+              {counts === null ? (
+                <div aria-hidden="true" class="count-record-skeleton">
+                  <span class="skeleton-line count-record-skeleton-title" />
+                  <span class="skeleton-line" />
+                </div>
+              ) : counts.reviewed > 0 ? (
+                <h2 id={recordId} class="card-title">
+                  {reviewedTitle(counts.reviewed)}
+                </h2>
+              ) : (
+                <>
+                  <h2 id={recordId} class="card-title">
+                    No reviewed tickets in the last 7 days
+                  </h2>
+                  <p class="count-record-line">
+                    Counts appear after you confirm, correct or copy a ticket.
+                  </p>
+                  {team?.sandbox === true && (
+                    <p class="count-record-line">
+                      This is your sandbox, so only your own tickets count here.
+                    </p>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </section>
+            </section>
+          </div>
+          <div class="dashboard-rail">
+            <PolicyCard
+              team={team}
+              session={session}
+              policy={runtime?.policy ?? bundled}
+              nanoPerDay={counts === null ? null : counts.byNanoV / RANGE_DAYS}
+              data={() =>
+                plane === null ? Promise.reject(new PortError('unavailable')) : plane.data()
+              }
+            />
+          </div>
+        </div>
       </main>
     </>
   );

@@ -6,6 +6,7 @@
 import { POLICY } from '@ratchet/router';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type PortValue, SERVER_TIME } from '../../apps/web/src/platform/data-port.ts';
+import { resetTeamPolicy, saveTeamPolicy } from '../../apps/web/src/platform/team-policy.ts';
 import {
   AGENT,
   allowed,
@@ -118,6 +119,22 @@ describe('allowed', () => {
       shadowRate: POLICY.shadow_rate.default,
       updatedBy: LEAD,
     });
+  });
+
+  // Plan 04-04: the app's own two writes, with the form's extreme options: 1 in 3 is stored as
+  // exactly 1/3, and 1 in 20 and 1 in 2 as the bounds themselves (edge DASH-03 precision).
+  it('the app’s own save and reset, with the form’s options at both ends', async () => {
+    const lead = google(LEAD);
+    await allowed(saveTeamPolicy(lead, TEAM, LEAD, { tau: 0.825, shadowRate: 1 / 3, window: 150 }));
+    expect(await read(POLICY_PATH)).toMatchObject({ tau: 0.825, shadowRate: 1 / 3, window: 150 });
+    await allowed(saveTeamPolicy(lead, TEAM, LEAD, { tau: 0.8, shadowRate: 1 / 20, window: 50 }));
+    await allowed(saveTeamPolicy(lead, TEAM, LEAD, { tau: 0.97, shadowRate: 1 / 2, window: 500 }));
+    expect(await read(POLICY_PATH)).toMatchObject({ tau: 0.97, shadowRate: 0.5, window: 500 });
+    await denied(
+      saveTeamPolicy(google(AGENT), TEAM, AGENT, { tau: 0.9, shadowRate: 0.2, window: 200 }),
+    );
+    await allowed(resetTeamPolicy(lead, TEAM));
+    expect(await read(POLICY_PATH)).toBeNull();
   });
 
   it('the lead going back to Ratchet’s defaults (deleting the policy)', async () => {

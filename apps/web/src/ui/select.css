@@ -1,0 +1,55 @@
+/* Select (04-UI-SPEC §9), tokens only: the native control with its arrow removed, drawn as a sunken
+   well like the trial record's other fields. The 40px inline-end padding is component geometry: it
+   holds the 12px chevron 16px from the end and keeps 12px of clearance before the text (§3). */
+
+.select {
+  position: relative;
+  width: 100%;
+  max-width: 320px;
+  min-width: 0;
+  color: var(--color-ink);
+}
+
+.select-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 40px 0 var(--space-3);
+  appearance: none;
+  background: var(--color-surface-sunken);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-variant-numeric: tabular-nums lining-nums;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.select-input:hover {
+  border-color: var(--color-ink-secondary);
+}
+
+.select-chevron {
+  position: absolute;
+  inset-inline-end: var(--space-3);
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+/* Disabled: the dashed edge of every control that can't be used yet, its reason printed beside it. */
+.select-input:disabled,
+.select-input:disabled:hover {
+  border-style: dashed;
+  border-color: var(--color-rule-strong);
+  color: var(--color-ink-secondary);
+  cursor: not-allowed;
+}
+
+.select-input:disabled + .select-chevron {
+  color: var(--color-ink-secondary);
+}

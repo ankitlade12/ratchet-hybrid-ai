@@ -26,15 +26,20 @@ import {
   type ClampedPolicySource,
   createRemoteConfigPolicy,
   withTeacher,
+  withTeamPolicy,
 } from '../platform/policy-source.ts';
+import { createTeamPolicyLayer } from '../platform/team-policy.ts';
 import { browserParts, bundledVersionKeys } from '../platform/version-keys.ts';
+import { whenTeamPlane } from '../team/team-plane.ts';
 import { createWorkspaceRuntime, type RuntimeParts, type WorkspaceRuntime } from './runtime.ts';
 import { bootFacts } from './shell-state.ts';
 import { loadTrustNotices, recordVersionChange, watchTrustNotices } from './trust-notices.ts';
 
 // The Workspace's one composition root (D-04, Pattern 2), memoized per page. Firebase starts in the
 // order D-04 and D-28 fix: the app and App Check first, because AI captures App Check when getAI
-// runs, then AI and Remote Config. Auth and Firestore are never initialized here (Phase 4).
+// runs, then AI and Remote Config. Auth and Firestore are never initialized here: the team plane
+// starts them after the page's first paint (D-01, D-35), and the team policy layer follows it once
+// it does (D-31).
 let started: Promise<WorkspaceRuntime> | undefined;
 
 export function startWorkspace(): Promise<WorkspaceRuntime> {
@@ -56,7 +61,8 @@ async function boot(): Promise<WorkspaceRuntime> {
       }
       const { createScriptedAdapter, readScript } = await import('./scripted-model.ts');
       const adapter = createScriptedAdapter(readScript(script));
-      return assemble(adapter, bundledPolicy(), await openDb(), 'scripted');
+      const db = await openDb();
+      return assemble(adapter, await withTeamLayer(bundledPolicy(), db), db, 'scripted');
     }
   }
   return bootLive();
@@ -132,12 +138,25 @@ async function bootLive(): Promise<WorkspaceRuntime> {
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   const rc = getRemoteConfig(app);
   // The policy waits at most 2 s for Remote Config's cached values; IndexedDB opens meanwhile.
-  const [policy, db] = await Promise.all([remoteConfig(rc), openDb()]);
+  const [remote, db] = await Promise.all([remoteConfig(rc), openDb()]);
+  const policy = await withTeamLayer(remote, db);
   // vite dev only, so the live spec can see the fetch land: source tags, never values.
   if (import.meta.env.DEV) {
     Object.assign(globalThis, { __ratchetDebug: { policySources: () => policy.sources() } });
   }
   return assemble(createLiveModelAdapter({ ai }), policy, db, 'live');
+}
+
+// D-29's team layer over Remote Config (D-31): it starts from the team policy this device last
+// read, so an offline boot routes with it, and follows the page's team plane once one starts. The
+// plane starts after the first paint, and never on the landing, so this loads no Firebase.
+async function withTeamLayer(
+  remote: ClampedPolicySource,
+  db: RuntimeParts['db'],
+): Promise<ClampedPolicySource> {
+  const layer = await createTeamPolicyLayer({ db });
+  void whenTeamPlane().then((plane) => layer.attach(plane));
+  return withTeamPolicy(remote, layer);
 }
 
 // The parts both boots share: the real clock, Web Crypto's rng and hasher, and version keys from

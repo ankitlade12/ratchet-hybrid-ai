@@ -41,6 +41,30 @@
   text-wrap: pretty;
 }
 
+/* §7.3: in the panel one column, the rail's cards after the record's, 8px apart; from 900px the
+   record's column beside a rail of at least 300px, 24px apart, with 16px between cards. Plan 04-05
+   fills both columns. */
+.dashboard-grid,
+.dashboard-main,
+.dashboard-rail {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+    gap: var(--space-4);
+  }
+
+  .dashboard-main,
+  .dashboard-rail {
+    gap: var(--space-3);
+  }
+}
+
 /* D3: the count record. Every number in it sets tabular lining figures (§4). */
 .count-record {
   font-variant-numeric: tabular-nums lining-nums;

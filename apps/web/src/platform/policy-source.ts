@@ -1,3 +1,4 @@
+import { type ReadonlySignal, signal } from '@preact/signals';
 import {
   type ClampSource,
   clampParam,
@@ -8,10 +9,32 @@ import {
   type PolicyValue,
 } from '@ratchet/router';
 import { reportFailure } from './errors.ts';
+import {
+  type PolicyTeam,
+  TEAM_POLICY_FIELDS,
+  TEAM_POLICY_KEYS,
+  type TeamPolicyMeta,
+  type TeamPolicyValues,
+} from './team-policy.ts';
 
-// A policy source that also says where each value came from: set remotely, clamped to its bounds,
-// or the bundled default (D-04). Settings shows the tags; the router reads only snapshot().
-export type ClampedPolicySource = PolicySource & { sources(): Record<PolicyKey, ClampSource> };
+// Where a value came from, as Settings tags it: set remotely, held at its limit, the bundled
+// default (clampParam's sources, D-04), or the team's policy document (D-31).
+export type PolicyTag = ClampSource | 'team';
+
+// The team policy in force (D-31): the team whose document sets values, and who saved it when.
+export type AppliedTeamPolicy = { team: PolicyTeam } & TeamPolicyMeta;
+
+// A policy source as the runtime and the pages read it (D-04, D-29, D-30, D-31): the values now and
+// where each came from, Ratchet's own values beneath any team policy, the team policy in force, and
+// a way to hear any of them change. The router reads only snapshot(), once per ticket.
+export type ClampedPolicySource = PolicySource & {
+  sources(): Record<PolicyKey, PolicyTag>;
+  // Remote Config over the bundled defaults, each clamped: what applies with no team policy.
+  defaults(): EffectivePolicy;
+  // Null when no team document applies.
+  teamPolicy(): AppliedTeamPolicy | null;
+  subscribe(listener: () => void): () => void;
+};
 export type ResolvedPolicy = {
   policy: EffectivePolicy;
   sources: Record<PolicyKey, ClampSource>;
@@ -50,10 +73,33 @@ export function resolvePolicy(read: PolicyRead): ResolvedPolicy {
   return { policy, sources: complete as Record<PolicyKey, ClampSource> };
 }
 
-// The clamped bundled defaults: what Remote Config falls back to, read with nothing set.
+// A set of listeners, each called once per change.
+function listeners() {
+  const set = new Set<() => void>();
+  return {
+    subscribe(listener: () => void) {
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+      };
+    },
+    notify() {
+      for (const listener of [...set]) listener();
+    },
+  };
+}
+
+// The clamped bundled defaults: what Remote Config falls back to, read with nothing set. They never
+// change.
 export function bundledPolicy(): ClampedPolicySource {
   const { policy, sources } = resolvePolicy(() => undefined);
-  return { snapshot: () => policy, sources: () => ({ ...sources }) };
+  return {
+    snapshot: () => policy,
+    sources: () => ({ ...sources }),
+    defaults: () => policy,
+    teamPolicy: () => null,
+    subscribe: () => () => {},
+  };
 }
 
 // The policy a page routes with (code review WR-06): every value as the source has it now, except
@@ -67,7 +113,71 @@ export function withTeacher(
   return {
     snapshot: () => ({ ...policy.snapshot(), cloudModelId }),
     sources: () => policy.sources(),
+    defaults: () => ({ ...policy.defaults(), cloudModelId }),
+    teamPolicy: () => policy.teamPolicy(),
+    subscribe: (listener) => policy.subscribe(listener),
   };
+}
+
+// What the policy source reads of the team policy layer (team-policy.ts).
+export type TeamPolicyReader = {
+  values(): TeamPolicyValues;
+  meta(): TeamPolicyMeta | null;
+  team(): PolicyTeam | null;
+  subscribe(listener: () => void): () => void;
+};
+
+// D-29's order, in one place: bundled defaults, then Remote Config (base, each value clamped), then
+// the team's document for the three keys a team sets (clamped as the layer read them, so a value
+// past a bound is held there and tagged so). The kill switch, Local only and runtime facts apply
+// after this, in the router, which takes one snapshot of the result per ticket.
+export function withTeamPolicy(
+  base: ClampedPolicySource,
+  team: TeamPolicyReader,
+): ClampedPolicySource {
+  const changes = listeners();
+  base.subscribe(changes.notify);
+  team.subscribe(changes.notify);
+  const composed = () => {
+    const policy: EffectivePolicy = { ...base.snapshot() };
+    const sources: Record<PolicyKey, PolicyTag> = { ...base.sources() };
+    const values = team.values();
+    for (const key of TEAM_POLICY_KEYS) {
+      const set = values[key];
+      if (set === undefined) continue;
+      policy[TEAM_POLICY_FIELDS[key]] = set.value;
+      sources[key] = set.tag;
+    }
+    return { policy: Object.freeze(policy), sources };
+  };
+  return {
+    snapshot: () => composed().policy,
+    sources: () => composed().sources,
+    defaults: () => base.defaults(),
+    teamPolicy() {
+      const meta = team.meta();
+      const applies = team.team();
+      return meta === null || applies === null ? null : { team: applies, ...meta };
+    },
+    subscribe: changes.subscribe,
+  };
+}
+
+// A signal that moves whenever the policy changes, so a component that reads it while it renders
+// draws the policy as it is now: a Remote Config update or a team snapshot changes Settings' rows
+// in place (D-30, D-31). One per policy source, for the page's life.
+const revisions = new WeakMap<object, ReadonlySignal<number>>();
+export function policyRevision(
+  policy: Pick<ClampedPolicySource, 'subscribe'>,
+): ReadonlySignal<number> {
+  const known = revisions.get(policy);
+  if (known !== undefined) return known;
+  const revision = signal(0);
+  policy.subscribe(() => {
+    revision.value += 1;
+  });
+  revisions.set(policy, revision);
+  return revision;
 }
 
 // The narrow Remote Config calls the policy source needs (firebase/remote-config's getValue,
@@ -91,17 +201,26 @@ export type RemoteConfigPolicy = ClampedPolicySource & {
 // clampParam, and a value whose source is not remote reads as missing, so a bundled default is
 // never tagged as set remotely. Boot waits at most 2 s for the cached values, then resolves; a
 // background fetchAndActivate re-resolves when it reports a change. Failures keep the current
-// values and log the error's code only.
+// values and log the error's code only. Each re-resolve that changes a value or its source tells
+// the listeners.
 export async function createRemoteConfigPolicy(
   seams: RemoteConfigSeams,
   options: RemoteConfigPolicyOptions = {},
 ): Promise<RemoteConfigPolicy> {
   const onError = options.onError ?? ((error: unknown) => reportFailure('Remote Config', error));
+  const changes = listeners();
   const read = (): ResolvedPolicy =>
     resolvePolicy((key) => {
       const value = seams.getValue(key);
       return value.getSource() === 'remote' ? value.asString() : undefined;
     });
+  let current: ResolvedPolicy | null = null;
+  const reResolve = () => {
+    const next = read();
+    const before = current;
+    current = next;
+    if (before !== null && JSON.stringify(before) !== JSON.stringify(next)) changes.notify();
+  };
   let initialized = false;
   const init = Promise.resolve()
     .then(() => seams.ensureInitialized())
@@ -120,21 +239,21 @@ export async function createRemoteConfigPolicy(
   });
   await Promise.race([init, timeout]);
   clearTimeout(timer);
-  let current = read();
+  reResolve();
   // Cached values that loaded after the wait still apply once they arrive.
-  if (!initialized) {
-    void init.then(() => {
-      current = read();
-    });
-  }
+  if (!initialized) void init.then(reResolve);
   const refreshed = Promise.resolve()
     .then(() => seams.fetchAndActivate())
     .then((changed) => {
-      if (changed) current = read();
+      if (changed) reResolve();
     }, onError);
+  const now = () => current ?? read();
   return {
-    snapshot: () => current.policy,
-    sources: () => ({ ...current.sources }),
+    snapshot: () => now().policy,
+    sources: () => ({ ...now().sources }),
+    defaults: () => now().policy,
+    teamPolicy: () => null,
+    subscribe: changes.subscribe,
     refreshed,
   };
 }

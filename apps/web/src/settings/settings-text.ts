@@ -4,13 +4,14 @@
 import {
   type BankEntry,
   type Category,
-  type ClampSource,
   type EffectivePolicy,
   type FieldGroup,
   type PolicyKey,
   RECOVERY_STREAK,
   shouldAutoExclude,
 } from '@ratchet/router';
+import type { PolicyTag } from '../platform/policy-source.ts';
+import type { TeamRole } from '../team/team-service.ts';
 import {
   formatCount,
   formatNeeded,
@@ -142,8 +143,8 @@ export const NO_NANO_TRUST =
   'Nano isn’t available in this browser, so there’s no on-device trust to show.';
 
 // S5, how Ratchet decides (D-37): the policy as sentences, each with where its value came from
-// (clampParam's source) and the term help it needs. The prompt version and the thinking level stay
-// off the page: they mean nothing to the agent.
+// (clampParam's source, or the team's policy document, D-31) and the term help it needs. The prompt
+// version and the thinking level stay off the page: they mean nothing to the agent.
 export type PolicyRow = {
   key: PolicyKey;
   text: string;
@@ -152,15 +153,30 @@ export type PolicyRow = {
   values?: GlossaryValues;
 };
 
-const SOURCE_TAGS_POLICY: Readonly<Record<ClampSource, string>> = {
-  remote: 'set remotely',
-  clamped: 'held at its limit',
-  default: 'built-in default',
-};
+// A value the team's document sets reads as its lead's choice (04-UI-SPEC §14): "set by you" for
+// the lead, a sandbox's included, and "set by your team lead" for an agent. A team value past a
+// bound is tagged "held at its limit" first, as any clamped value is.
+export const SET_BY_YOU = 'set by you';
+export const SET_BY_LEAD = 'set by your team lead';
 
+function policyTag(tag: PolicyTag, role: TeamRole | null): string {
+  switch (tag) {
+    case 'team':
+      return role === 'lead' ? SET_BY_YOU : SET_BY_LEAD;
+    case 'remote':
+      return 'set remotely';
+    case 'clamped':
+      return 'held at its limit';
+    case 'default':
+      return 'built-in default';
+  }
+}
+
+// `role` is the reader's in the team whose policy applies, or null with no team policy.
 export function policySentences(
   policy: EffectivePolicy,
-  sources: Record<PolicyKey, ClampSource>,
+  sources: Record<PolicyKey, PolicyTag>,
+  role: TeamRole | null = null,
 ): PolicyRow[] {
   const needed = formatNeeded(policy.tau);
   const window = formatCount(policy.window);
@@ -173,7 +189,7 @@ export function policySentences(
   ): PolicyRow => ({
     key,
     text,
-    source: SOURCE_TAGS_POLICY[sources[key]],
+    source: policyTag(sources[key], role),
     help,
     ...(values === undefined ? {} : { values }),
   });
