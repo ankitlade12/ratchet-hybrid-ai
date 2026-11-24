@@ -6,12 +6,15 @@
 //   the page whose "Reload Ratchet" asked for the new version; another tab or panel whose service
 //   worker changed under it keeps its ticket and its "Update ready" (edge APP-01 concurrency);
 // - a click after the new version already took over just reloads;
+// - a page no service worker controls (after a hard reload) reloads once the new worker is active,
+//   since the takeover never reaches it (sw-takeover.ts);
 // - a new version that hasn't taken over 10 s after the click says the update didn't load.
 // No Firebase or router import: this module is in the entry chunk.
 
 import { useRegisterSW } from 'virtual:pwa-register/preact';
 import { type ReadonlySignal, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
+import { reloadUncontrolled } from './sw-takeover.ts';
 
 export const UPDATE_TAKEOVER_MS = 10_000;
 
@@ -45,6 +48,9 @@ export const swUpdate: {
       reloadPage();
       return;
     }
+    // A page no service worker controls never hears the takeover (sw-takeover.ts).
+    const container = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
+    if ((await reloadUncontrolled(container, reloadPage)) === 'reloaded') return;
     try {
       await skipWaiting();
     } catch {
