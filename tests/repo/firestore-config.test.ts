@@ -25,7 +25,7 @@ describe('firebase.json', () => {
 
   it('keeps the emulator on its port, with one project', () => {
     const { emulators } = readJson('firebase.json');
-    expect(emulators.firestore).toEqual({ port: 8080 });
+    expect(emulators.firestore).toEqual({ port: 8187 });
     expect(emulators.singleProjectMode).toBe(true);
   });
 

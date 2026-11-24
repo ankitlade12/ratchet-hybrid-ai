@@ -24,7 +24,7 @@ if (HOST_PORT === undefined || HOST_PORT === '') {
     'FIRESTORE_EMULATOR_HOST is not set: run the rules suite with npm run test:rules (firebase emulators:exec)',
   );
 }
-const [HOST = '127.0.0.1', PORT_TEXT = '8080'] = HOST_PORT.split(':');
+const [HOST = '127.0.0.1', PORT_TEXT = '8187'] = HOST_PORT.split(':');
 const PORT = Number(PORT_TEXT);
 const BASE = `http://${HOST}:${PORT}`;
 const DOCUMENTS = `projects/${PROJECT}/databases/(default)/documents`;

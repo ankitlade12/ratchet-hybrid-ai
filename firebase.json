@@ -55,7 +55,7 @@
     "predeploy": ["node scripts/check-node.mjs", "npm run test:rules"]
   },
   "emulators": {
-    "firestore": { "port": 8080 },
+    "firestore": { "port": 8187 },
     "hosting": { "port": 5002 },
     "ui": { "enabled": false },
     "singleProjectMode": true
