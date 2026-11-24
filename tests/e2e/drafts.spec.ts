@@ -644,8 +644,11 @@ test('a Copy within 5 s of the answer is kept on the ticket but doesn’t review
       exact: true,
     }),
   ).toBeVisible();
-  // Every Copy is on the ticket's row, with whether it counted.
-  expect((await storedRow(page))?.copies).toEqual([{ at: expect.any(Number), counted: false }]);
+  // Every Copy is on the ticket's row, with whether it counted and (plan 04-01, D-24) the draft's
+  // numbers: how much of the shown draft was changed, and who drafted it.
+  expect((await storedRow(page))?.copies).toEqual([
+    { at: expect.any(Number), counted: false, editRatio: 0, tier: 'cloud' },
+  ]);
 });
 
 test('a clipboard that refuses the draft selects it, and copying all of it by hand counts as Copy (W11)', async ({
