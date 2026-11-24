@@ -104,11 +104,12 @@ export const JOIN_CARD = {
   description: 'For agents. Use the invite code or link your lead sent you.',
 } as const;
 
+// A task's "Next: …" line, re-signed after each step. The confirm step has none: its question, "Join
+// {team}?", already heads the panel and says what the step is (04-UI-SPEC Amendment 2).
 export const NEXT = {
   signIn: 'Next: sign in with Google',
   name: 'Next: name your team',
   code: 'Next: enter the invite code',
-  confirm: 'Next: confirm the team',
 } as const;
 
 export const SIGN_IN_TO_CREATE = 'Sign in with Google to create a team.';

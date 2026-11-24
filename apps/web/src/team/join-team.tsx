@@ -232,7 +232,6 @@ function JoinConfirm({
 
   return (
     <>
-      <p class="team-next">{NEXT.confirm}</p>
       <h3 class="team-confirm-title team-name-text">{joinQuestion(invite.teamName)}</h3>
       <p class="team-line">{joinBody(invite.teamName)}</p>
       <TextField

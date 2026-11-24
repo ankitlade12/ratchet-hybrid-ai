@@ -49,6 +49,16 @@ describe('T1 to T6, as Task 1 built them', () => {
     expect(text.readsAs('7K3M9')).toBe('Reads as 7K3M9');
   });
 
+  test('a task’s Next line is re-signed for the sign-in, the name and the code, never the confirm', () => {
+    // "Join {team}?" heads the confirm step and says what it is, so the step carries no kicker
+    // (04-UI-SPEC Amendment 2).
+    expect(text.NEXT).toEqual({
+      signIn: 'Next: sign in with Google',
+      name: 'Next: name your team',
+      code: 'Next: enter the invite code',
+    });
+  });
+
   test('T5’s inline errors', () => {
     expect(text.inviteExpired(NOV_22, NOW)).toBe(
       'This invite expired on Nov 22. Ask your lead for a new one.',

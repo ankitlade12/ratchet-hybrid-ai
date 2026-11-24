@@ -127,10 +127,11 @@ test.describe('the tracer: a lead creates a team and an agent joins it with the 
     ).toBeVisible();
     await chooser(agent).getByRole('button', { name: 'Sign in with Google' }).click();
     // The lookup continues by itself after sign-in.
-    await expect(chooser(agent).getByText('Next: confirm the team', { exact: true })).toBeVisible();
+    // The confirm step has no "Next:" line: its question heads the panel (UI-SPEC Amendment 2).
     await expect(
       chooser(agent).getByRole('heading', { name: 'Join Northwind support?' }),
     ).toBeVisible();
+    await expect(chooser(agent).getByText(/^Next: /)).toHaveCount(0);
     await expect(chooser(agent).getByLabel('Name your team sees')).toHaveValue('Maya');
     await chooser(agent).getByRole('button', { name: 'Join team' }).click();
     await expect(
