@@ -3,7 +3,10 @@
    panel each row is a stacked block of the same four facts; from 900px the same rows are a table at
    most 960px wide with columns of 30%, 20%, 22% and 28%, hairline row rules only, and no cell boxes
    or vertical rules. Prose keeps a 72ch measure. Dense cells stay at 13px and rank by weight and
-   hairlines; every number sets tabular lining figures (§4). */
+   hairlines; every number sets tabular lining figures (§4). The place a link names is marked with a
+   2px ink outline all round its title: 04-UI-SPEC §13 P6 draws that mark as a bar on the title's
+   left, which DESIGN.md's No Side Stripe Rule and tests/repo/craft-floor.test.ts refuse, so the
+   same ink at the same weight goes round the words instead. */
 
 .privacy {
   display: grid;
@@ -123,6 +126,7 @@
    there, then its note. */
 .inv-group {
   margin-block-start: var(--space-5);
+  scroll-margin-block-start: var(--space-3);
 }
 
 .inv-group:first-of-type {
@@ -149,6 +153,18 @@
 
 .inv-dot.is-cloud {
   background: var(--color-cloud);
+}
+
+.inv-group-title {
+  display: inline-block;
+}
+
+/* The group a link names: a 2px ink outline round its title, 2px clear of the words. An outline
+   takes no room, so nothing moves, and it holds in forced colours. */
+.inv-group[data-targeted="true"] .inv-group-title {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  border-radius: var(--radius);
 }
 
 .inv-note td,
@@ -199,6 +215,51 @@
   width: 96px;
   max-width: 100%;
   margin-block: calc((var(--text-sm) * var(--leading-sm) - 13px) / 2);
+}
+
+/* The reading column under the table (§13 P3 to P5): each part set off by a hairline across the
+   sheet and 32px of space, its heading at the card-title step, its text at body size, its sources
+   at 13px in the secondary ink right under the claim, all on one 72ch column (measured in the
+   column's own 15px, so the sources wrap where the sentence above them does). */
+.privacy-prose {
+  display: grid;
+  grid-template-columns: minmax(0, 72ch);
+  gap: var(--space-2);
+  margin-block-start: var(--space-5);
+  padding-block-start: var(--space-5);
+  border-block-start: var(--rule-hair);
+  scroll-margin-block-start: var(--space-3);
+}
+
+.privacy-prose > * {
+  margin: 0;
+}
+
+.privacy-text {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  text-wrap: pretty;
+}
+
+.privacy-sources {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+.privacy-list {
+  padding-inline-start: var(--space-4);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.privacy-list li {
+  text-wrap: pretty;
+}
+
+.privacy-list li + li {
+  margin-block-start: var(--space-2);
 }
 
 /* From 900px: the table. Its rules run in ascending specificity. */

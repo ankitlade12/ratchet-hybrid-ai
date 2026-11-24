@@ -87,6 +87,21 @@ export function firstNameFrom(givenName: unknown, displayName: string | null): s
 export const AUTH_LOCK = 'ratchet:auth';
 // meta: the anonymous sign-in's marker.
 export const ANON_MARKER_KEY = 'auth:anon-marker';
+
+// meta: the kind of session this browser last held, 'anonymous' or 'google' (plan 04-07). The team
+// plane writes it on each session change, and the privacy page, which starts no plane, reads it to
+// show a visitor's own case first. A label only: no ID, name or email goes into it.
+export const AUTH_KIND_KEY = 'auth:kind';
+export type AuthKind = 'anonymous' | 'google';
+
+export function authKindOf(user: Pick<SessionUser, 'isAnonymous'>): AuthKind {
+  return user.isAnonymous ? 'anonymous' : 'google';
+}
+
+// A stored kind, or null for anything but the two words.
+export function parseAuthKind(value: unknown): AuthKind | null {
+  return value === 'anonymous' || value === 'google' ? value : null;
+}
 // One 800 ms IndexedDB poll, with room for the ID-token refresh that follows it.
 export const PEER_WAIT_MS = 1_500;
 

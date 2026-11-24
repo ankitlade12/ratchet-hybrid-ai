@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures.ts';
+import { expect, script, teamScript, test } from './fixtures.ts';
 
 // The privacy page (04-UI-SPEC §13; PRIV-01, D-35, D-38) in the test build: the lede and the
 // inventory, grouped from this device outward, with this browser's own counts read from its
@@ -209,4 +209,431 @@ test.describe('the tracer: a reader learns where Ratchet keeps data', () => {
       '5 waiting now',
     ]);
   });
+});
+
+// Google's terms beside their sources, who processes data and what a reader can do (P3 to P5), with
+// links that never take the side panel off Ratchet (UI-SPEC §9).
+test.describe('Google’s terms, who processes data, and what you can do', () => {
+  const TERMS = 'Google’s terms for cloud answers';
+
+  test('P3: the paid tier’s sentence, with both sources beside it, each opening a new tab', async ({
+    page,
+  }) => {
+    await page.goto(PRIVACY);
+    const terms = page.getByRole('region', { name: TERMS });
+    await expect(terms.getByRole('heading', { name: TERMS, level: 2 })).toBeVisible();
+    await expect(terms.locator('.privacy-text')).toHaveText(
+      'On the paid tier, Google doesn’t use prompts or responses to improve its products. Google keeps them for up to 55 days to detect abuse and for legal requirements, and may store them in any country where it has facilities.',
+    );
+    await expect(terms.locator('.privacy-sources')).toHaveText(
+      'Sources: Gemini API Additional Terms of Service (opens in a new tab) (effective March 23, 2026) and the Gemini API usage policies, “Abuse monitoring” (opens in a new tab).',
+    );
+    for (const [name, href] of [
+      [
+        'Gemini API Additional Terms of Service (opens in a new tab)',
+        'https://ai.google.dev/gemini-api/terms',
+      ],
+      [
+        'Gemini API usage policies, “Abuse monitoring” (opens in a new tab)',
+        'https://ai.google.dev/gemini-api/docs/usage-policies',
+      ],
+    ] as const) {
+      const link = terms.getByRole('link', { name });
+      await expect(link).toHaveAttribute('href', href);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      // The hidden words are for a screen reader: not drawn, but there.
+      await expect(link.locator('.visually-hidden')).toHaveText(' (opens in a new tab)');
+      expect((await link.locator('.visually-hidden').boundingBox())?.width).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('P4: every Google processor, and the reCAPTCHA line with Google’s own two pages', async ({
+    page,
+  }) => {
+    await page.goto(PRIVACY);
+    const processors = page.getByRole('region', { name: 'Who processes data' });
+    await expect(processors.locator('.privacy-text')).toHaveText(
+      'Google runs everything Ratchet uses: Firebase Hosting, which serves Ratchet’s pages; Firebase Authentication; Cloud Firestore; Remote Config and Installations, which deliver Ratchet’s settings; App Check with reCAPTCHA Enterprise, which checks that requests come from Ratchet; and the Gemini API, through Firebase AI Logic. Ratchet runs no servers of its own and no analytics, and Firebase AI monitoring, which would log prompts, is off.',
+    );
+    await expect(processors.locator('.privacy-sources')).toHaveText(
+      'reCAPTCHA Enterprise is covered by Google’s Privacy Policy (opens in a new tab) and Terms of Service (opens in a new tab).',
+    );
+    for (const [name, href] of [
+      ['Privacy Policy (opens in a new tab)', 'https://policies.google.com/privacy'],
+      ['Terms of Service (opens in a new tab)', 'https://policies.google.com/terms'],
+    ] as const) {
+      const link = processors.getByRole('link', { name });
+      await expect(link).toHaveAttribute('href', href);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
+  test('P5: four things a reader can do, and the links to Settings’ example bank and the Team page', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto(PRIVACY);
+    const actions = page.getByRole('region', { name: 'What you can do' });
+    await expect(actions.getByRole('listitem')).toHaveText([
+      'Turn on Local only before triage, and that ticket’s text stays on this device.',
+      'Exclude an example so Nano stops using it, or clear the example bank to delete every example, in Settings.',
+      'Sign out on the Team page, and clear this device’s example bank too if you like.',
+      'Leave a team on the Team page. Counts already sent stay with the team. A lead can’t leave or hand over a team yet.',
+    ]);
+    await expect(actions.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/app/settings#example-bank',
+    );
+    await expect(actions.getByRole('link', { name: 'Team page' })).toHaveCount(2);
+    for (const link of await actions.getByRole('link', { name: 'Team page' }).all()) {
+      await expect(link).toHaveAttribute('href', '/app/team');
+    }
+    // The links are Ratchet's own: none opens a tab.
+    await expect(actions.locator('a[target]')).toHaveCount(0);
+
+    // "Settings" lands on the example bank, in Ratchet, with the card in view.
+    await actions.getByRole('link', { name: 'Settings' }).click();
+    await expect(page).toHaveURL(/\/app\/settings#example-bank$/);
+    const bank = page.getByRole('region', { name: 'Example bank' });
+    await expect(bank).toBeVisible();
+    await expect(bank).toHaveAttribute('id', 'example-bank');
+    await expect(bank).toBeInViewport();
+  });
+
+  test('in the panel every link keeps the panel hint', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(`${PRIVACY}?surface=panel`);
+    const actions = page.getByRole('region', { name: 'What you can do' });
+    await expect(actions.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'href',
+      '/app/settings?surface=panel#example-bank',
+    );
+    for (const link of await actions.getByRole('link', { name: 'Team page' }).all()) {
+      await expect(link).toHaveAttribute('href', '/app/team?surface=panel');
+    }
+  });
+});
+
+// Deep links (§7.1, §13 P6): the place a link names is marked with a 2px ink outline round its title.
+// 04-UI-SPEC draws a bar on the title's left, which DESIGN.md's No Side Stripe Rule refuses.
+test.describe('deep links', () => {
+  const marked = (page: Page) => page.locator('.inv-group[data-targeted="true"]');
+
+  test('#gemini marks that group’s title with a 2px ink outline, scrolls to it, and marks no other', async ({
+    page,
+  }) => {
+    await page.goto(`${PRIVACY}#gemini`);
+    const group = page.locator('#gemini');
+    await expect(marked(page)).toHaveCount(1);
+    await expect(group).toHaveAttribute('data-targeted', 'true');
+    const title = group.locator('.inv-group-title');
+    await expect(title).toHaveCSS('outline-style', 'solid');
+    await expect(title).toHaveCSS('outline-width', '2px');
+    // Ink, whatever the theme: the h1's own colour.
+    const ink = await title
+      .page()
+      .getByRole('heading', { name: 'Privacy', level: 1 })
+      .evaluate((heading) => getComputedStyle(heading).color);
+    await expect(title).toHaveCSS('outline-color', ink);
+    // Never a side stripe: the title has no side border, and the mark is all the way round.
+    await expect(title).toHaveCSS('border-left-width', '0px');
+    await expect(title).toHaveCSS('border-right-width', '0px');
+    await expect(title).toBeInViewport();
+  });
+
+  test('each of the four places is a deep link to itself', async ({ page }) => {
+    for (const id of ['on-this-device', 'firestore', 'gemini', 'account']) {
+      await page.goto(`${PRIVACY}#${id}`);
+      await expect(marked(page)).toHaveCount(1);
+      await expect(page.locator(`#${id}`)).toHaveAttribute('data-targeted', 'true');
+      await expect(page.locator(`#${id} .inv-group-title`)).toBeInViewport();
+    }
+  });
+
+  test('a link on the page moves the mark, and one that names no place marks none', async ({
+    page,
+  }) => {
+    await page.goto(`${PRIVACY}#gemini`);
+    await expect(page.locator('#gemini')).toHaveAttribute('data-targeted', 'true');
+    await page.evaluate(() => {
+      location.hash = 'firestore';
+    });
+    await expect(page.locator('#firestore')).toHaveAttribute('data-targeted', 'true');
+    await expect(page.locator('#gemini')).not.toHaveAttribute('data-targeted', 'true');
+    await expect(marked(page)).toHaveCount(1);
+    await page.evaluate(() => {
+      location.hash = 'nonsense';
+    });
+    await expect(marked(page)).toHaveCount(0);
+  });
+
+  test('“Google’s terms, below” lands on P3, which is no place, so no title is marked', async ({
+    page,
+  }) => {
+    await page.goto(PRIVACY);
+    await page.getByRole('link', { name: 'Google’s terms, below' }).click();
+    await expect(page).toHaveURL(/#google-terms$/);
+    await expect(
+      page.getByRole('heading', { name: 'Google’s terms for cloud answers', level: 2 }),
+    ).toBeInViewport();
+    await expect(marked(page)).toHaveCount(0);
+  });
+
+  test('arriving from another page with a fragment lands on it, in the app, with no reload', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app/settings');
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+    await page.evaluate(() => {
+      history.pushState(null, '', '/app/privacy#account');
+      dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
+    await expect(page.locator('#account')).toHaveAttribute('data-targeted', 'true');
+    await expect(page.locator('#account .inv-group-title')).toBeInViewport();
+  });
+});
+
+// The panel: at 360 px each row is a stacked block of the same four facts, and nothing scrolls
+// sideways (UI-SPEC §19 E15 overflow and long-text, E16; SS4-34, SS4-35).
+test.describe('at 360 × 800', () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  // Every element of the page that sticks out past the viewport's width.
+  const overflowing = (page: Page) =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.privacy *')]
+        .filter((element) => {
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && (box.right > innerWidth + 0.5 || box.left < -0.5);
+        })
+        .map((element) => `${element.tagName}.${element.className}`),
+    );
+
+  test('each row is a stacked block: its name, then Kept, Who can read it and How long', async ({
+    page,
+  }) => {
+    await page.goto(`${PRIVACY}?surface=panel`);
+    await expect(table(page)).toBeVisible();
+    const rows = table(page).locator('tr.inv-row');
+    await expect(rows).toHaveCount(16);
+    for (const row of await rows.all()) {
+      const labels = row.locator('.inv-label');
+      await expect(labels).toHaveText(['Kept: ', 'Who can read it: ', 'How long: ']);
+      for (const label of await labels.all()) await expect(label).toBeVisible();
+      // Stacked, in this order, at one left edge.
+      const boxes = await Promise.all(
+        ['th', '.inv-where', '.inv-who', '.inv-how'].map((part) => row.locator(part).boundingBox()),
+      );
+      const [what, where, who, how] = boxes;
+      expect(what && where && who && how).toBeTruthy();
+      if (what && where && who && how) {
+        expect(what.y).toBeLessThan(where.y);
+        expect(where.y).toBeLessThan(who.y);
+        expect(who.y).toBeLessThan(how.y);
+        for (const box of [where, who, how]) expect(box.x).toBeCloseTo(what.x, 0);
+      }
+    }
+    // The column heads give way to the labels: they stay for assistive technology, undrawn.
+    expect((await table(page).locator('thead').boundingBox())?.width).toBeLessThanOrEqual(1);
+  });
+
+  test('long cells wrap, the Google terms and the processor list included: no sideways scroll', async ({
+    page,
+  }) => {
+    await page.goto(PRIVACY);
+    await expect(table(page)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Who processes data' })).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+    expect(await overflowing(page)).toEqual([]);
+  });
+});
+
+test.describe('at 1280 × 800 (the tab)', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('the same rows are a table: the column heads drawn, the labels not, columns as the spec gives them', async ({
+    page,
+  }) => {
+    await page.goto(PRIVACY);
+    await expect(table(page)).toBeVisible();
+    await expect(table(page).locator('thead')).toBeVisible();
+    await expect(table(page).locator('.inv-label').first()).toBeHidden();
+    await expect(table(page).locator('tr.inv-row').first()).toHaveCSS('display', 'table-row');
+    // The table is at most 960px wide, in columns of 30%, 20%, 22% and 28%.
+    const width = (await table(page).boundingBox())?.width ?? 0;
+    expect(width).toBeLessThanOrEqual(960.5);
+    const heads = await table(page)
+      .locator('thead th')
+      .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+    const total = heads.reduce((sum, w) => sum + w, 0);
+    expect(heads.map((w) => Math.round((w / total) * 100))).toEqual([30, 20, 22, 28]);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+  });
+});
+
+// A visitor's own case first (UIC E15 partial): the plane leaves the kind of session in meta, and the
+// page, which starts no plane, reads it. A first visit has none, and the spec's order stands.
+test.describe('the visitor’s own case', () => {
+  const account = (page: Page) => page.locator('#account tr.inv-row .inv-lead');
+  const session = (page: Page) => page.locator('tr.inv-row', { hasText: 'Your sign-in session' });
+
+  // The session kind in the app's own IndexedDB; call it only after the app has opened the database.
+  const keptKind = (page: Page) =>
+    page.evaluate(
+      () =>
+        new Promise<unknown>((resolve, reject) => {
+          const open = indexedDB.open('ratchet');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const read = db.transaction('meta').objectStore('meta').get('auth:kind');
+            read.onsuccess = () => {
+              db.close();
+              resolve(read.result?.value ?? null);
+            };
+            read.onerror = () => {
+              db.close();
+              reject(read.error);
+            };
+          };
+        }),
+    );
+
+  async function visit(page: Page, identity: 'anonymous' | 'google') {
+    await script(page, { availability: 'unavailable', calls: [] });
+    await teamScript(page, {
+      identity:
+        identity === 'anonymous'
+          ? { uid: 'anonVisitor'.padEnd(28, '0'), isAnonymous: true, displayName: null }
+          : { uid: 'googleVisitor'.padEnd(28, '0'), isAnonymous: false, displayName: 'Dana W.' },
+    });
+    // The Team page starts the plane, which records the kind of session.
+    await page.goto('/app/team');
+    await expect(page.getByRole('heading', { name: 'Team', level: 1 })).toBeVisible();
+    await expect.poll(() => keptKind(page)).toBe(identity);
+    await page.goto(PRIVACY);
+    await expect(table(page)).toBeVisible();
+  }
+
+  test('a first visit has no session on record: the spec’s order and the spec’s words', async ({
+    page,
+  }) => {
+    await page.goto(PRIVACY);
+    await expect(counts(page)).toHaveText(['none yet', 'none yet', 'none yet', 'none yet']);
+    await expect(account(page)).toHaveText(['An anonymous account ID', 'With Google sign-in']);
+    await expect(session(page)).toContainText(
+      'Your sign-in session: an account ID and, with Google sign-in, your name, email and photo link',
+    );
+    await expect(session(page)).toContainText(
+      'Until you sign out. An anonymous session stays until you clear this site’s data in Chrome.',
+    );
+  });
+
+  test('an anonymous session: the anonymous account ID first, and the session row says so', async ({
+    page,
+  }) => {
+    await visit(page, 'anonymous');
+    await expect(account(page)).toHaveText(['An anonymous account ID', 'With Google sign-in']);
+    await expect(session(page)).toContainText('Your sign-in session: an account ID');
+    await expect(session(page)).not.toContainText('your name, email and photo link');
+    await expect(session(page)).toContainText(
+      'An anonymous session stays until you clear this site’s data in Chrome.',
+    );
+    // Both account rows are always there.
+    await expect(page.locator('#account tr.inv-row')).toHaveCount(2);
+  });
+
+  test('a Google session: the Google account first, and the session row says so', async ({
+    page,
+  }) => {
+    await visit(page, 'google');
+    await expect(account(page)).toHaveText(['With Google sign-in', 'An anonymous account ID']);
+    await expect(session(page)).toContainText(
+      'Your sign-in session: an account ID, your name, email and photo link',
+    );
+    await expect(session(page)).toContainText('How long: Until you sign out.');
+    await expect(page.locator('#account tr.inv-row')).toHaveCount(2);
+    // "Not Firestore" stays with the row that holds a Google account's details.
+    await expect(page.locator('#account tr.inv-row').first().locator('.inv-where')).toContainText(
+      'Firebase Authentication, not Firestore',
+    );
+  });
+});
+
+// Settings S7 (§14): a card after "This build" that leads to the page.
+test.describe('Settings leads to the page', () => {
+  test('S7 comes after “This build”, says what the page holds, and links to it', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app/settings');
+    await expect(page.getByRole('heading', { name: 'This build', level: 2 })).toBeVisible();
+    await expect(page.locator('main.settings h2.card-title').last()).toHaveText('Privacy');
+    const titles = await page.locator('main.settings h2.card-title').allTextContents();
+    expect(titles.slice(-2).map((text) => text.trim())).toEqual(['This build', 'Privacy']);
+    const privacy = page.getByRole('region', { name: 'Privacy' });
+    await expect(privacy.locator('.settings-line')).toHaveText(
+      'What Ratchet stores where, who can read it and how long it stays.',
+    );
+    const link = privacy.getByRole('link', { name: 'Read the privacy page' });
+    await expect(link).toHaveAttribute('href', '/app/privacy');
+    await expect(link).not.toHaveAttribute('target', /.*/);
+    await link.click();
+    await expect(page).toHaveURL(/\/app\/privacy$/);
+    await expect(page).toHaveTitle('Privacy · Ratchet');
+    // After an in-app navigation, the new page's h1 takes focus (04-UI-SPEC §7.2).
+    await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeFocused();
+  });
+
+  test('in the panel, S7’s link keeps the panel hint', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app/settings?surface=panel');
+    await expect(
+      page.getByRole('region', { name: 'Privacy' }).getByRole('link', {
+        name: 'Read the privacy page',
+      }),
+    ).toHaveAttribute('href', '/app/privacy?surface=panel');
+  });
+
+  test('S3 carries the example-bank anchor, and the address lands on it', async ({ page }) => {
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app/settings#example-bank');
+    const bank = page.getByRole('region', { name: 'Example bank' });
+    await expect(bank).toHaveAttribute('id', 'example-bank');
+    await expect(bank).toBeInViewport();
+  });
+});
+
+// The panel's Menu now has a page behind its Privacy link.
+test('the Menu’s Privacy link opens this page, in the panel, keeping the hint', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await script(page, { availability: 'unavailable', calls: [] });
+  await page.goto('/app?surface=panel');
+  await page.getByRole('banner').getByRole('button', { name: 'Menu' }).click();
+  await page
+    .getByRole('navigation', { name: 'Ratchet' })
+    .getByRole('link', { name: 'Privacy' })
+    .click();
+  await expect(page).toHaveURL(/\/app\/privacy\?surface=panel$/);
+  await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeFocused();
+  // The Menu marks its current page by weight and a check, as 03 §9.3's selected option does.
+  await page.getByRole('banner').getByRole('button', { name: 'Menu' }).click();
+  await expect(
+    page.getByRole('navigation', { name: 'Ratchet' }).getByRole('link', { name: 'Privacy' }),
+  ).toHaveAttribute('aria-current', 'page');
 });

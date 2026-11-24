@@ -268,7 +268,7 @@ describe('P4: who processes data', () => {
 
   test('says how reCAPTCHA Enterprise is covered, with Google’s own two pages', () => {
     expect(words(section)).toContain(
-      'reCAPTCHA Enterprise is covered by Google’s Privacy Policy (opens in a new tab) and Terms of Service (opens in a new tab).',
+      "reCAPTCHA Enterprise is covered by Google's Privacy Policy (opens in a new tab) and Terms of Service (opens in a new tab).",
     );
     expect(section).toContain('href="https://policies.google.com/privacy"');
     expect(section).toContain('href="https://policies.google.com/terms"');
@@ -409,7 +409,7 @@ describe('deep links (§7.1, §13 P6)', () => {
       html.indexOf('<tbody id="account"'),
     );
     expect(gemini).toContain('<span class="inv-group-title">');
-    expect(words(gemini)).toContain('Sent to Google’s Gemini API');
+    expect(words(gemini)).toContain("Sent to Google's Gemini API");
   });
 });
 

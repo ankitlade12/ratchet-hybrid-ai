@@ -2,8 +2,9 @@
 // "Workspace" here, then the h1 "Settings" and one column of section cards: S1, On-device AI (the
 // OnDeviceCard in every §12 state, without "Keep using the cloud", and "Check availability again"),
 // trust on this device (S2), the example bank (S3), judge access (S4), how Ratchet decides (S5),
-// and S6, This build (W19's line and "Keyboard shortcuts"). S2 and S3 read the stores again
-// whenever the bank or trust changes. The page
+// S6, This build (W19's line and "Keyboard shortcuts"), and S7, Privacy (plan 04-07: a card that
+// leads to the privacy page). S2 and S3 read the stores again whenever the bank or trust changes.
+// The page
 // boots the same runtime and shell as the Workspace, so a ticket open there is untouched, and the
 // strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18).
 import { useEffect, useId, useState } from 'preact/hooks';
@@ -27,9 +28,10 @@ import { StatusStrip } from '../workspace/status-strip.tsx';
 import { stripItems } from '../workspace/strip-items.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
-import { BankSection } from './bank-section.tsx';
+import { BANK_ANCHOR, BankSection } from './bank-section.tsx';
 import { JudgeAccess } from './judge-access.tsx';
 import { POLICY_ANCHOR, PolicySection } from './policy-section.tsx';
+import { PrivacySection } from './privacy-section.tsx';
 import { TrustSection } from './trust-section.tsx';
 import { useSettingsChanges } from './use-store-read.ts';
 import './settings.css';
@@ -113,14 +115,15 @@ export function Settings() {
     };
   }, []);
 
-  // The strip's on-device link names #on-device-ai, and its kill-switch item #how-ratchet-decides
-  // (plan 04-05). Opening Settings, the browser's own jump ran before this page drew it; on Settings
-  // itself, the router pushes the URL with no jump at all. Either way the page scrolls to the one
-  // the URL names (code review B IN-10).
+  // The strip's on-device link names #on-device-ai, its kill-switch item #how-ratchet-decides (plan
+  // 04-05), and the privacy page's "Settings" link #example-bank (plan 04-07). Opening Settings, the
+  // browser's own jump ran before this page drew it; on Settings itself, the router pushes the URL
+  // with no jump at all. Either way the page scrolls to the one the URL names (code review B
+  // IN-10).
   const { url } = useLocation();
   useEffect(() => {
     const anchor = location.hash.slice(1);
-    if (anchor === 'on-device-ai' || anchor === POLICY_ANCHOR) {
+    if (anchor === 'on-device-ai' || anchor === POLICY_ANCHOR || anchor === BANK_ANCHOR) {
       document.getElementById(anchor)?.scrollIntoView();
     }
   }, [url]);
@@ -246,6 +249,7 @@ export function Settings() {
             </button>
           </p>
         </section>
+        <PrivacySection surface={surface} />
       </main>
       <ShortcutsPopover />
     </>

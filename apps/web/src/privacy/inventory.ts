@@ -5,6 +5,7 @@
 // device on the stores in adapters/ and the retention in app/runtime.ts (the 500-ticket cap), the
 // Firestore rows on firestore.rules and team/team-service.ts (the 7-day invite), the Gemini row on
 // the Gemini API usage policies page, and the account rows on Firebase Authentication.
+import type { AuthKind } from '../team/auth-session.ts';
 import { formatCount, plural } from '../workspace/format.ts';
 import type { DeviceCounts } from './device-counts.ts';
 
@@ -25,6 +26,8 @@ export type InventoryRow = {
   where: string;
   who: string;
   how: string;
+  // A link after the how-long words, to another part of this page.
+  link?: { text: string; href: string };
 };
 
 export type InventoryGroup = {
@@ -189,6 +192,7 @@ export const INVENTORY: readonly InventoryGroup[] = [
         where: 'Google’s Gemini API',
         who: 'Google',
         how: 'Up to 55 days, to detect abuse and for legal requirements. On the paid tier, it isn’t used to improve Google’s products.',
+        link: { text: 'Google’s terms, below', href: '#google-terms' },
       },
     ],
   },
@@ -218,6 +222,49 @@ export const INVENTORY: readonly InventoryGroup[] = [
     ],
   },
 ];
+
+// What the sign-in session row says for a visitor whose session is known (§19 E15 "partial"): each
+// form is a half of the spec's one cell, "an account ID and, with Google sign-in, your name, email
+// and photo link" kept "until you sign out. An anonymous session stays until you clear this site's
+// data in Chrome", so a visitor reads their own case and nothing new is claimed.
+const SIGN_IN_SESSION: Readonly<Record<AuthKind, Pick<InventoryRow, 'what' | 'how'>>> = {
+  anonymous: {
+    what: ['Your sign-in session', ': an account ID'],
+    how: 'An anonymous session stays until you clear this site’s data in Chrome.',
+  },
+  google: {
+    what: ['Your sign-in session', ': an account ID, your name, email and photo link'],
+    how: 'Until you sign out.',
+  },
+};
+
+// The inventory for the visitor's own case (§19 E15 "partial"): the table is static and always has
+// every row, so nothing is left out. A Google visitor's account group opens with the Google account,
+// an anonymous one's with the anonymous ID, and the sign-in session row speaks to that case. With
+// no session known (a browser that never ran the Workspace, or storage that can't be read) the
+// spec's rows stand as written.
+export function inventoryFor(kind: AuthKind | null): readonly InventoryGroup[] {
+  if (kind === null) return INVENTORY;
+  return INVENTORY.map((group) => {
+    if (group.id === 'on-this-device') {
+      return {
+        ...group,
+        rows: group.rows.map((row) =>
+          row.id === 'sign-in-session' ? { ...row, ...SIGN_IN_SESSION[kind] } : row,
+        ),
+      };
+    }
+    if (group.id === 'account' && kind === 'google') {
+      return {
+        ...group,
+        rows: [...group.rows].sort(
+          (a, b) => Number(b.id === 'google-profile') - Number(a.id === 'google-profile'),
+        ),
+      };
+    }
+    return group;
+  });
+}
 
 // The words of a live count (§13 P2, §18.5): a count of 0 reads "none yet", and a count that
 // couldn't be read reads "not available right now" while the rest of the row stands.

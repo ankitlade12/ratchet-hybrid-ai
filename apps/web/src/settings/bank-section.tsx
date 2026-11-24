@@ -33,6 +33,9 @@ import {
 } from './settings-text.ts';
 import { useStoreRead } from './use-store-read.ts';
 
+// The section's anchor: the privacy page's "Settings" link lands here (plan 04-07, 04-UI-SPEC §13 P5).
+export const BANK_ANCHOR = 'example-bank';
+
 export type BankSectionProps = {
   runtime: WorkspaceRuntime | null;
   // Moves whenever the bank may have changed; onChanged moves it after this card's own changes.
@@ -161,7 +164,7 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
   }
 
   return (
-    <section class="card settings-section" aria-labelledby={titleId}>
+    <section id={BANK_ANCHOR} class="card settings-section" aria-labelledby={titleId}>
       <h2 class="card-title">
         <span id={titleId}>Example bank</span>
         <TermHelp term="Example bank" />

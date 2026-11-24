@@ -20,8 +20,11 @@ import { PortError, portCode, SERVER_TIME, type TeamDataPort } from '../platform
 import {
   ANON_MARKER_KEY,
   type AnonMarker,
+  AUTH_KIND_KEY,
+  type AuthKind,
   type AuthLocks,
   type AuthProvider,
+  authKindOf,
   ensureAnonymousSession,
   type GoogleSignIn,
   linkGoogle as linkWithGoogle,
@@ -243,6 +246,18 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     for (const listener of membershipLost) listener(from);
   }
 
+  // The kind of session this browser holds, kept in meta for the privacy page, which starts no plane
+  // and shows a visitor's own case first (plan 04-07). Written when it changes, never the ID or name.
+  let kindSaved: AuthKind | null = null;
+  function rememberKind(kind: AuthKind): void {
+    if (kind === kindSaved) return;
+    kindSaved = kind;
+    deps.db.put('meta', { key: AUTH_KIND_KEY, value: kind }).catch((error: unknown) => {
+      kindSaved = null;
+      deps.report('auth kind save', error);
+    });
+  }
+
   function setReady(user: SessionUser): void {
     session.value = {
       kind: 'ready',
@@ -250,6 +265,7 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       isAnonymous: user.isAnonymous,
       displayName: user.displayName,
     };
+    rememberKind(authKindOf(user));
   }
 
   // The best-effort pass before a new identity (D-03): every handler, each one's failure reported.
