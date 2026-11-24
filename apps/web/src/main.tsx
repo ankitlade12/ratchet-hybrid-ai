@@ -45,6 +45,13 @@ const TeamPage = lazy(() =>
     .then((m) => ({ default: m.TeamPage }))
     .catch(() => ({ default: ChunkFailed })),
 );
+// Plan 04-07 (D-35): the privacy page is its own lazy chunk, never loaded on /. It is static: its
+// chunk imports no Firebase (tests/repo/metrics-isolation.test.ts), and it boots no runtime.
+const PrivacyPage = lazy(() =>
+  import('./privacy/privacy.tsx')
+    .then((m) => ({ default: m.PrivacyPage }))
+    .catch(() => ({ default: ChunkFailed })),
+);
 
 // UI-SPEC §7's app-shell skeleton: what /app and /app/settings show while their chunk loads: the
 // strip with the lockup and "Checking on-device AI…" over one card of skeleton lines. No spinner,
@@ -70,7 +77,12 @@ function AppShellSkeleton({ page }: { page: StripPage }) {
   );
 }
 
-type ShellChunk = typeof Workspace | typeof Settings | typeof Dashboard | typeof TeamPage;
+type ShellChunk =
+  | typeof Workspace
+  | typeof Settings
+  | typeof Dashboard
+  | typeof TeamPage
+  | typeof PrivacyPage;
 // The chunks this page has loaded: moving between the Workspace and Settings shows no skeleton.
 const loadedChunks = new WeakSet<ShellChunk>();
 
@@ -138,6 +150,10 @@ function TeamRoute() {
   return <ShellRoute chunk={TeamPage} page="team" title="Team · Ratchet" />;
 }
 
+function PrivacyRoute() {
+  return <ShellRoute chunk={PrivacyPage} page="privacy" title="Privacy · Ratchet" />;
+}
+
 // Route-change focus (UI-SPEC §7.2): the router reports each in-app navigation (preact-iso's
 // onRouteChange never fires for the route a page opened with), so every report marks the document,
 // and a route that opens after it moves focus to its h1. A full page load leaves focus where the
@@ -161,6 +177,7 @@ function App() {
           <Route path="/app/settings" component={SettingsRoute} />
           <Route path="/app/dashboard" component={DashboardRoute} />
           <Route path="/app/team" component={TeamRoute} />
+          <Route path="/app/privacy" component={PrivacyRoute} />
           <Route path="/diagnostics" component={Diagnostics} />
           <Route default component={Home} />
         </Router>

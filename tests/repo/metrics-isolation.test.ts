@@ -6,6 +6,9 @@
 //    metrics even by accident.
 // 2. No module in apps/web/src imports firebase/firestore statically: it loads only through import()
 //    in platform/firestore.ts, after the Workspace's first paint.
+// 3. The privacy page's chunk (apps/web/src/privacy/privacy.tsx) reaches no firebase or @firebase
+//    module through static imports (plan 04-07, D-35, 04-UI-SPEC §7.1, §13 P6): it is a static
+//    page that works offline and boots nothing. A module that needs Firebase loads it with import().
 // The walker follows relative imports and the workspace packages; `import type` and import() are not
 // edges. An `import { type X }` still is: the module runs.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -58,8 +61,19 @@ function target(from: string, specifier: string): { file: string } | { external:
   return { file: relative(ROOT, resolve(ROOT, dirname(from), specifier)) };
 }
 
+// A repo file's source, or null when it isn't a module this walk can read.
+type Reader = (file: string) => string | null;
+
+const readFromDisk: Reader = (file) => {
+  const path = join(ROOT, file);
+  return /\.tsx?$/.test(file) && existsSync(path) ? readFileSync(path, 'utf8') : null;
+};
+
 // Every repo file and external package reachable from the entries through static edges.
-function reach(entries: readonly string[]): { files: Set<string>; externals: Set<string> } {
+function reach(
+  entries: readonly string[],
+  read: Reader = readFromDisk,
+): { files: Set<string>; externals: Set<string> } {
   const files = new Set<string>();
   const externals = new Set<string>();
   const queue = [...entries];
@@ -67,9 +81,9 @@ function reach(entries: readonly string[]): { files: Set<string>; externals: Set
     const file = queue.pop() as string;
     if (files.has(file)) continue;
     files.add(file);
-    const path = join(ROOT, file);
-    if (!/\.tsx?$/.test(file) || !existsSync(path)) continue;
-    for (const specifier of staticSpecifiers(readFileSync(path, 'utf8'))) {
+    const source = read(file);
+    if (source === null) continue;
+    for (const specifier of staticSpecifiers(source)) {
       const next = target(file, specifier);
       if ('external' in next) externals.add(next.external);
       else queue.push(next.file);
@@ -145,5 +159,59 @@ describe('the lazy Firestore fence (D-35, Pitfall 6)', () => {
       'firebase/firestore',
       'firebase/firestore',
     ]);
+  });
+});
+
+describe('the privacy page fence (plan 04-07, D-35, UI-SPEC §7.1, §13 P6)', () => {
+  const PAGE = 'apps/web/src/privacy/privacy.tsx';
+  const FIREBASE = /^(?:firebase|@firebase)(?:\/|$)/;
+
+  it('walks the page, its inventory and its counts, and the strip and storage they use', () => {
+    const { files } = reach([PAGE]);
+    expect([...files]).toEqual(
+      expect.arrayContaining([
+        PAGE,
+        'apps/web/src/privacy/inventory.ts',
+        'apps/web/src/privacy/device-counts.ts',
+        'apps/web/src/workspace/status-strip.tsx',
+        'apps/web/src/adapters/idb-schema.ts',
+      ]),
+    );
+  });
+
+  it('reaches no firebase or @firebase module through static imports', () => {
+    const { externals } = reach([PAGE]);
+    expect([...externals].filter((name) => FIREBASE.test(name))).toEqual([]);
+  });
+
+  it('reaches neither the team plane nor the Firestore port, which are what load Firebase', () => {
+    const { files } = reach([PAGE]);
+    expect(
+      [...files].filter(
+        (file) =>
+          file === FIRESTORE_PORT ||
+          file === 'apps/web/src/team/team-plane.ts' ||
+          file === 'apps/web/src/app/live-root.ts' ||
+          file === 'apps/web/src/platform/firebase.ts',
+      ),
+    ).toEqual([]);
+  });
+
+  it('would catch a Firebase import anywhere in the closure, however deep', () => {
+    const sources: Record<string, string> = {
+      'page.tsx': "import { thing } from './deep/a.ts';",
+      'deep/a.ts': "import './b.ts';",
+      'deep/b.ts': "import { initializeApp } from 'firebase/app';",
+    };
+    const { externals } = reach(['page.tsx'], (file) => sources[file] ?? null);
+    expect([...externals].filter((name) => FIREBASE.test(name))).toEqual(['firebase/app']);
+    const lazy = reach(['page.tsx'], (file) =>
+      file === 'page.tsx' ? "const sdk = await import('firebase/app');" : null,
+    );
+    expect([...lazy.externals]).toEqual([]);
+    const scoped = reach(['page.tsx'], (file) =>
+      file === 'page.tsx' ? "import { x } from '@firebase/auth';" : null,
+    );
+    expect([...scoped.externals].filter((name) => FIREBASE.test(name))).toEqual(['@firebase/auth']);
   });
 });

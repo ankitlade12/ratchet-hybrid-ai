@@ -1,0 +1,306 @@
+/* The privacy page (04-UI-SPEC §13, §7.3, §3), tokens only. Read mode in the trial record's world:
+   the h1 and the lede on the ground, then one white reading surface holding the inventory. In the
+   panel each row is a stacked block of the same four facts; from 900px the same rows are a table at
+   most 960px wide with columns of 30%, 20%, 22% and 28%, hairline row rules only, and no cell boxes
+   or vertical rules. Prose keeps a 72ch measure. Dense cells stay at 13px and rank by weight and
+   hairlines; every number sets tabular lining figures (§4). */
+
+.privacy {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-3);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+@media (min-width: 900px) {
+  .privacy {
+    max-width: var(--content-max);
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+/* The h1 at the page step, the lede at body size 8px under it, "Updated" 4px under that. */
+.privacy-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.privacy-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-strong);
+}
+
+.privacy-lede {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  text-wrap: pretty;
+}
+
+.privacy-updated {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+/* The reading surface: white on the ground, a hairline edge, square corners. The 16px added to the
+   32px between sections gives the 48px before the table (§3). */
+.privacy-sheet {
+  box-sizing: border-box;
+  max-width: calc(960px + 2 * var(--space-4));
+  margin-block-start: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: var(--rule-hair);
+  border-radius: var(--radius);
+}
+
+@media (min-width: 900px) {
+  .privacy-sheet {
+    padding: var(--space-4);
+  }
+}
+
+.privacy-heading {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+}
+
+/* The inventory, stacked first (the panel is the first layout). Each row is a block: "What" as its
+   title, then "Kept", "Who can read it" and "How long", 4px apart. The column heads stay in the
+   document for assistive technology and are not drawn. */
+.inventory {
+  display: block;
+  width: 100%;
+  max-width: 960px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-align: start;
+}
+
+.inventory caption {
+  display: block;
+  margin-block-end: var(--space-3);
+  text-align: start;
+}
+
+.inventory thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.inventory tbody,
+.inventory tr,
+.inventory th,
+.inventory td {
+  display: block;
+}
+
+.inventory th,
+.inventory td {
+  padding: 0;
+  font-weight: var(--weight-regular);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+/* A place: groups 32px apart; its heading carries the receipt's dot when the text itself goes
+   there, then its note. */
+.inv-group {
+  margin-block-start: var(--space-5);
+}
+
+.inv-group:first-of-type {
+  margin-block-start: 0;
+}
+
+.inv-group-head th {
+  padding-block-end: var(--space-1);
+  font-weight: var(--weight-strong);
+}
+
+.inv-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: var(--space-1);
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.inv-dot.is-device {
+  background: var(--color-device);
+}
+
+.inv-dot.is-cloud {
+  background: var(--color-cloud);
+}
+
+.inv-note td,
+.inv-aside td {
+  color: var(--color-ink-secondary);
+}
+
+.inv-note p,
+.inv-aside p {
+  margin: 0;
+  max-width: 72ch;
+  text-wrap: pretty;
+}
+
+.inv-note td {
+  padding-block-end: var(--space-2);
+}
+
+.inventory .inv-row {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-block-start: var(--rule-hair);
+}
+
+.inv-aside {
+  padding-block: var(--space-2);
+  border-block-start: var(--rule-hair);
+}
+
+.inv-lead {
+  font-weight: var(--weight-strong);
+}
+
+.inv-label {
+  color: var(--color-ink-secondary);
+}
+
+/* A live count: its own line under the row's name. The line holds its final height while the
+   13px skeleton bar shows (§13 P6), so nothing moves when the number arrives. */
+.inv-count {
+  display: block;
+  min-height: calc(var(--text-sm) * var(--leading-sm));
+  margin-block-start: var(--space-1);
+}
+
+.inv-skeleton {
+  width: 96px;
+  max-width: 100%;
+  margin-block: calc((var(--text-sm) * var(--leading-sm) - 13px) / 2);
+}
+
+/* From 900px: the table. Its rules run in ascending specificity. */
+@media (min-width: 900px) {
+  .inventory {
+    display: table;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+
+  .inventory caption {
+    display: table-caption;
+  }
+
+  .inventory thead {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    display: table-header-group;
+  }
+
+  .inventory tbody {
+    display: table-row-group;
+  }
+
+  .inventory tr {
+    display: table-row;
+  }
+
+  .inventory th,
+  .inventory td {
+    display: table-cell;
+    padding: var(--space-2) var(--space-3) var(--space-2) 0;
+    vertical-align: top;
+  }
+
+  .inv-group,
+  .inv-group:first-of-type {
+    margin-block-start: 0;
+  }
+
+  .inv-group-head th {
+    padding-block: var(--space-5) var(--space-1);
+  }
+
+  .inventory thead th {
+    padding-block: 0 var(--space-2);
+    border-block-end: var(--rule-outline);
+    font-weight: var(--weight-strong);
+    color: var(--color-ink-secondary);
+  }
+
+  .inventory .inv-row {
+    display: table-row;
+    padding-block: 0;
+    border-block-start: 0;
+  }
+
+  .inventory .inv-aside {
+    padding-block: 0;
+    border-block-start: 0;
+  }
+
+  .inventory td:last-child {
+    padding-inline-end: 0;
+  }
+
+  .inventory .inv-note td {
+    padding-block: 0 var(--space-2);
+  }
+
+  .inventory .inv-row th,
+  .inventory .inv-row td,
+  .inventory .inv-aside td {
+    border-block-start: var(--rule-hair);
+  }
+
+  .inventory thead th:nth-child(1) {
+    width: 30%;
+  }
+
+  .inventory thead th:nth-child(2) {
+    width: 20%;
+  }
+
+  .inventory thead th:nth-child(3) {
+    width: 22%;
+  }
+
+  .inventory thead th:nth-child(4) {
+    width: 28%;
+  }
+
+  .inv-group:first-of-type .inv-group-head th {
+    padding-block-start: var(--space-3);
+  }
+
+  .inv-label {
+    display: none;
+  }
+}
