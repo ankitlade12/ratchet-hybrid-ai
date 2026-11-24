@@ -31,9 +31,9 @@ export const POLICY = {
     allowed: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
   },
   cloud_thinking_level: { kind: 'enum', default: 'LOW', allowed: ['LOW'] },
-  // The frozen prompt set (02-17 lock, packages/router/prompts.lock.json version). day0 stays
-  // allowed so the deployed template's value reads as valid until the next approved deploy.
-  prompt_version: { kind: 'enum', default: 'p2-2026-11-16', allowed: ['day0', 'p2-2026-11-16'] },
+  // The frozen prompt set (02-17 lock, packages/router/prompts.lock.json version). The Day-0
+  // template's day0 was retired once 04-06 published the repo template.
+  prompt_version: { kind: 'enum', default: 'p2-2026-11-16', allowed: ['p2-2026-11-16'] },
   local_routing_kill_switch: { kind: 'boolean', default: false },
 } as const satisfies Record<string, ParamSpec>;
 

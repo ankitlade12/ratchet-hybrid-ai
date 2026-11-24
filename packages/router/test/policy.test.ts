@@ -22,7 +22,7 @@ const SPEC = {
     allowed: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
   },
   cloud_thinking_level: { kind: 'enum', default: 'LOW', allowed: ['LOW'] },
-  prompt_version: { kind: 'enum', default: 'p2-2026-11-16', allowed: ['day0', 'p2-2026-11-16'] },
+  prompt_version: { kind: 'enum', default: 'p2-2026-11-16', allowed: ['p2-2026-11-16'] },
   local_routing_kill_switch: { kind: 'boolean', default: false },
 } satisfies Record<PolicyKey, unknown>;
 const SPEC_KEYS = Object.keys(SPEC) as PolicyKey[];
@@ -204,10 +204,10 @@ const ENUM_CASES: Case[] = [
     expected: { value: 'p2-2026-11-16', source: 'remote' },
   },
   {
-    name: 'prompt_version: day0, the deployed template value, is still accepted',
+    name: 'prompt_version: day0, retired once the repo template went live (04-06), gives the default',
     key: 'prompt_version',
     raw: 'day0',
-    expected: { value: 'day0', source: 'remote' },
+    expected: { value: 'p2-2026-11-16', source: 'default' },
   },
   {
     name: 'prompt_version: an unbundled version gives the default',
