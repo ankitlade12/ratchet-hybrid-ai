@@ -293,6 +293,32 @@ for (const viewport of [
       );
       expect(overflow).toBeLessThanOrEqual(0);
     });
+
+    test('the sandbox line: the link is its own line in the panel, and follows a " · " in a tab', async ({
+      page,
+    }) => {
+      await openDashboard(page, sandbox(WEEK));
+      const line = main(page).locator('.dashboard-team');
+      const link = line.getByRole('link', { name: 'Create or join a team' });
+      const lineBox = await line.boundingBox();
+      const linkBox = await link.boundingBox();
+      if (lineBox === null || linkBox === null) throw new Error('the sandbox line is not drawn');
+      if (viewport.width < 900) {
+        // The panel (04-UI-SPEC Amendment 5): no separator, and the link starts a line of its own
+        // under the sentence.
+        await expect(line.locator('.dashboard-sep')).toBeHidden();
+        expect(linkBox.y).toBeGreaterThan(lineBox.y + 10);
+        expect(Math.abs(linkBox.x - lineBox.x)).toBeLessThan(2);
+      } else {
+        // A tab: one line, the link after " · ", never run on from the sentence.
+        await expect(line.locator('.dashboard-sep')).toBeVisible();
+        await expect(line).toContainText(
+          'only your own tickets count here · Create or join a team',
+        );
+        expect(lineBox.height).toBeLessThan(30);
+        expect(linkBox.y).toBeLessThan(lineBox.y + 10);
+      }
+    });
   });
 }
 

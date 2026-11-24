@@ -396,7 +396,9 @@ export function Dashboard() {
               {teamLine(team, memberCount)}
               {team.sandbox && (
                 <>
-                  {' '}
+                  <span class="dashboard-sep" aria-hidden="true">
+                    {' · '}
+                  </span>
                   <a class="text-button" href={withSurface('/app/team', surface)}>
                     {CREATE_OR_JOIN}
                   </a>

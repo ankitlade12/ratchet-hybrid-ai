@@ -61,6 +61,32 @@
   color: var(--color-ink);
 }
 
+/* The sandbox line's link (04-UI-SPEC Amendment 5): its own line in the panel, where the line wraps
+   anyway; in a tab the line is wide enough for it and joins it with a " · ", as the line's other
+   parts are joined, so the sentence never runs into the link. */
+.dashboard-sep {
+  display: none;
+}
+
+.dashboard-team .text-button {
+  display: block;
+  width: fit-content;
+}
+
+@media (min-width: 900px) {
+  .dashboard-team {
+    max-width: none;
+  }
+
+  .dashboard-sep {
+    display: inline;
+  }
+
+  .dashboard-team .text-button {
+    display: inline;
+  }
+}
+
 /* E19: stuck counts read in caution ink, words carrying the state. */
 .dashboard-line.is-caution {
   color: var(--color-caution-ink);
