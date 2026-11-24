@@ -55,9 +55,13 @@ async function checkAll(base: URL): Promise<Result[]> {
   const results = [
     ...shellChecks('/', root),
     ...shellChecks('/diagnostics', await get(base, '/diagnostics')),
-    // The Workspace and Settings behind the front door (plan 03-09), on the same shell rule.
+    // The Workspace and Settings behind the front door (plan 03-09), and the dashboard, the team
+    // page and the privacy page (plan 04-06), on the same shell rule.
     ...shellChecks('/app', await get(base, '/app')),
     ...shellChecks('/app/settings', await get(base, '/app/settings')),
+    ...shellChecks('/app/dashboard', await get(base, '/app/dashboard')),
+    ...shellChecks('/app/team', await get(base, '/app/team')),
+    ...shellChecks('/app/privacy', await get(base, '/app/privacy')),
     { name: '/sw.js returns 200', ok: sw.status === 200, status: sw.status },
     {
       name: '/sw.js cache-control has no-cache',

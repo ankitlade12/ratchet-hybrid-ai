@@ -193,3 +193,45 @@ export function bankSize(page: Page): Promise<number> {
 export function judgeToken(): string {
   return devTokenFor(APP_ID);
 }
+
+// "No part of the token": none of its 8-character windows appears in any of the texts. The count is
+// of the texts that hold one, never their content, so a failing assertion cannot echo the token.
+function windows(token: string): string[] {
+  const size = Math.min(8, token.length);
+  return Array.from({ length: token.length - size + 1 }, (_, at) => token.slice(at, at + size));
+}
+
+export function tokenLeaks(texts: readonly string[], token: string): number {
+  const parts = windows(token);
+  return texts.filter((text) => parts.some((part) => text.includes(part))).length;
+}
+
+// The page's whole text, hidden parts included, and every input's and text area's value.
+export function pageTexts(page: Page): Promise<string[]> {
+  return page.evaluate(() => [
+    document.body.textContent ?? '',
+    ...[
+      ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'),
+    ].map((field) => field.value),
+  ]);
+}
+
+// Settings → Judge access, as a judge does it: the token into the password field, then "Save token
+// and reload". A failure leaves the page blank and reports no detail, so no message or failure
+// snapshot can hold the token. The field is gone once the token is in use.
+export async function enterJudgeToken(page: Page, token: string): Promise<void> {
+  await page.goto('/app/settings');
+  const field = page.getByLabel('Judge token');
+  await expect(field).toHaveAttribute('type', 'password');
+  try {
+    await field.fill(token);
+    await page.getByRole('button', { name: 'Save token and reload' }).click();
+    await expect(page.getByText('A judge token is in use.', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+  } catch {
+    await page.goto('about:blank').catch(() => undefined);
+    throw new Error('Saving the judge token in Settings did not finish.');
+  }
+  await expect(page.getByLabel('Judge token')).toHaveCount(0);
+}

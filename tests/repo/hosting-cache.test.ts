@@ -32,9 +32,19 @@ const RESERVED_URLS = [
   '/__/auth/iframe',
   '/__/firebase/init.json',
 ];
-const APP_URLS = ['/', '/?embed=1', '/diagnostics', '/index.html', '/app', '/app/settings'];
-// The app's routes behind the front door (plan 03-09): served like every other shell route.
-const APP_ROUTES = ['/app', '/app/settings'];
+const APP_URLS = [
+  '/',
+  '/?embed=1',
+  '/diagnostics',
+  '/index.html',
+  '/app',
+  '/app/settings',
+  '/app/dashboard',
+  '/app/team',
+  '/app/privacy',
+];
+// The app's routes behind the front door (plans 03-09 and 04-06): served like every other shell route.
+const APP_ROUTES = ['/app', '/app/settings', '/app/dashboard', '/app/team', '/app/privacy'];
 
 const isCacheControl = (header: Header) => header.key.toLowerCase() === 'cache-control';
 

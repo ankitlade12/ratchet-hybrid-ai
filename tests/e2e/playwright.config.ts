@@ -26,7 +26,7 @@ export const browserUse = {
 export default defineConfig({
   testDir: '.',
   testMatch: '**/*.spec.ts',
-  grepInvert: /@live|@deployed/,
+  grepInvert: /@live|@deployed|@enforced/,
   workers: 1,
   retries: 0,
   reporter: 'list',

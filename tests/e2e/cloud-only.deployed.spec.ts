@@ -1,5 +1,12 @@
-import type { Page } from '@playwright/test';
-import { draftDone, expect, judgeToken, test } from './fixtures.ts';
+import {
+  draftDone,
+  enterJudgeToken,
+  expect,
+  judgeToken,
+  pageTexts,
+  test,
+  tokenLeaks,
+} from './fixtures.ts';
 
 // @deployed: a judge's path on the deployed site (D-33, D-10, APP-02, ONB-03), run with
 // `npm run test:ui:cloud`. The Playwright browser has no Nano: the fixture's fake LanguageModel
@@ -14,27 +21,6 @@ import { draftDone, expect, judgeToken, test } from './fixtures.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-// "No part of the token": none of its 8-character windows appears.
-function windows(token: string): string[] {
-  const size = Math.min(8, token.length);
-  return Array.from({ length: token.length - size + 1 }, (_, at) => token.slice(at, at + size));
-}
-
-function leaks(texts: readonly string[], token: string): number {
-  const parts = windows(token);
-  return texts.filter((text) => parts.some((part) => text.includes(part))).length;
-}
-
-// The page's whole text, hidden parts included, and every input's and text area's value.
-function pageTexts(page: Page): Promise<string[]> {
-  return page.evaluate(() => [
-    document.body.textContent ?? '',
-    ...[
-      ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'),
-    ].map((field) => field.value),
-  ]);
-}
-
 test('@deployed a judge without Nano adds the judge token, triages the missing-order ticket in the cloud, copies its draft and regenerates once', async ({
   page,
 }) => {
@@ -47,24 +33,11 @@ test('@deployed a judge without Nano adds the judge token, triages the missing-o
   page.on('console', (message) => logged.push(message.text()));
   page.on('pageerror', (error) => logged.push(`${error.name}: ${error.message}`));
 
-  // Settings → Judge access: the token into the password field, then Save token and reload. A
-  // failure here leaves the page blank and reports no detail, so no message or failure snapshot
-  // can hold the token.
-  await page.goto('/app/settings');
-  const field = page.getByLabel('Judge token');
-  await expect(field).toHaveAttribute('type', 'password');
-  try {
-    await field.fill(token);
-    await page.getByRole('button', { name: 'Save token and reload' }).click();
-    await expect(page.getByText('A judge token is in use.', { exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
-  } catch {
-    await page.goto('about:blank').catch(() => undefined);
-    throw new Error('Saving the judge token in Settings did not finish.');
-  }
-  await expect(page.getByLabel('Judge token')).toHaveCount(0);
-  expect(leaks(await pageTexts(page), token), 'token parts in Settings after the reload').toBe(0);
+  // Settings → Judge access, typed as a judge types it.
+  await enterJudgeToken(page, token);
+  expect(tokenLeaks(await pageTexts(page), token), 'token parts in Settings after the reload').toBe(
+    0,
+  );
 
   // The missing-order sample, triaged in the cloud: R14 and Order ID "Not in ticket".
   await page.goto('/app');
@@ -109,6 +82,6 @@ test('@deployed a judge without Nano adds the judge token, triages the missing-o
   ).toBeVisible();
 
   // No part of the token anywhere the run can see: the Workspace's text, every field, the console.
-  expect(leaks(await pageTexts(page), token), 'token parts in the Workspace').toBe(0);
-  expect(leaks(logged, token), 'token parts in the console').toBe(0);
+  expect(tokenLeaks(await pageTexts(page), token), 'token parts in the Workspace').toBe(0);
+  expect(tokenLeaks(logged, token), 'token parts in the console').toBe(0);
 });
