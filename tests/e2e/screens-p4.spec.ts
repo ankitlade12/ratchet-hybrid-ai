@@ -113,6 +113,8 @@ function audit(page: Page) {
       // Nothing drawn, or clipped to a pixel on purpose (a visually hidden header row).
       if (rect.width <= 1 || rect.height <= 1) continue;
       if (el instanceof HTMLSelectElement) {
+        // Chrome's customizable select wraps its closed label (select.css), so nothing is cut.
+        if (style.appearance === 'base-select') continue;
         const text = el.selectedOptions[0]?.text ?? '';
         if (measure !== null) {
           measure.font = fontOf(style);
