@@ -200,11 +200,39 @@ export type RemoteConfigSeams = {
   // Listens to the real-time stream; returns how to stop.
   onConfigUpdate(observer: ConfigUpdateObserver): () => void;
 };
+// The values a page made current from Remote Config, as it tells this browser's other pages.
+export type RemoteValues = Partial<Record<PolicyKey, string>>;
+
+// This browser's other Ratchet pages (D-18, D-33). The side panel and a tab share one IndexedDB, so
+// one Remote Config store, and the SDK lets only the first page that handles an update see it: the
+// others find the stored template version current, or their activate() finds the update already
+// active, and keep stale values in memory until a reload (seen live on 2026-11-24: the kill switch
+// reached the tab, never the panel). So the page that activates tells the others what it made
+// current, and each puts it through clampParam like any remote value. The app passes
+// BroadcastChannel 'ratchet:remote-config'. It carries values, unlike the 'ratchet' hints, because
+// the SDK's in-memory values can't be re-read from the store.
+export type PolicyPeers = {
+  post(values: RemoteValues): void;
+  listen(listener: (data: unknown) => void): () => void;
+};
+
 export type RemoteConfigPolicyOptions = {
   // How long boot waits for Remote Config to load its cached values (default 2 s).
   initTimeoutMs?: number;
   onError?: (error: unknown) => void;
+  peers?: PolicyPeers;
 };
+
+// A peer's message: policy keys to strings, every one of them, or nothing at all.
+function remoteValuesFrom(data: unknown): RemoteValues | null {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+  const values: RemoteValues = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (!(POLICY_KEYS as readonly string[]).includes(key) || typeof value !== 'string') return null;
+    values[key as PolicyKey] = value;
+  }
+  return values;
+}
 export type RemoteConfigPolicy = ClampedPolicySource & {
   // Settles when the background fetch has, after any re-resolve it caused.
   refreshed: Promise<void>;
@@ -218,24 +246,36 @@ export type RemoteConfigPolicy = ClampedPolicySource & {
 // so `next` activates it, then re-resolves. The SDK closes the stream while the page is hidden and
 // catches up when it is visible again, so an update published meanwhile arrives as one `next`.
 // Failures (FETCH_THROTTLE among them) keep the current values and log the error's code only. Each
-// re-resolve that changes a value or its source tells the listeners.
+// re-resolve that changes a value or its source tells the listeners. Whatever this page activates
+// it also tells the browser's other pages (peers), and it takes what they activated the same way.
 export async function createRemoteConfigPolicy(
   seams: RemoteConfigSeams,
   options: RemoteConfigPolicyOptions = {},
 ): Promise<RemoteConfigPolicy> {
   const onError = options.onError ?? ((error: unknown) => reportFailure('Remote Config', error));
   const changes = listeners();
-  const read = (): ResolvedPolicy =>
-    resolvePolicy((key) => {
+  const remoteValues = (): RemoteValues => {
+    const values: RemoteValues = {};
+    for (const key of POLICY_KEYS) {
       const value = seams.getValue(key);
-      return value.getSource() === 'remote' ? value.asString() : undefined;
-    });
+      if (value.getSource() === 'remote') values[key] = value.asString();
+    }
+    return values;
+  };
+  const resolveFrom = (values: RemoteValues) => resolvePolicy((key) => values[key]);
+  const read = (): ResolvedPolicy => resolveFrom(remoteValues());
   let current: ResolvedPolicy | null = null;
-  const reResolve = () => {
-    const next = read();
+  const apply = (next: ResolvedPolicy) => {
     const before = current;
     current = next;
     if (before !== null && JSON.stringify(before) !== JSON.stringify(next)) changes.notify();
+  };
+  const reResolve = () => apply(read());
+  // This page activated new values: it uses them and tells the browser's other pages.
+  const adopt = () => {
+    const values = remoteValues();
+    apply(resolveFrom(values));
+    options.peers?.post(values);
   };
   let initialized = false;
   const init = Promise.resolve()
@@ -261,12 +301,20 @@ export async function createRemoteConfigPolicy(
   const refreshed = Promise.resolve()
     .then(() => seams.fetchAndActivate())
     .then((changed) => {
-      if (changed) reResolve();
+      if (changed) adopt();
     }, onError);
+  options.peers?.listen((data) => {
+    const values = remoteValuesFrom(data);
+    if (values !== null) apply(resolveFrom(values));
+  });
   try {
     seams.onConfigUpdate({
       next() {
-        seams.activate().then(reResolve, onError);
+        // false: another page activated this update first (one shared store), so this page's own
+        // values are stale; that page's message brings the update instead.
+        seams.activate().then((activated) => {
+          if (activated) adopt();
+        }, onError);
       },
       error: onError,
       complete() {},

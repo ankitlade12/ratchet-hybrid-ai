@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   bundledPolicy,
   createRemoteConfigPolicy,
+  type PolicyPeers,
   policyRevision,
   type RemoteConfigSeams,
   resolvePolicy,
@@ -454,5 +455,99 @@ describe('real-time Remote Config (D-30, Pitfall 5)', () => {
     } finally {
       logged.mockRestore();
     }
+  });
+});
+
+// The side panel and a tab share one IndexedDB (D-18), so one Remote Config store. The page that
+// handles an update first activates it; the SDK then tells the other pages nothing (it compares the
+// stored template version), or their activate() finds the update already active and leaves their
+// in-memory values stale. Seen live on 2026-11-24: the kill switch reached the tab, never the panel.
+describe('Remote Config across this browser’s pages (D-18, D-33)', () => {
+  // BroadcastChannel's delivery: every other page, never the sender, a task later.
+  function browser() {
+    const pages = new Set<{ id: number; listener: (data: unknown) => void }>();
+    let ids = 0;
+    const deliver = (data: unknown, from: number | null) => {
+      for (const page of pages) {
+        if (page.id !== from) setTimeout(() => page.listener(structuredClone(data)), 0);
+      }
+    };
+    return {
+      page(): PolicyPeers {
+        const id = ids++;
+        return {
+          post: (values) => deliver(values, id),
+          listen(listener) {
+            const page = { id, listener };
+            pages.add(page);
+            return () => pages.delete(page);
+          },
+        };
+      },
+      // A message from anywhere on the origin, well formed or not.
+      raw: (data: unknown) => deliver(data, null),
+    };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  test('the page that activates an update tells the others; one that finds it already active keeps what it was told', async () => {
+    const chrome = browser();
+    const tabRc = realtime();
+    const panelRc = realtime();
+    const tab = await createRemoteConfigPolicy(tabRc.seams, { peers: chrome.page() });
+    const panel = await createRemoteConfigPolicy(panelRc.seams, { peers: chrome.page() });
+    const heard = vi.fn();
+    panel.subscribe(heard);
+    tabRc.push({ local_routing_kill_switch: 'true' });
+    await vi.waitFor(() => expect(panel.snapshot().killSwitch).toBe(true));
+    expect(panel.sources().local_routing_kill_switch).toBe('remote');
+    expect(heard).toHaveBeenCalledTimes(1);
+    // The panel's own stream announces the same update, but the shared store has it active already:
+    // its activate() does nothing and its own values are stale. It never goes back to them.
+    panelRc.activated.mockResolvedValueOnce(false);
+    panelRc.next();
+    await vi.waitFor(() => expect(panelRc.activated).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(panel.snapshot().killSwitch).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    // The restore, handled first by the panel this time, reaches the tab the same way.
+    panelRc.push({ local_routing_kill_switch: 'false' });
+    await vi.waitFor(() => expect(tab.snapshot().killSwitch).toBe(false));
+    expect(panel.snapshot().killSwitch).toBe(false);
+  });
+
+  test('a boot fetch that activates newer values tells the other pages too', async () => {
+    const chrome = browser();
+    const open = await createRemoteConfigPolicy(realtime().seams, { peers: chrome.page() });
+    const rc = realtime();
+    rc.publish({ local_routing_kill_switch: 'true' });
+    rc.seams.fetchAndActivate = () => rc.activated();
+    const opening = await createRemoteConfigPolicy(rc.seams, { peers: chrome.page() });
+    await opening.refreshed;
+    await vi.waitFor(() => expect(open.snapshot().killSwitch).toBe(true));
+  });
+
+  test('what a page is told goes through clampParam; a message that is not all policy strings is ignored whole', async () => {
+    const chrome = browser();
+    const policy = await createRemoteConfigPolicy(realtime({ trust_tau: '0.85' }).seams, {
+      peers: chrome.page(),
+    });
+    const heard = vi.fn();
+    policy.subscribe(heard);
+    for (const data of [
+      null,
+      'true',
+      ['true'],
+      { trust_tau: 0.99 },
+      { trust_tau: '0.92', kettle: 'x' },
+    ]) {
+      chrome.raw(data);
+    }
+    await settle();
+    expect(policy.snapshot().tau).toBe(0.85);
+    expect(heard).not.toHaveBeenCalled();
+    chrome.raw({ trust_tau: '0.99' });
+    await vi.waitFor(() => expect(policy.snapshot().tau).toBe(0.97));
+    expect(policy.sources()).toMatchObject({ trust_tau: 'clamped' });
   });
 });

@@ -26,6 +26,7 @@ import { getCore } from '../platform/firebase.ts';
 import {
   type ClampedPolicySource,
   createRemoteConfigPolicy,
+  type PolicyPeers,
   withTeacher,
   withTeamPolicy,
 } from '../platform/policy-source.ts';
@@ -108,22 +109,40 @@ export function fetchIntervalMs(mode: string): number {
   return mode === 'development' ? 60_000 : FETCH_INTERVAL_MS;
 }
 
+// This browser's other Ratchet pages (D-18): what one page activates from Remote Config, the others
+// apply (policy-source.ts PolicyPeers). None where BroadcastChannel is missing.
+function policyPeers(): PolicyPeers | undefined {
+  if (typeof BroadcastChannel === 'undefined') return undefined;
+  const channel = new BroadcastChannel('ratchet:remote-config');
+  return {
+    post: (values) => channel.postMessage(values),
+    listen(listener) {
+      const onMessage = (event: MessageEvent) => listener(event.data);
+      channel.addEventListener('message', onMessage);
+      return () => channel.removeEventListener('message', onMessage);
+    },
+  };
+}
+
 // Remote Config with the bundled POLICY defaults (D-04, research P6): a 10 s fetch timeout, the
 // fallback fetch interval, and the real-time stream, whose updates the policy source activates and
-// re-resolves (D-30, Pitfall 5).
+// re-resolves (D-30, Pitfall 5) and shares with this browser's other pages.
 function remoteConfig(rc: RemoteConfig) {
   rc.defaultConfig = Object.fromEntries(
     POLICY_KEYS.map((key) => [key, String(POLICY[key].default)]),
   );
   rc.settings.fetchTimeoutMillis = 10_000;
   rc.settings.minimumFetchIntervalMillis = fetchIntervalMs(import.meta.env.MODE);
-  return createRemoteConfigPolicy({
-    getValue: (key) => getValue(rc, key),
-    ensureInitialized: () => ensureInitialized(rc),
-    fetchAndActivate: () => fetchAndActivate(rc),
-    activate: () => activate(rc),
-    onConfigUpdate: (observer) => onConfigUpdate(rc, observer),
-  });
+  return createRemoteConfigPolicy(
+    {
+      getValue: (key) => getValue(rc, key),
+      ensureInitialized: () => ensureInitialized(rc),
+      fetchAndActivate: () => fetchAndActivate(rc),
+      activate: () => activate(rc),
+      onConfigUpdate: (observer) => onConfigUpdate(rc, observer),
+    },
+    { peers: policyPeers() },
+  );
 }
 
 // IndexedDB as the shell reports it (E7 to E9): blocked by an older version's connection elsewhere
