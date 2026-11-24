@@ -539,3 +539,154 @@ test.describe('one real team at a time (D-13)', () => {
     ).toBeVisible();
   });
 });
+
+// The side panel (D-04, TEAM-04): Chrome's side panel can't show Google's popup, so its sign-in opens
+// a tab. The tab is another page of the same browser context, so it shares the scripted store, as a
+// real tab shares the panel's IndexedDB; its sign-in reaches the panel through a `storage` event,
+// as Firebase's 800 ms IndexedDB poll brings it (Pitfall 3). Every page of the context gets the
+// scripts, the tab the panel opens included, so no page ever boots Firebase.
+async function scriptContext(page: Page, team: TeamScript): Promise<void> {
+  const context = page.context();
+  await context.addInitScript((given) => Object.assign(globalThis, { __RATCHET_SCRIPT__: given }), {
+    availability: 'unavailable',
+    calls: [],
+  });
+  await context.addInitScript(
+    (given) => Object.assign(globalThis, { __RATCHET_TEAM_SCRIPT__: given }),
+    team,
+  );
+}
+
+const PANEL_ANON = { uid: 'panelAnon'.padEnd(28, '0'), isAnonymous: true, displayName: null };
+const NEW_TAB_LINK = 'Sign in with Google in a new tab (opens in a new tab)';
+
+test.describe('signing in from the side panel (D-04, T2)', () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  test('a link to a tab, “Waiting…”, the tab signs in, and the panel picks it up without a reload', async ({
+    page,
+  }) => {
+    await scriptContext(page, {
+      identity: PANEL_ANON,
+      link: 'ok',
+      google: { displayName: 'Dana Whitfield', givenName: 'Dana' },
+    });
+    await page.goto('/app/team?surface=panel');
+    const account = section(page, 'Your account');
+    await expect(
+      account.getByText(
+        'Chrome’s side panel can’t show Google’s sign-in window, so sign-in opens in a tab. This panel picks it up by itself.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const link = account.getByRole('link', { name: NEW_TAB_LINK });
+    await expect(link).toHaveAttribute('href', '/app/team?signin=1');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link.locator('.gsi-g')).toHaveCount(0);
+    await page.evaluate(() => Object.assign(window, { __sameDocument: true }));
+
+    const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await expect(
+      account.getByText('Waiting for sign-in in the other tab…', { exact: true }),
+    ).toBeVisible();
+
+    // The tab: what to do, and focus on the Google button.
+    await expect(
+      main(tab).getByText(
+        'Sign in here, then go back to the side panel. It picks up your sign-in by itself.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const button = section(tab, 'Your account').getByRole('button', {
+      name: 'Sign in with Google',
+    });
+    await expect(button).toBeFocused();
+    await button.click();
+    await expect(
+      main(tab).getByText('Signed in. You can close this tab and go back to the side panel.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(new URL(tab.url()).searchParams.has('signin')).toBe(false);
+
+    // The panel, unreloaded, now signed in: same uid, no longer anonymous.
+    await expect(
+      account.getByText('Signed in with Google as Dana Whitfield.', { exact: true }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => (window as { __sameDocument?: boolean }).__sameDocument)).toBe(
+      true,
+    );
+    await expect(page.locator('[data-notice="signed-in-elsewhere"]')).toHaveCount(0);
+    expect((await teamStore(page)).user).toEqual({
+      uid: PANEL_ANON.uid,
+      isAnonymous: false,
+      displayName: 'Dana Whitfield',
+    });
+    await tab.close();
+  });
+
+  test('Create’s link carries the task: the tab creates the team, and the panel shows it', async ({
+    page,
+  }) => {
+    await scriptContext(page, {
+      identity: PANEL_ANON,
+      link: 'ok',
+      google: { displayName: 'Dana Whitfield', givenName: 'Dana' },
+    });
+    await page.goto('/app/team?surface=panel');
+    await chooser(page).getByText('Create a team', { exact: true }).click();
+    const link = chooser(page).getByRole('link', { name: NEW_TAB_LINK });
+    await expect(link).toHaveAttribute('href', '/app/team?signin=1&task=create');
+    const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+
+    // The tab chose Create and finishes it there.
+    const signIn = chooser(tab).getByRole('button', { name: 'Sign in with Google' });
+    await expect(signIn).toBeFocused();
+    await signIn.click();
+    await chooser(tab).getByLabel('Team name').fill('Northwind support');
+    await chooser(tab).getByRole('button', { name: 'Create team' }).click();
+    await expect(
+      main(tab).getByText(
+        'Done. You can close this tab and go back to the side panel. It updates by itself.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    // The panel picks up the sign-in and, through its pointer listener, the new team.
+    await expect(page.getByRole('heading', { name: 'Northwind support', level: 2 })).toBeVisible();
+    await expect(page.getByText(/^You’re the lead · created /)).toBeVisible();
+    await tab.close();
+  });
+
+  test('Join’s sign-in in the panel is a link carrying the code', async ({ page }) => {
+    await scriptContext(page, { identity: PANEL_ANON, link: 'ok' });
+    await page.goto('/app/team?surface=panel&join=7k3m-9qxr-2b5t-8vwz');
+    await expect(
+      chooser(page).getByText(
+        'Sign in with Google to see the team and join. Ratchet checks the code after you sign in.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(chooser(page).getByRole('link', { name: NEW_TAB_LINK })).toHaveAttribute(
+      'href',
+      '/app/team?signin=1&join=7K3M9QXR2B5T8VWZ',
+    );
+  });
+
+  test('back in the panel with no pickup, “Signed in in another tab?” offers “Reload Ratchet”', async ({
+    page,
+  }) => {
+    await scriptContext(page, { identity: PANEL_ANON, link: 'ok' });
+    await page.goto('/app/team?surface=panel');
+    const link = section(page, 'Your account').getByRole('link', { name: NEW_TAB_LINK });
+    const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await tab.close();
+    // The panel comes back into view (Chrome's focus event), still anonymous.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const notice = page.locator('[data-notice="signed-in-elsewhere"]');
+    await expect(notice).toContainText(
+      'Signed in in another tab? Reload Ratchet to pick up your sign-in.',
+    );
+    await expect(notice.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
+  });
+});

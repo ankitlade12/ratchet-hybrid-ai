@@ -333,9 +333,11 @@ describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
       { page: 'team', text: 'Team', href: '/app/team', current: true },
       { page: 'settings', text: 'Settings', href: '/app/settings', current: false },
     ]);
-    expect(navLinks('workspace', 'tab').filter((link) => link.current).map((l) => l.text)).toEqual([
-      'Workspace',
-    ]);
+    expect(
+      navLinks('workspace', 'tab')
+        .filter((link) => link.current)
+        .map((l) => l.text),
+    ).toEqual(['Workspace']);
   });
 
   test('the panel Menu lists the five pages, keeping the panel hint, the current one marked', () => {
@@ -354,10 +356,13 @@ describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
     );
     // Row 1: the plain lockup, the on-device state, then "Menu", which owns its popover nav.
     expect(html).toMatch(/strip-lockup-plain[\s\S]*On-device AI ready[\s\S]*Menu/);
-    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*popovertarget="[^"]+"/);
+    const menuButton = /<button[^>]*class="text-button strip-menu"[^>]*>/.exec(html)?.[0] ?? '';
+    expect(menuButton).toContain('aria-expanded="false"');
+    expect(menuButton).toMatch(/popovertarget="[^"]+"/);
     expect(html).toMatch(/popover="auto"/);
     const menu = html.slice(html.indexOf('popover="auto"'));
-    expect([...menu.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1])).toEqual([
+    // Each link's words (the current one carries its check glyph after them).
+    expect([...menu.matchAll(/<a [^>]*>([^<]+)/g)].map((m) => m[1])).toEqual([
       'Workspace',
       'Dashboard',
       'Team',

@@ -505,7 +505,12 @@ describe('the side panel picks up a sign-in made in a tab (D-04, TEAM-04)', () =
     displayName: null,
   };
   const seedAnon = (docs: Map<string, Doc>) => {
-    docs.set(`teams/${ANON.uid}`, { name: 'Sandbox', createdBy: ANON.uid, createdAt: 1, sandbox: true });
+    docs.set(`teams/${ANON.uid}`, {
+      name: 'Sandbox',
+      createdBy: ANON.uid,
+      createdAt: 1,
+      sandbox: true,
+    });
     docs.set(`teams/${ANON.uid}/members/${ANON.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
     docs.set(`users/${ANON.uid}`, { teamId: ANON.uid, updatedAt: 1 });
   };

@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { portCode } from '../platform/data-port.ts';
 import { TextField } from '../ui/text-field.tsx';
+import type { StripSurface } from '../workspace/strip-items.ts';
 import { GoogleSignIn } from './account-section.tsx';
 import { firstNameFrom, type GoogleSignIn as SignedIn } from './auth-session.ts';
 import type { TeamPlane } from './team-plane.ts';
@@ -34,6 +35,10 @@ export type CreateTeamProps = {
   // The first name the Google sign-in offered, for "Name your team sees".
   firstName: string | null;
   appCheckBlocked: boolean;
+  // The side panel links to a tab that finishes the creation there (D-04).
+  surface: StripSurface;
+  // The tab the panel opened for this task: its Google button takes focus.
+  focusSignIn?: boolean;
   onSignedIn(result: SignedIn): void;
   onCreated(team: CreatedTeam): void;
 };
@@ -44,7 +49,13 @@ export function CreateTeam(props: CreateTeamProps) {
       <>
         <p class="team-next">{NEXT.signIn}</p>
         <p class="team-line">{SIGN_IN_TO_CREATE}</p>
-        <GoogleSignIn plane={props.plane} onSignedIn={props.onSignedIn} />
+        <GoogleSignIn
+          plane={props.plane}
+          surface={props.surface}
+          task={{ kind: 'create' }}
+          onSignedIn={props.onSignedIn}
+          autoFocus={props.focusSignIn}
+        />
       </>
     );
   }

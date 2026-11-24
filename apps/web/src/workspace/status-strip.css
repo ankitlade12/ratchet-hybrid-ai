@@ -2,8 +2,9 @@
    below, at least 40px tall, and its content lines up with the Workspace's cards: the same width
    and gutter as .workspace. Its own width picks its form through a container query, so a strip
    inside the front door's docked example panel takes the panel form at any viewport:
-   - below 900px, row 1 holds the lockup and, at the far side, the on-device state and "Settings";
-     when they don't fit, that pair moves under the lockup as a unit; row 2 holds the other states;
+   - below 900px, row 1 holds the lockup and, at the far side, the on-device state and "Menu"
+     (Phase 4, 04-UI-SPEC §7.2); when they don't fit, that pair moves under the lockup as a unit;
+     row 2 holds the other states;
    - from 900px, one row: the lockup link, the nav, a flexible gap, then every state.
    Nothing in it is ever cut: every group wraps, and an item longer than its line wraps its words. */
 
@@ -153,6 +154,90 @@
   cursor: default;
 }
 
+/* "Menu" (04-UI-SPEC §7.2): a text button with its 12px chevron, which turns while the menu is
+   open. Its popover sits on the surface, 200px wide, anchored below the button and aligned to its
+   end, flipping above when there's no room below; it fades in (§17). Rows are 44px at 15px, the
+   current page at 600 with a check; hover washes a row to the ground. */
+.strip-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.strip-menu .chevron {
+  flex: none;
+  transition: rotate var(--dur-fast) var(--ease);
+}
+
+.strip-menu[aria-expanded="true"] .chevron {
+  rotate: 180deg;
+}
+
+.strip-menu-popover {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  box-sizing: border-box;
+  width: 200px;
+  max-width: calc(100vw - 2 * var(--space-2));
+  margin: var(--space-1) 0;
+  padding: var(--space-1) 0;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+  opacity: 1;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    overlay var(--dur-fast) allow-discrete,
+    display var(--dur-fast) allow-discrete;
+}
+
+@starting-style {
+  .strip-menu-popover:popover-open {
+    opacity: 0;
+  }
+}
+
+.strip-menu-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.strip-menu-list a {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  color: var(--color-ink);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-regular);
+  text-decoration: none;
+}
+
+.strip-menu-list a:hover {
+  background: var(--color-ground);
+}
+
+.strip-menu-list a:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.strip-menu-list a[aria-current="page"] {
+  font-weight: var(--weight-strong);
+}
+
+.strip-menu-check {
+  flex: none;
+}
+
 @container (min-width: 900px) {
   .strip-inner {
     display: flex;
@@ -168,7 +253,8 @@
   }
 
   .status-strip .strip-lockup-plain,
-  .status-strip .strip-page {
+  .status-strip .strip-page,
+  .status-strip .strip-menu {
     display: none;
   }
 

@@ -13,6 +13,7 @@ import {
   membershipLost,
   type NoticeCopy,
   SANDBOX_FAILED,
+  SIGNED_IN_ELSEWHERE,
   TEAM_DATA_WAITS,
   TEAM_DENIED,
   TEAM_UNREACHABLE,
@@ -428,6 +429,9 @@ function teamNeutralNotices(state: NoticeState, team: TeamShell): Notice[] {
   }
   if (state.route === 'team' && team.switched) {
     notices.push(teamNotice('account-switched', 'neutral', ACCOUNT_SWITCHED, 'dismiss'));
+  }
+  if (state.route === 'team' && team.signedInElsewhere) {
+    notices.push(teamNotice('signed-in-elsewhere', 'neutral', SIGNED_IN_ELSEWHERE, 'reload'));
   }
   return notices;
 }

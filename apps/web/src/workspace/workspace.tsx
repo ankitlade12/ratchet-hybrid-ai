@@ -301,12 +301,25 @@ export default function Workspace() {
   }, [focusRequest]);
 
   // The paste well takes focus when the Workspace first opens empty, and again after New ticket
-  // (UI-SPEC §8, §15.2).
+  // (UI-SPEC §8, §15.2). Arriving by an in-app navigation with a ticket current, the record card
+  // takes it instead (04-UI-SPEC §7.2's /app exception).
+  const arriving = useRef(true);
   useEffect(() => {
     if (view !== null) {
+      const active = document.activeElement;
+      if (
+        arriving.current &&
+        boot.kind === 'ready' &&
+        document.documentElement.dataset.navigated === 'true' &&
+        (active === null || active === document.body)
+      ) {
+        document.querySelector<HTMLElement>('.record-card')?.focus();
+      }
+      if (boot.kind === 'ready') arriving.current = false;
       hadTicket.current = true;
       return;
     }
+    if (boot.kind === 'ready') arriving.current = false;
     const active = document.activeElement;
     if (hadTicket.current || active === null || active === document.body) input.current?.focus();
     hadTicket.current = false;

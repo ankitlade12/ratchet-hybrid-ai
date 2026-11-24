@@ -64,6 +64,36 @@ export function settingsHref(surface: StripSurface, hash = ''): string {
   return `/app/settings${surface === 'panel' ? '?surface=panel' : ''}${hash}`;
 }
 
+// The pages a strip can be on (Phase 4 adds the dashboard, the team page and, with 04-07, privacy).
+export type StripPage = 'workspace' | 'dashboard' | 'team' | 'settings' | 'privacy';
+
+export type NavLink = { page: StripPage; text: string; href: string; current: boolean };
+
+// Every page, in the Menu's order (04-UI-SPEC §7.2): labels are single words.
+const PAGES: readonly { page: StripPage; text: string; path: string }[] = [
+  { page: 'workspace', text: 'Workspace', path: '/app' },
+  { page: 'dashboard', text: 'Dashboard', path: '/app/dashboard' },
+  { page: 'team', text: 'Team', path: '/app/team' },
+  { page: 'settings', text: 'Settings', path: '/app/settings' },
+  { page: 'privacy', text: 'Privacy', path: '/app/privacy' },
+];
+
+// The panel's "Menu": all five pages, keeping the panel hint, the current one marked.
+export function menuLinks(page: StripPage, surface: StripSurface): NavLink[] {
+  return PAGES.map((entry) => ({
+    page: entry.page,
+    text: entry.text,
+    href: surface === 'panel' ? `${entry.path}?surface=panel` : entry.path,
+    current: entry.page === page,
+  }));
+}
+
+// The tab's nav: Workspace, Dashboard, Team and Settings. Privacy is linked from Settings, the
+// dashboard and the team page instead (D-35 names only Dashboard and Team for the strip).
+export function navLinks(page: StripPage, surface: StripSurface): NavLink[] {
+  return menuLinks(page, surface).filter((link) => link.page !== 'privacy');
+}
+
 const ON_DEVICE: Readonly<
   Record<ShellView['onDevice']['availability'], { text: string; tone: StripTone }>
 > = {

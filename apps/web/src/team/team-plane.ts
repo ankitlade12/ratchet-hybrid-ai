@@ -115,6 +115,12 @@ export type TeamPlane = {
   // everything), the best-effort pass, then a fresh anonymous session and its own new sandbox. The
   // device's bank, trust, tickets, queue and settings stay as they are (D-06).
   signOut(options?: { clearBank?: () => Promise<void> }): Promise<void>;
+  // The side panel opened its sign-in tab (D-04): if the panel comes back into view (focus or
+  // visibilitychange) still anonymous, "Signed in in another tab?" offers a reload.
+  awaitSignInElsewhere(): void;
+  // A sign-in made in another tab reached this page (the same uid, no longer anonymous), never
+  // this page's own: the page announces it (T2).
+  onPickup(listener: (user: SessionUser) => void): () => void;
 };
 
 // What a backend supplies: Auth's four calls and the team data port.
@@ -128,6 +134,8 @@ export type TeamPlaneDeps = {
   onOnline(listener: () => void): () => void;
   now(): number;
   report(where: string, error: unknown): void;
+  // The page coming back into view: the window's focus, or visibilitychange to visible (D-04).
+  onReturn?(listener: () => void): () => void;
 };
 
 function parseMarker(value: unknown): AnonMarker | null {
@@ -155,6 +163,11 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
   let preFlushed = false;
   // The team this page is leaving: its member document's deletion is no lost membership.
   let leaving: string | null = null;
+  // This page's own Google link is under way: its ID-token event is no pickup.
+  let linking = false;
+  // The panel's sign-in tab is open, and the panel hasn't come back yet.
+  let stopReturn: (() => void) | null = null;
+  const pickups = new Set<(user: SessionUser) => void>();
 
   // The notices' own state (the shell carries them, T12, T13, T2, E13, E21).
   const lostNotice = signal<{ teamId: string; name: string } | null>(null);
@@ -285,7 +298,15 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       const before = readyUid();
       if (user === null || before === null) return;
       if (user.uid === before) {
+        const was = session.peek();
         setReady(user);
+        // Pitfall 3: the tab's linkWithPopup keeps the uid, so only this event brings the upgrade.
+        if (was.kind === 'ready' && was.isAnonymous && !user.isAnonymous && !linking) {
+          elsewhere.value = false;
+          stopReturn?.();
+          stopReturn = null;
+          for (const listener of pickups) listener(user);
+        }
         return;
       }
       changeIdentity(from, user).catch((error: unknown) => deps.report('identity change', error));
@@ -562,19 +583,24 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       if (from === null || readyUid() === null) {
         return Promise.reject(new PortError('auth/no-current-user'));
       }
+      linking = true;
       return linkWithGoogle(from.auth, async () => {
         await beforeNewIdentity();
         preFlushed = true;
-      }).then(async (result) => {
-        if (result.kind === 'linked') {
-          if (result.user.uid === readyUid()) setReady(result.user);
-        } else {
-          await changeIdentity(from, result.user);
-          // T13: the counts from before stay with the earlier sandbox, and the page says so.
-          switched.value = true;
-        }
-        return result;
-      });
+      })
+        .finally(() => {
+          linking = false;
+        })
+        .then(async (result) => {
+          if (result.kind === 'linked') {
+            if (result.user.uid === readyUid()) setReady(result.user);
+          } else {
+            await changeIdentity(from, result.user);
+            // T13: the counts from before stay with the earlier sandbox, and the page says so.
+            switched.value = true;
+          }
+          return result;
+        });
     },
     async refreshTeam() {
       const uid = readyUid();
@@ -617,6 +643,19 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       } finally {
         leaving = null;
       }
+    },
+    awaitSignInElsewhere() {
+      if (deps.onReturn === undefined || stopReturn !== null) return;
+      stopReturn = deps.onReturn(() => {
+        stopReturn?.();
+        stopReturn = null;
+        const state = session.peek();
+        if (state.kind === 'ready' && state.isAnonymous) elsewhere.value = true;
+      });
+    },
+    onPickup(listener) {
+      pickups.add(listener);
+      return () => pickups.delete(listener);
     },
     async signOut(options = {}) {
       const from = loaded;
@@ -672,6 +711,17 @@ export function startTeamPlane({ db }: { db: IDBPDatabase<RatchetDB> }): TeamPla
       onOnline(listener) {
         window.addEventListener('online', listener);
         return () => window.removeEventListener('online', listener);
+      },
+      onReturn(listener) {
+        const visible = () => {
+          if (document.visibilityState === 'visible') listener();
+        };
+        window.addEventListener('focus', listener);
+        document.addEventListener('visibilitychange', visible);
+        return () => {
+          window.removeEventListener('focus', listener);
+          document.removeEventListener('visibilitychange', visible);
+        };
       },
       now: () => Date.now(),
       report(where, error) {

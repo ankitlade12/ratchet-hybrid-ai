@@ -1,20 +1,21 @@
-// The status strip (UI-SPEC §7, W1, §23, §15.3): a <header> that starts with the lockup, then the
-// on-device state, then only what is present. Its own width picks the form:
-// - narrow (the side panel): row 1 is the plain lockup, the on-device state and "Settings"; row 2
+// The status strip (UI-SPEC §7, W1, §23, §15.3; 04-UI-SPEC §7.2, §14): a <header> that starts
+// with the lockup, then the on-device state, then only what is present. Its own width picks the
+// form:
+// - narrow (the side panel): row 1 is the plain lockup, the on-device state and "Menu", whose
+//   popover holds every page (Phase 4 replaces Phase 3's "Settings"/"Workspace" button); row 2
 //   holds the other states and appears only when one is present;
-// - from 900px (a tab): one row, the lockup linking to the Workspace, the "Ratchet" nav with
-//   aria-current, a flexible gap, then every state.
+// - from 900px (a tab): one row, the lockup linking to the Workspace, the "Ratchet" nav (Workspace,
+//   Dashboard, Team, Settings) with aria-current, a flexible gap, then every state.
 // Both forms share one DOM order, so the tab order follows what is shown. Fixture mode
-// (interactive false) draws the same strip from its props with no focusable control, for the
-// front door's docked example panel. Fixture-safe: no Firebase or router import.
+// (interactive false) draws the same strip from its props with no focusable control, no Menu and
+// no nav, for the front door's docked example panel, exactly as Phase 3 drew it. Fixture-safe: no
+// Firebase or router import.
 import { Lockup } from '../brand/lockup.tsx';
-import { type StripItem, type StripSurface, settingsHref } from './strip-items.ts';
+import { PanelMenu } from './panel-menu.tsx';
+import { navLinks, type StripItem, type StripPage, type StripSurface } from './strip-items.ts';
 import './status-strip.css';
 
-// Plan 04-01 adds the dashboard and plan 04-03 the team page, which the nav doesn't list yet (plan
-// 04-03 Task 3's Menu does): there no link is current, and the panel's text button goes back to the
-// Workspace.
-export type StripPage = 'workspace' | 'settings' | 'dashboard' | 'team';
+export type { StripPage } from './strip-items.ts';
 
 // What the strip's buttons ask for: "Update ready" opens the update notice (E6), and "Cloud
 // blocked" moves focus to the notice that explains it.
@@ -30,19 +31,6 @@ export type StatusStripProps = StripHandlers & {
   surface?: StripSurface;
   interactive?: boolean;
 };
-
-type PageLink = { page: StripPage; text: string; href: string };
-
-function pageLinks(surface: StripSurface): { workspace: PageLink; settings: PageLink } {
-  return {
-    workspace: {
-      page: 'workspace',
-      text: 'Workspace',
-      href: surface === 'panel' ? '/app?surface=panel' : '/app',
-    },
-    settings: { page: 'settings', text: 'Settings', href: settingsHref(surface) },
-  };
-}
 
 function itemClass(item: StripItem): string {
   return `strip-state is-${item.tone}${item.marked ? ' is-marked' : ''}`;
@@ -104,8 +92,8 @@ export function StatusStrip({
 }: StatusStripProps) {
   const onDevice = items.find((item) => item.id === 'on-device');
   const more = items.filter((item) => item.id !== 'on-device');
-  const links = pageLinks(surface);
-  const other = page === 'workspace' ? links.settings : links.workspace;
+  const links = navLinks(page, surface);
+  const workspaceHref = links[0]?.href ?? '/app';
   return (
     <header class="status-strip">
       <div class="strip-inner">
@@ -114,13 +102,13 @@ export function StatusStrip({
             {interactive ? (
               <>
                 <Lockup class="strip-lockup-plain" />
-                <Lockup class="strip-lockup-link" href={links.workspace.href} />
+                <Lockup class="strip-lockup-link" href={workspaceHref} />
                 <nav class="strip-nav" aria-label="Ratchet">
-                  {[links.workspace, links.settings].map((link) => (
+                  {links.map((link) => (
                     <a
                       key={link.page}
                       href={link.href}
-                      aria-current={link.page === page ? 'page' : undefined}
+                      aria-current={link.current ? 'page' : undefined}
                     >
                       {link.text}
                     </a>
@@ -136,11 +124,11 @@ export function StatusStrip({
               <Item item={onDevice} interactive={interactive} handlers={handlers} />
             )}
             {interactive ? (
-              <a class="text-button strip-page" href={other.href}>
-                {other.text}
-              </a>
+              <PanelMenu page={page} surface={surface} />
             ) : (
-              <span class="text-button strip-page is-static">{other.text}</span>
+              <span class="text-button strip-page is-static">
+                {page === 'workspace' ? 'Settings' : 'Workspace'}
+              </span>
             )}
           </div>
         </div>

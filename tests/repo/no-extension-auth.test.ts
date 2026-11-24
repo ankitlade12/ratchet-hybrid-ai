@@ -49,8 +49,9 @@ describe('no extension Auth (D-19, T-04-10)', () => {
     const manifest = JSON.parse(
       readFileSync(join(ROOT, 'apps/extension/public/manifest.json'), 'utf8'),
     ) as { permissions?: string[]; optional_permissions?: string[] };
-    expect([...(manifest.permissions ?? []), ...(manifest.optional_permissions ?? [])]).not.toContain(
-      'identity',
-    );
+    expect([
+      ...(manifest.permissions ?? []),
+      ...(manifest.optional_permissions ?? []),
+    ]).not.toContain('identity');
   });
 });

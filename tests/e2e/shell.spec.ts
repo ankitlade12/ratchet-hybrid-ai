@@ -122,15 +122,24 @@ test.describe('the status strip (W1)', () => {
     await expect(ready).toBeVisible();
     await expect(ready).toHaveAttribute('href', '/app/settings#on-device-ai');
     await expect(ready.locator('.strip-dot')).toBeVisible();
-    // One row in a tab: the lockup, the nav with the Workspace current, then the states.
+    // One row in a tab: the lockup, the nav with the Workspace current, then the states. Phase 4
+    // adds Dashboard and Team to the nav (04-UI-SPEC §7.2); the panel's Menu is not shown here.
     const nav = strip.getByRole('navigation', { name: 'Ratchet' });
     await expect(nav.getByRole('link', { name: 'Workspace' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-    await expect(strip).toHaveText(/^Ratchet\s+Workspace\s+Settings\s+On-device AI ready$/, {
-      useInnerText: true,
-    });
+    await expect(nav.getByRole('link')).toHaveText(['Workspace', 'Dashboard', 'Team', 'Settings']);
+    await expect(nav.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
+      'href',
+      '/app/dashboard',
+    );
+    await expect(nav.getByRole('link', { name: 'Team' })).toHaveAttribute('href', '/app/team');
+    await expect(strip.getByRole('button', { name: 'Menu' })).toBeHidden();
+    await expect(strip).toHaveText(
+      /^Ratchet\s+Workspace\s+Dashboard\s+Team\s+Settings\s+On-device AI ready$/,
+      { useInnerText: true },
+    );
   });
 
   test('in the panel the lockup is plain, and the panel hint stays on its links', async ({
@@ -148,14 +157,69 @@ test.describe('the status strip (W1)', () => {
     const plain = strip.locator('.strip-lockup-plain');
     await expect(plain).toBeVisible();
     await expect(plain).toHaveText('Ratchet');
-    // Row 1: the lockup, the on-device state and Settings.
-    await expect(strip).toHaveText(/^Ratchet\s+On-device AI ready\s+Settings$/, {
+    // Row 1: the lockup, the on-device state and "Menu" (04-UI-SPEC §7.2, Phase 3's "Settings"
+    // button replaced).
+    await expect(strip).toHaveText(/^Ratchet\s+On-device AI ready\s+Menu$/, {
       useInnerText: true,
     });
-    await expect(strip.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute(
+    const menu = strip.getByRole('button', { name: 'Menu' });
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await menu.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    // Opening keeps focus on Menu; the popover nav lists every page, the panel hint kept.
+    await expect(menu).toBeFocused();
+    const pages = page.getByRole('navigation', { name: 'Ratchet' });
+    await expect(pages.getByRole('link')).toHaveText([
+      'Workspace',
+      'Dashboard',
+      'Team',
+      'Settings',
+      'Privacy',
+    ]);
+    await expect(pages.getByRole('link', { name: 'Workspace' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(pages.getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
       '/app/settings?surface=panel',
     );
+    await expect(pages.getByRole('link', { name: 'Team' })).toHaveAttribute(
+      'href',
+      '/app/team?surface=panel',
+    );
+    // Tab enters the list; Esc closes it and gives focus back to Menu.
+    await page.keyboard.press('Tab');
+    await expect(pages.getByRole('link', { name: 'Workspace' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(pages).toBeHidden();
+    await expect(menu).toBeFocused();
+    await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('the panel’s Menu takes the agent to another page, keeping the panel hint, and closes', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await script(page, { availability: 'available', calls: [] });
+    await page.goto('/app?surface=panel');
+    await page.getByRole('banner').getByRole('button', { name: 'Menu' }).click();
+    await page
+      .getByRole('navigation', { name: 'Ratchet' })
+      .getByRole('link', { name: 'Settings' })
+      .click();
+    await expect(page).toHaveURL(/\/app\/settings\?surface=panel$/);
+    // After an in-app navigation, the page's h1 takes focus (04-UI-SPEC §7.2).
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
+    await page.getByRole('banner').getByRole('button', { name: 'Menu' }).click();
+    const pages = page.getByRole('navigation', { name: 'Ratchet' });
+    await expect(pages.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await pages.getByRole('link', { name: 'Workspace' }).click();
+    await expect(page).toHaveURL(/\/app\?surface=panel$/);
+    await expect(page.getByLabel('Ticket text')).toBeFocused();
   });
 
   test('says when on-device AI is not available here', async ({ page }) => {
@@ -497,7 +561,7 @@ test.describe('at 320 px (UI-SPEC §18 overflow)', () => {
     const layout = await strip.evaluate((header) => {
       const box = header.getBoundingClientRect();
       const parts = [
-        ...header.querySelectorAll<HTMLElement>('.lockup, .strip-state, .strip-page'),
+        ...header.querySelectorAll<HTMLElement>('.lockup, .strip-state, .strip-menu'),
       ].filter((part) => part.offsetParent !== null);
       return {
         stripScrolls: header.scrollWidth > header.clientWidth,
@@ -523,7 +587,7 @@ test.describe('at 320 px (UI-SPEC §18 overflow)', () => {
     expect(layout.texts).toEqual([
       'Ratchet',
       'On-device AI not available here',
-      'Settings',
+      'Menu',
       'Offline',
       '2 checks waiting for connection',
     ]);

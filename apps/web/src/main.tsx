@@ -74,6 +74,23 @@ type ShellChunk = typeof Workspace | typeof Settings | typeof Dashboard | typeof
 // The chunks this page has loaded: moving between the Workspace and Settings shows no skeleton.
 const loadedChunks = new WeakSet<ShellChunk>();
 
+// Route-change focus (04-UI-SPEC §7.2): after an in-app navigation the new page's h1 takes focus.
+// The Dashboard and the Team page move it themselves; this catches any page that doesn't
+// (Settings), and leaves focus alone when the page already put it somewhere. /app is the exception:
+// the Workspace sends focus to its paste well, or to the record card when a ticket is current.
+function focusHeading(page: StripPage): void {
+  if (page === 'workspace' || document.documentElement.dataset.navigated !== 'true') return;
+  requestAnimationFrame(() => {
+    const main = document.querySelector('main');
+    const heading = main?.querySelector<HTMLElement>('h1') ?? null;
+    // Focus the page itself placed stays; focus left on the link that navigated (the strip's nav
+    // or its Menu) moves to the new page's h1.
+    if (heading === null || main?.contains(document.activeElement) === true) return;
+    if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  });
+}
+
 // A route behind the app shell: its title (UI-SPEC §6), the skeleton until its chunk has loaded,
 // then the route (or ChunkFailed).
 function ShellRoute({
@@ -99,6 +116,9 @@ function ShellRoute({
       live = false;
     };
   }, [Chunk]);
+  useEffect(() => {
+    if (loaded) focusHeading(page);
+  }, [loaded, page]);
   return loaded ? <Chunk /> : <AppShellSkeleton page={page} />;
 }
 
@@ -118,13 +138,12 @@ function TeamRoute() {
   return <ShellRoute chunk={TeamPage} page="team" title="Team · Ratchet" />;
 }
 
-// Route-change focus (UI-SPEC §7.2): the router reports the route it opened with, then each in-app
-// navigation. From the second on, the page marks the document, and a route that opens after it
-// moves focus to its h1 (a full page load leaves focus where the browser puts it).
-let routeChanges = 0;
+// Route-change focus (UI-SPEC §7.2): the router reports each in-app navigation (preact-iso's
+// onRouteChange never fires for the route a page opened with), so every report marks the document,
+// and a route that opens after it moves focus to its h1. A full page load leaves focus where the
+// browser puts it.
 function routeChanged(): void {
-  routeChanges += 1;
-  if (routeChanges > 1) document.documentElement.dataset.navigated = 'true';
+  document.documentElement.dataset.navigated = 'true';
 }
 
 function App() {

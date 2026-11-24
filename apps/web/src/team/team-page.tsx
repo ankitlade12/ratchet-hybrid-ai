@@ -10,6 +10,9 @@
 // once handled. In states C and D a ?join= code says why it can't be used here (D-13). The team's
 // lists are live while the page is open (T7, T8); an agent leaves from the header (T9); signing out
 // offers the bank clear (T11); T12, T13, E13, E15 and E21 come through the shared notice stack.
+// In the side panel, sign-in is a link to a tab (D-04): ?signin=1 marks that tab, which says what
+// to do, puts focus on the Google button and finishes the chosen task there; the panel announces
+// the sign-in when it picks it up, or says "Signed in in another tab?" if it comes back without it.
 // Names are inserted as text and wrap anywhere (§18.4).
 import type { Ref } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
@@ -54,6 +57,7 @@ import {
   BANK_CLEARED,
   CODE_NOT_FOUND,
   CODE_SHAPE,
+  DONE_CLOSE_TAB,
   inviteExpired,
   inviteToAnotherTeam,
   joined,
@@ -67,9 +71,12 @@ import {
   SANDBOX_BODY,
   SANDBOX_TITLE,
   SANDBOX_WAITS_ONLINE,
+  SIGN_IN_HERE,
+  SIGNED_IN_CLOSE_TAB,
   SIGNED_OUT,
   STARTING_SANDBOX,
   STAY_IN_TEAM,
+  signedInLine,
   TEAM_TITLE,
   TRY_AGAIN,
   teamReady,
@@ -94,11 +101,15 @@ export function teamPageState(
   return team.role === 'lead' ? 'C' : 'D';
 }
 
-type Arrival = { join: string | null; task: string | null };
+type Arrival = { join: string | null; task: string | null; signin: boolean };
 
 function readArrival(): Arrival {
   const params = new URLSearchParams(location.search);
-  return { join: params.get('join'), task: params.get('task') };
+  return {
+    join: params.get('join'),
+    task: params.get('task'),
+    signin: params.get('signin') === '1',
+  };
 }
 
 // The URL without one of its arrival parameters, the panel's hint and the rest kept.
@@ -273,6 +284,8 @@ export function TeamPage() {
   const [allReproving, setAllReproving] = useState(false);
   // What a ?join= code says in states C and D (D-13), once looked up.
   const [joinHere, setJoinHere] = useState<string | null>(null);
+  // The tab the panel opened (?signin=1, D-04): what it says once its work is done.
+  const [tabDone, setTabDone] = useState<string | null>(null);
 
   // After an in-app navigation, the page's h1 takes focus (UI-SPEC §7.2).
   useEffect(() => {
@@ -319,6 +332,8 @@ export function TeamPage() {
 
   // The team's lists, live while this page is open (T7, T8).
   useEffect(() => plane?.watchTeam(), [plane]);
+  // A sign-in made in the tab the panel opened, picked up here: said once (T2, §16).
+  useEffect(() => plane?.onPickup((user) => announce(signedInLine(user.displayName))), [plane]);
   const lists = plane?.teamState.value ?? null;
 
   // Joining moves focus to the team header's title, and leaving to the chooser's legend (§16).
@@ -431,6 +446,10 @@ export function TeamPage() {
 
   function signedIn(result: GoogleSignIn): void {
     setFirstName(result.firstName);
+    if (!arrival.signin) return;
+    dropParam('signin');
+    // The tab finishes the task it was opened for; with none, signing in was the task.
+    if (task === null) setTabDone(SIGNED_IN_CLOSE_TAB);
   }
 
   function say(message: string): void {
@@ -454,10 +473,13 @@ export function TeamPage() {
           firstName={firstName}
           appCheckBlocked={appCheckBlocked}
           onSignedIn={signedIn}
+          surface={surface}
+          focusSignIn={arrival.signin}
           onCreated={(created) => {
             dropParam('task');
             setTask(null);
             say(teamReady(created.name));
+            if (arrival.signin) setTabDone(DONE_CLOSE_TAB);
             setFocusCreateInvite(true);
           }}
         />
@@ -472,11 +494,14 @@ export function TeamPage() {
           firstName={firstName}
           appCheckBlocked={appCheckBlocked}
           onSignedIn={signedIn}
+          surface={surface}
+          focusSignIn={arrival.signin}
           onJoined={(teamName) => {
             dropParam('join');
             setTask(null);
             setCode('');
             say(joined(teamName));
+            if (arrival.signin) setTabDone(DONE_CLOSE_TAB);
             setFocusTeamTitle(true);
           }}
           onKeepSandbox={() => dropParam('join')}
@@ -504,7 +529,13 @@ export function TeamPage() {
         </h1>
         <NoticeStack notices={notices} onAction={runNoticeAction} class="team-notices" />
         <div class="team-leading">
+          {arrival.signin && ready?.isAnonymous === true && (
+            <div class="notice notice-neutral" role="status">
+              <p>{SIGN_IN_HERE}</p>
+            </div>
+          )}
           {status !== null && <p class="team-status">{status}</p>}
+          {tabDone !== null && <p class="team-status">{tabDone}</p>}
           {state === '0' && (
             <p class="team-line is-secondary">
               {session?.kind === 'waiting-online' ? SANDBOX_WAITS_ONLINE : STARTING_SANDBOX}
@@ -570,6 +601,8 @@ export function TeamPage() {
           plane={plane}
           session={session}
           team={team}
+          surface={surface}
+          focusSignIn={arrival.signin && task === null}
           appCheckBlocked={appCheckBlocked}
           onSignedIn={signedIn}
           onSignOut={signOut}

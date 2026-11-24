@@ -7,6 +7,7 @@
 import { useEffect, useId, useState } from 'preact/hooks';
 import { portCode } from '../platform/data-port.ts';
 import { TextField } from '../ui/text-field.tsx';
+import type { StripSurface } from '../workspace/strip-items.ts';
 import { GoogleSignIn } from './account-section.tsx';
 import { firstNameFrom, type GoogleSignIn as SignedIn } from './auth-session.ts';
 import type { ReadySession } from './create-team.tsx';
@@ -51,6 +52,10 @@ export type JoinTeamProps = {
   onAutoFind(on: boolean): void;
   firstName: string | null;
   appCheckBlocked: boolean;
+  // The side panel links to a tab that finishes the join there, carrying the code (D-04).
+  surface: StripSurface;
+  // The tab the panel opened for this task: its Google button takes focus.
+  focusSignIn?: boolean;
   onSignedIn(result: SignedIn): void;
   onJoined(teamName: string): void;
   // "Keep my sandbox": ?join leaves the URL.
@@ -145,7 +150,13 @@ export function JoinTeam(props: JoinTeamProps) {
       {signingIn ? (
         <>
           <p class="team-line">{SIGN_IN_TO_JOIN}</p>
-          <GoogleSignIn plane={plane} onSignedIn={props.onSignedIn} />
+          <GoogleSignIn
+            plane={plane}
+            surface={props.surface}
+            task={{ kind: 'join', code }}
+            onSignedIn={props.onSignedIn}
+            autoFocus={props.focusSignIn}
+          />
         </>
       ) : (
         <div class="team-actions">

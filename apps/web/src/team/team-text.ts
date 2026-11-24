@@ -67,6 +67,20 @@ export const ANONYMOUS_HELPER_TAB =
 export const SIGN_IN_WITH_GOOGLE = 'Sign in with Google';
 export const SIGNING_IN = 'Signing in…';
 
+// T2 in the side panel, which can't show Google's popup (D-04): a link to a tab instead.
+export const ANONYMOUS_HELPER_PANEL =
+  'Chrome’s side panel can’t show Google’s sign-in window, so sign-in opens in a tab. This panel picks it up by itself.';
+export const SIGN_IN_IN_NEW_TAB = 'Sign in with Google in a new tab';
+export const OPENS_IN_NEW_TAB = ' (opens in a new tab)';
+export const WAITING_OTHER_TAB = 'Waiting for sign-in in the other tab…';
+// The tab the panel opened (?signin=1).
+export const SIGN_IN_HERE =
+  'Sign in here, then go back to the side panel. It picks up your sign-in by itself.';
+export const SIGNED_IN_CLOSE_TAB =
+  'Signed in. You can close this tab and go back to the side panel.';
+export const DONE_CLOSE_TAB =
+  'Done. You can close this tab and go back to the side panel. It updates by itself.';
+
 export function signedInLine(displayName: string | null): string {
   return displayName === null || displayName.trim() === ''
     ? 'Signed in with Google.'
@@ -401,6 +415,12 @@ export function membershipLost(team: string): NoticeCopy {
     rest: 'Ratchet counts your tickets in your own sandbox.',
   };
 }
+
+// T2: the side panel's sign-in tab didn't bring a session back by the time the panel returned.
+export const SIGNED_IN_ELSEWHERE: NoticeCopy = {
+  first: 'Signed in in another tab?',
+  rest: 'Reload Ratchet to pick up your sign-in.',
+};
 
 export const ACCOUNT_SWITCHED: NoticeCopy = {
   first: 'This Google account already used Ratchet, so you’re now signed in to that account.',
