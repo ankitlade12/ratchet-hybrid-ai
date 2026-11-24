@@ -1,0 +1,324 @@
+/* Phase 4's shared controls (04-UI-SPEC §9), tokens only, in the trial record's world: square 2px
+   corners, sunken wells to type into, outline-grey edges that must be seen, hairlines that need not,
+   and states printed as marks with their words. The one foreign palette is Google's sign-in
+   button, scoped to it (§6). */
+
+/* TextField: a label at 13/600, the sunken input at the control height, then its lines. */
+.text-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.text-field-label {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.text-field-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  background: var(--color-surface-sunken);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  color: var(--color-ink);
+  caret-color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.text-field-input::placeholder {
+  color: var(--color-ink-secondary);
+}
+
+.text-field.is-invalid .text-field-input {
+  border-color: var(--color-critical-mark);
+}
+
+.text-field-readout,
+.text-field-helper,
+.text-field-counter,
+.text-field-error {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+.text-field-readout,
+.text-field-counter {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.text-field-readout {
+  color: var(--color-ink);
+}
+
+.text-field-error {
+  color: var(--color-critical-ink);
+}
+
+/* ChoiceCards: two square cards on the ground; the chosen one takes a 2px ink edge (its 1px border
+   in ink plus a 1px inset, so nothing shifts) and a check. Side by side from a 560px column. */
+.choice-cards {
+  container-type: inline-size;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  text-wrap: balance;
+}
+
+.choice-grid {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.choice-card {
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-height: 88px;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.choice-card:hover {
+  background: var(--color-ground);
+}
+
+.choice-card.is-checked {
+  border-color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-ink);
+}
+
+.choice-card:has(:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.choice-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-strong);
+}
+
+.choice-check {
+  flex: none;
+}
+
+.choice-description {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+/* The chosen task's steps: a card of their own under the chosen card, fading in (§17). */
+.choice-detail {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: var(--rule-hair);
+  border-radius: var(--radius);
+  animation: control-fade-in var(--dur-fast) var(--ease);
+}
+
+@container (min-width: 560px) {
+  .choice-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .choice-card.is-option-1 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .choice-card.is-option-2 {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .choice-detail {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@keyframes control-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* GoogleSignInButton (Google's sign-in branding): 40px, rectangular, Google's own fill, stroke and
+   text colours, the G 12px before the label. Hover and press lay a flat wash over the fill. */
+.gsi-button {
+  --gsi-fill: #ffffff;
+  --gsi-stroke: #747775;
+  --gsi-text: #1f1f1f;
+  --gsi-wash: rgb(0 0 0 / 0.04);
+  --gsi-press: rgb(0 0 0 / 0.08);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--gsi-fill);
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--gsi-stroke);
+  color: var(--gsi-text);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: 1;
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.gsi-button:hover {
+  box-shadow:
+    inset 0 0 0 1px var(--gsi-stroke),
+    inset 0 0 0 20px var(--gsi-wash);
+}
+
+.gsi-button:active {
+  box-shadow:
+    inset 0 0 0 1px var(--gsi-stroke),
+    inset 0 0 0 20px var(--gsi-press);
+}
+
+.gsi-button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.gsi-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.gsi-g {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  .gsi-button {
+    --gsi-fill: #131314;
+    --gsi-stroke: #8e918f;
+    --gsi-text: #e3e3e3;
+    --gsi-wash: rgb(255 255 255 / 0.08);
+    --gsi-press: rgb(255 255 255 / 0.12);
+  }
+
+  /* The G must appear on white. */
+  .gsi-tile {
+    width: 24px;
+    height: 24px;
+    margin-inline: -2px;
+    background: #ffffff;
+    border-radius: var(--radius);
+  }
+}
+
+/* InviteCodeBlock: the code in a sunken record box at the heading size, never wrapped. */
+.invite-code {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  min-width: 0;
+}
+
+.invite-code-box {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-sunken);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+}
+
+.invite-code-value {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.invite-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.copied-check {
+  flex: none;
+}
+
+.invite-code-link,
+.invite-code-manual {
+  margin: 0;
+  max-width: 100%;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.invite-code-link {
+  overflow-wrap: anywhere;
+}
+
+.invite-code-manual {
+  color: var(--color-ink-secondary);
+}
+
+/* §9.1 destructive, as Settings' clear-bank dialog draws it: the sign-out dialog's "Sign out and
+   clear the example bank" only. */
+.button-destructive {
+  background: var(--color-critical-field);
+  border: 1px solid var(--color-critical-mark);
+  color: var(--color-critical-ink);
+}
+
+.button-destructive:hover,
+.button-destructive:active {
+  background: var(--color-critical-hover);
+}
+
+.button-destructive:active {
+  box-shadow: inset 0 0 0 1px var(--color-critical-mark);
+}

@@ -36,7 +36,10 @@ export function getCore(): CoreServices {
   return core;
 }
 
-// The core services plus Auth, for /diagnostics (C-12 to C-14). The Workspace never calls it.
+// The core services plus Auth, for /diagnostics (C-12 to C-14) and the team plane (Phase 4): its
+// Firebase backend (team/firebase-backend.ts) signs in anonymously and links Google on this Auth
+// instance, after the page's first paint and only through import(), so the entry chunk never holds
+// Auth (D-01, D-02, D-35).
 export function getFirebase(): FirebaseServices {
   if (services === undefined) {
     const { app, appCheck } = getCore();

@@ -18,22 +18,48 @@ import {
   type TeamDataPort,
   type Where,
 } from '../platform/data-port.ts';
-import type { AuthProvider, SessionUser } from '../team/auth-session.ts';
+import {
+  type AuthProvider,
+  firstNameFrom,
+  type LinkOutcome,
+  type SessionUser,
+} from '../team/auth-session.ts';
 import { SCRIPTED_MARKER } from './scripted-model.ts';
 
 export const TEAM_STORE_KEY = 'ratchet-test:team';
 
 export type TeamScriptOp = 'get' | 'query' | 'commit' | 'listen' | 'signIn';
 
+// How "Sign in with Google" ends (D-02, D-03): 'ok' upgrades the signed-in user in place (same
+// uid); 'credential-already-in-use' finds the Google account already has a Ratchet user of its own
+// (`google.uid`, whose documents a script seeds), which the sign-in switches to; an auth/ code
+// fails the popup with it (E16).
+export const LINK_OUTCOMES = [
+  'ok',
+  'credential-already-in-use',
+  'auth/popup-closed-by-user',
+  'auth/popup-blocked',
+  'auth/network-request-failed',
+  'auth/too-many-requests',
+] as const;
+export type TeamLinkScript = (typeof LINK_OUTCOMES)[number];
+
 // What a spec scripts: who is signed in when the page opens ('none' for a first visit), the
 // documents the store starts with (path → fields), calls that fail with a code (every call of that
-// op, on that path when given, the path's prefix included), and the anonymous sign-in's result.
+// op, on that path when given, the path's prefix included), the anonymous sign-in's result, and the
+// Google popup's: its outcome and the profile it returns (a display name, a given name, the uid of
+// an account that already had Ratchet, and how long the popup takes).
 export type TeamScript = {
   identity: 'none' | SessionUser;
   docs?: Record<string, Record<string, PortScalar>>;
   failures?: { op: TeamScriptOp; path?: string; code: string }[];
   signIn?: { uid?: string; code?: string; delayMs?: number };
+  link?: TeamLinkScript;
+  google?: { uid?: string; displayName?: string; givenName?: string; delayMs?: number };
 };
+
+// The profile a script that names none gets.
+export const SCRIPTED_GOOGLE_NAME = 'Dana Whitfield';
 
 type Store = { user: SessionUser | null; docs: Record<string, Record<string, PortScalar>> };
 
@@ -71,7 +97,9 @@ export function readTeamScript(value: unknown): TeamScript {
             OPS.includes(failure.op) &&
             typeof failure.code === 'string' &&
             (failure.path === undefined || typeof failure.path === 'string'),
-        )));
+        ))) &&
+    (script.link === undefined || LINK_OUTCOMES.includes(script.link)) &&
+    (script.google === undefined || (typeof script.google === 'object' && script.google !== null));
   if (!ok) throw new TypeError('__RATCHET_TEAM_SCRIPT__ is not a valid team script');
   return script as TeamScript;
 }
@@ -140,14 +168,24 @@ export function createScriptedTeam(script: TeamScript): ScriptedTeam {
   const changed = () => {
     for (const listener of docListeners) listener();
   };
-  // Another page of this context wrote the store.
+  const sameUser = (a: SessionUser | null, b: SessionUser | null) =>
+    a?.uid === b?.uid && a?.isAnonymous === b?.isAnonymous && a?.displayName === b?.displayName;
+  const setUser = (user: SessionUser | null) => {
+    store = { ...store, user };
+    save(store);
+    for (const listener of userListeners) listener(user === null ? null : { ...user });
+  };
+
+  // Another page of this context wrote the store. Any change of the user is an ID-token event, the
+  // same-uid Google upgrade included, as Firebase's own poll of IndexedDB delivers it (Pitfall 3).
   window.addEventListener('storage', (event) => {
     if (event.key !== TEAM_STORE_KEY) return;
-    const before = store.user?.uid ?? null;
+    const before = store.user;
     store = load() ?? store;
     changed();
-    if ((store.user?.uid ?? null) !== before) {
-      for (const listener of userListeners) listener(store.user);
+    if (!sameUser(before, store.user)) {
+      for (const listener of userListeners)
+        listener(store.user === null ? null : { ...store.user });
     }
   });
 
@@ -248,10 +286,42 @@ export function createScriptedTeam(script: TeamScript): ScriptedTeam {
           isAnonymous: true,
           displayName: null,
         };
-        store = { ...store, user };
-        save(store);
-        for (const listener of userListeners) listener(user);
-        return user;
+        setUser(user);
+        return { ...user };
+      },
+      linkWithPopup() {
+        const delay = script.google?.delayMs ?? 0;
+        const popup = new Promise<void>((resolve) => setTimeout(resolve, delay));
+        return popup.then((): LinkOutcome => {
+          const signedIn = store.user;
+          if (signedIn === null) throw new PortError('auth/no-current-user');
+          const outcome = script.link ?? 'ok';
+          const displayName = script.google?.displayName ?? SCRIPTED_GOOGLE_NAME;
+          const firstName = firstNameFrom(script.google?.givenName, displayName);
+          if (outcome === 'ok') {
+            const user: SessionUser = { uid: signedIn.uid, isAnonymous: false, displayName };
+            setUser(user);
+            return { kind: 'linked', user: { ...user }, firstName };
+          }
+          if (outcome === 'credential-already-in-use') {
+            return {
+              kind: 'in-use',
+              async signIn() {
+                const user: SessionUser = {
+                  uid: script.google?.uid ?? randomId(28),
+                  isAnonymous: false,
+                  displayName,
+                };
+                setUser(user);
+                return { user: { ...user }, firstName };
+              },
+            };
+          }
+          throw new PortError(outcome);
+        });
+      },
+      async signOut() {
+        setUser(null);
       },
     },
     port: async () => port,

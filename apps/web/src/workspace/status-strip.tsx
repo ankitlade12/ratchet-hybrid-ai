@@ -11,9 +11,10 @@ import { Lockup } from '../brand/lockup.tsx';
 import { type StripItem, type StripSurface, settingsHref } from './strip-items.ts';
 import './status-strip.css';
 
-// Plan 04-01 adds the dashboard, which the nav doesn't list yet (plan 04-03's Menu does): there no
-// link is current, and the panel's text button goes back to the Workspace.
-export type StripPage = 'workspace' | 'settings' | 'dashboard';
+// Plan 04-01 adds the dashboard and plan 04-03 the team page, which the nav doesn't list yet (plan
+// 04-03 Task 3's Menu does): there no link is current, and the panel's text button goes back to the
+// Workspace.
+export type StripPage = 'workspace' | 'settings' | 'dashboard' | 'team';
 
 // What the strip's buttons ask for: "Update ready" opens the update notice (E6), and "Cloud
 // blocked" moves focus to the notice that explains it.

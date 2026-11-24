@@ -4,6 +4,9 @@ import {
   type AuthLocks,
   type AuthSeams,
   ensureAnonymousSession,
+  firstNameFrom,
+  type LinkOutcome,
+  linkGoogle,
   PEER_WAIT_MS,
   type SessionUser,
 } from './auth-session.ts';
@@ -136,5 +139,107 @@ describe('ensureAnonymousSession', () => {
     await vi.advanceTimersByTimeAsync(1);
     await late;
     expect(device.signIns()).toBe(2);
+  });
+});
+
+const ANON: SessionUser = { uid: 'anon'.padEnd(28, '0'), isAnonymous: true, displayName: null };
+const DANA: SessionUser = { uid: ANON.uid, isAnonymous: false, displayName: 'Dana Whitfield' };
+
+describe('linkGoogle (D-02, D-03)', () => {
+  test('the popup is the first call, made before linkGoogle returns: nothing waits ahead of it', () => {
+    const calls: string[] = [];
+    const pending = linkGoogle(
+      {
+        linkWithPopup() {
+          calls.push('linkWithPopup');
+          return new Promise<LinkOutcome>(() => {});
+        },
+      },
+      async () => {
+        calls.push('before');
+      },
+    );
+    // Synchronously, inside the click: the popup has opened and nothing else ran.
+    expect(calls).toEqual(['linkWithPopup']);
+    expect(pending).toBeInstanceOf(Promise);
+  });
+
+  test('linked in place: the same uid, now Google, with the first name; no pass, no switch', async () => {
+    const before = vi.fn(async () => {});
+    const result = await linkGoogle(
+      { linkWithPopup: async () => ({ kind: 'linked', user: DANA, firstName: 'Dana' }) },
+      before,
+    );
+    expect(result).toEqual({ kind: 'linked', user: DANA, firstName: 'Dana' });
+    expect(before).not.toHaveBeenCalled();
+  });
+
+  test('an account that already had Ratchet: the best-effort pass, then the sign-in to it', async () => {
+    const order: string[] = [];
+    const theirs: SessionUser = {
+      uid: 'theirs'.padEnd(28, '0'),
+      isAnonymous: false,
+      displayName: 'Dana Whitfield',
+    };
+    const result = await linkGoogle(
+      {
+        linkWithPopup: async () => ({
+          kind: 'in-use',
+          async signIn() {
+            order.push('signIn');
+            return { user: theirs, firstName: 'Dana' };
+          },
+        }),
+      },
+      async () => {
+        order.push('before');
+      },
+    );
+    expect(order).toEqual(['before', 'signIn']);
+    expect(result).toEqual({ kind: 'switched', user: theirs, firstName: 'Dana' });
+  });
+
+  test('a pass that fails never stops the switch', async () => {
+    const result = await linkGoogle(
+      {
+        linkWithPopup: async () => ({
+          kind: 'in-use',
+          signIn: async () => ({ user: DANA, firstName: null }),
+        }),
+      },
+      async () => {
+        throw new Error('flush failed');
+      },
+    );
+    expect(result.kind).toBe('switched');
+  });
+
+  test('a popup that fails rejects with its code, and nothing else runs', async () => {
+    const before = vi.fn(async () => {});
+    await expect(
+      linkGoogle(
+        {
+          linkWithPopup: async () => {
+            throw Object.assign(new Error('closed'), { code: 'auth/popup-closed-by-user' });
+          },
+        },
+        before,
+      ),
+    ).rejects.toMatchObject({ code: 'auth/popup-closed-by-user' });
+    expect(before).not.toHaveBeenCalled();
+  });
+});
+
+describe('firstNameFrom (D-11)', () => {
+  test.each([
+    ['Dana', 'Dana Whitfield', 'Dana'],
+    [undefined, 'Dana Whitfield', 'Dana'],
+    ['  Maya ', null, 'Maya'],
+    ['', '  Sam   Okafor ', 'Sam'],
+    [undefined, null, null],
+    [42, '', null],
+    ['A'.repeat(50), null, 'A'.repeat(40)],
+  ])('given %j and display name %j: %j', (given, display, expected) => {
+    expect(firstNameFrom(given, display)).toBe(expected);
   });
 });

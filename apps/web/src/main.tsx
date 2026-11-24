@@ -38,6 +38,13 @@ const Dashboard = lazy(() =>
     .then((m) => ({ default: m.Dashboard }))
     .catch(() => ({ default: ChunkFailed })),
 );
+// Plan 04-03 (D-35): the Team page is its own lazy chunk too, with the sign-in, the team and its
+// invites; Firebase Auth and Firestore come only through the team plane, after it renders.
+const TeamPage = lazy(() =>
+  import('./team/team-page.tsx')
+    .then((m) => ({ default: m.TeamPage }))
+    .catch(() => ({ default: ChunkFailed })),
+);
 
 // UI-SPEC §7's app-shell skeleton: what /app and /app/settings show while their chunk loads: the
 // strip with the lockup and "Checking on-device AI…" over one card of skeleton lines. No spinner,
@@ -63,7 +70,7 @@ function AppShellSkeleton({ page }: { page: StripPage }) {
   );
 }
 
-type ShellChunk = typeof Workspace | typeof Settings | typeof Dashboard;
+type ShellChunk = typeof Workspace | typeof Settings | typeof Dashboard | typeof TeamPage;
 // The chunks this page has loaded: moving between the Workspace and Settings shows no skeleton.
 const loadedChunks = new WeakSet<ShellChunk>();
 
@@ -107,6 +114,10 @@ function DashboardRoute() {
   return <ShellRoute chunk={Dashboard} page="dashboard" title="Dashboard · Ratchet" />;
 }
 
+function TeamRoute() {
+  return <ShellRoute chunk={TeamPage} page="team" title="Team · Ratchet" />;
+}
+
 // Route-change focus (UI-SPEC §7.2): the router reports the route it opened with, then each in-app
 // navigation. From the second on, the page marks the document, and a route that opens after it
 // moves focus to its h1 (a full page load leaves focus where the browser puts it).
@@ -130,6 +141,7 @@ function App() {
           <Route path="/app" component={AppRoute} />
           <Route path="/app/settings" component={SettingsRoute} />
           <Route path="/app/dashboard" component={DashboardRoute} />
+          <Route path="/app/team" component={TeamRoute} />
           <Route path="/diagnostics" component={Diagnostics} />
           <Route default component={Home} />
         </Router>

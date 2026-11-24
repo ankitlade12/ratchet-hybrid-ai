@@ -1,0 +1,120 @@
+/* The Team page (04-UI-SPEC §12, §7.3), tokens only: the h1, the notices, the leading block, then
+   the sections, 32px apart, in one column: the panel's single column with 16px gutters, and in a
+   tab a column of at most 720px, aligned as Settings is. Names wrap anywhere and are never cut. */
+
+.team {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .team {
+    max-width: 720px;
+    padding: var(--space-4);
+  }
+}
+
+/* The page title takes the ladder's page step, 24px, over its 18px section titles. */
+.team-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-strong);
+}
+
+.team-notices {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* The leading block: the next task, or the team's header and its invite, 8px apart. */
+.team-leading {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.team-leading:empty {
+  display: none;
+}
+
+.team-section {
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.team-line,
+.team-status,
+.team-next {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-wrap: pretty;
+}
+
+.team-line.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+/* A task's "Next: …" line, re-signed after each step. */
+.team-next {
+  font-weight: var(--weight-strong);
+}
+
+.team-status {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.team-name-text {
+  overflow-wrap: anywhere;
+}
+
+.team-confirm-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+  text-wrap: balance;
+}
+
+.team-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.team-actions.is-stacked {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+/* An inline failure (E16, E18, T5's codes): its sentence in critical ink, then its retry. */
+.team-error,
+.sign-in {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  min-width: 0;
+}
+
+.team-error p,
+.sign-in-error {
+  margin: 0;
+  max-width: 65ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-critical-ink);
+  text-wrap: pretty;
+}
+
+.team-error .text-button {
+  font-size: var(--text-sm);
+}

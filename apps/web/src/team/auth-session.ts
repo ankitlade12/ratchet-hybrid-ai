@@ -33,12 +33,56 @@ export type AuthSeams = {
   sleep?(ms: number): Promise<void>;
 };
 
+// What a Google sign-in brings back: the user, and the first name that prefills "Name your team
+// sees" (D-11).
+export type GoogleUser = { user: SessionUser; firstName: string | null };
+
+// How the popup's link ends (D-02, D-03): this anonymous user upgraded in place, so the uid, the
+// sandbox and the pending counts stay; or the Google account already has its own Ratchet user,
+// which only signing in to that account can reach (the uid changes).
+export type LinkOutcome =
+  | ({ kind: 'linked' } & GoogleUser)
+  | { kind: 'in-use'; signIn(): Promise<GoogleUser> };
+
 // What an Auth backend supplies (Firebase's, or the scripted one in test builds); the plane adds the
 // lock, the marker and the clock.
 export type AuthProvider = Pick<
   AuthSeams,
   'authStateReady' | 'currentUser' | 'onIdTokenChanged' | 'signInAnonymously'
->;
+> & {
+  // Firebase's linkWithPopup(currentUser, new GoogleAuthProvider()). It opens the popup, so it must
+  // be called first in the click's handler, before any await (D-02). It rejects with Auth's code.
+  linkWithPopup(): Promise<LinkOutcome>;
+  signOut(): Promise<void>;
+};
+
+export type GoogleSignIn = { kind: 'linked' | 'switched' } & GoogleUser;
+
+// D-02 then D-03: the popup first, synchronously, so nothing runs before it in the click; then, for
+// a Google account that already had Ratchet, the best-effort pass before the uid changes (its
+// failures never stop the sign-in), and the sign-in to that account.
+export function linkGoogle(
+  auth: Pick<AuthProvider, 'linkWithPopup'>,
+  beforeSwitch: () => Promise<void>,
+): Promise<GoogleSignIn> {
+  const popup = auth.linkWithPopup();
+  return popup.then(async (outcome): Promise<GoogleSignIn> => {
+    if (outcome.kind === 'linked') {
+      return { kind: 'linked', user: outcome.user, firstName: outcome.firstName };
+    }
+    await beforeSwitch().catch(() => {});
+    const signedIn = await outcome.signIn();
+    return { kind: 'switched', ...signedIn };
+  });
+}
+
+// The member name a profile offers (D-11): Google's given name, else the display name's first word,
+// cut to the 40 characters a member name may have; none when the profile has neither.
+export function firstNameFrom(givenName: unknown, displayName: string | null): string | null {
+  const given = typeof givenName === 'string' ? givenName.trim() : '';
+  const first = given !== '' ? given : (displayName?.trim().split(/\s+/)[0] ?? '');
+  return first === '' ? null : [...first].slice(0, 40).join('');
+}
 
 export const AUTH_LOCK = 'ratchet:auth';
 // meta: the anonymous sign-in's marker.

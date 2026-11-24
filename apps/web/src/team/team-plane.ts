@@ -9,13 +9,15 @@
 import { type ReadonlySignal, signal } from '@preact/signals';
 import type { IDBPDatabase } from 'idb';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
-import { portCode, SERVER_TIME, type TeamDataPort } from '../platform/data-port.ts';
+import { PortError, portCode, SERVER_TIME, type TeamDataPort } from '../platform/data-port.ts';
 import {
   ANON_MARKER_KEY,
   type AnonMarker,
   type AuthLocks,
   type AuthProvider,
   ensureAnonymousSession,
+  type GoogleSignIn,
+  linkGoogle as linkWithGoogle,
   type SessionUser,
 } from './auth-session.ts';
 import {
@@ -58,6 +60,13 @@ export type TeamPlane = {
   onIdentityChange(listener: (change: IdentityChange) => void): () => void;
   // Runs before the plane takes a new identity (a best-effort flush, D-03).
   beforeIdentityChange(handler: () => Promise<void>): () => void;
+  // "Sign in with Google" (D-02, D-03). Call it first in the click's handler: its first call is
+  // linkWithPopup, before any await, so the popup keeps the gesture. Linked in place, the uid and
+  // the sandbox stay; an account that already had Ratchet gets the best-effort pass, then the
+  // switch to that account's uid and team. Rejects with Auth's code (E16).
+  linkGoogle(): Promise<GoogleSignIn>;
+  // Reads the current team again, after this page created or joined one.
+  refreshTeam(): Promise<void>;
 };
 
 // What a backend supplies: Auth's four calls and the team data port.
@@ -86,9 +95,16 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
   const identityChanged = new Set<(change: IdentityChange) => void>();
   const beforeChange = new Set<() => Promise<void>>();
   let backend: Promise<TeamBackend | null> | null = null;
+  // The backend once loaded: linkGoogle's first call can't wait for it.
+  let loaded: TeamBackend | null = null;
   let signingIn: Promise<void> | null = null;
   let watching = false;
   let stopOnline: (() => void) | null = null;
+  // Identity changes run one at a time, and each new uid is taken once: the plane's own switch
+  // (D-03) and the ID-token event that follows it are one change.
+  let identityQueue: Promise<void> = Promise.resolve();
+  // The best-effort pass already ran for the switch under way.
+  let preFlushed = false;
 
   const loadBackend = () => {
     backend ??= deps.backend().catch((error: unknown) => {
@@ -143,8 +159,45 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     };
   }
 
-  // After the session starts: the same-uid Google upgrade updates it in place (Pitfall 3), and a new
-  // uid re-scopes the session and the team.
+  // The best-effort pass before a new identity (D-03): every handler, each one's failure reported.
+  async function beforeNewIdentity(): Promise<void> {
+    for (const handler of beforeChange) {
+      try {
+        await handler();
+      } catch (error) {
+        deps.report('before identity change', error);
+      }
+    }
+  }
+
+  // Takes a new uid: the pass first (unless it already ran), then the session, the identity
+  // listeners and the new uid's team (its pointer, or a new sandbox).
+  async function adopt(from: TeamBackend, user: SessionUser): Promise<void> {
+    const before = readyUid();
+    if (before === null) return;
+    if (user.uid === before) {
+      setReady(user);
+      return;
+    }
+    const flushed = preFlushed;
+    preFlushed = false;
+    if (!flushed) await beforeNewIdentity();
+    setReady(user);
+    current.value = null;
+    for (const listener of identityChanged) listener({ from: before, to: user.uid });
+    await loadTeam(from, user.uid);
+  }
+
+  function changeIdentity(from: TeamBackend, user: SessionUser): Promise<void> {
+    identityQueue = identityQueue.then(
+      () => adopt(from, user),
+      () => adopt(from, user),
+    );
+    return identityQueue;
+  }
+
+  // After the session starts: the same-uid Google upgrade updates it in place, at once (Pitfall 3),
+  // and a new uid re-scopes the session and the team.
   function watchIdentity(from: TeamBackend): void {
     if (watching) return;
     watching = true;
@@ -155,19 +208,7 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
         setReady(user);
         return;
       }
-      void (async () => {
-        for (const handler of beforeChange) {
-          try {
-            await handler();
-          } catch (error) {
-            deps.report('before identity change', error);
-          }
-        }
-        setReady(user);
-        current.value = null;
-        for (const listener of identityChanged) listener({ from: before, to: user.uid });
-        await loadTeam(from, user.uid);
-      })();
+      changeIdentity(from, user).catch((error: unknown) => deps.report('identity change', error));
     });
   }
 
@@ -192,6 +233,7 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       session.value = { kind: 'off' };
       return;
     }
+    loaded = from;
     if (!deps.online()) {
       waitForOnline();
       return;
@@ -285,6 +327,29 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     beforeIdentityChange(handler) {
       beforeChange.add(handler);
       return () => beforeChange.delete(handler);
+    },
+    linkGoogle() {
+      // Nothing may run before the popup opens: the backend is already loaded once a session
+      // exists, and the button shows only then (D-02).
+      const from = loaded;
+      if (from === null || readyUid() === null) {
+        return Promise.reject(new PortError('auth/no-current-user'));
+      }
+      return linkWithGoogle(from.auth, async () => {
+        await beforeNewIdentity();
+        preFlushed = true;
+      }).then(async (result) => {
+        if (result.kind === 'linked') {
+          if (result.user.uid === readyUid()) setReady(result.user);
+        } else {
+          await changeIdentity(from, result.user);
+        }
+        return result;
+      });
+    },
+    async refreshTeam() {
+      const uid = readyUid();
+      if (uid !== null && loaded !== null) await loadTeam(loaded, uid);
     },
   };
 }
