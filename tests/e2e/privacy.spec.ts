@@ -681,3 +681,93 @@ test('the Menu’s Privacy link opens this page, in the panel, keeping the hint'
     page.getByRole('navigation', { name: 'Ratchet' }).getByRole('link', { name: 'Privacy' }),
   ).toHaveAttribute('aria-current', 'page');
 });
+
+// 04-UI-SPEC Amendment 7: the privacy page probes nothing, so its strip prints the on-device state
+// only when another page of this tab or panel has already learned it. After an in-app arrival the
+// strip has the same shape as the page before it and the Menu sits where it sat; after a cold load
+// there is nothing to print and it prints none.
+test.describe('the strip’s on-device state and the Menu on the privacy page', () => {
+  const strip = (page: Page) => page.getByRole('banner');
+  const STATE = 'On-device AI not available here. Open on-device AI settings';
+
+  async function box(locator: ReturnType<Page['locator']>) {
+    const found = await locator.boundingBox();
+    if (found === null) throw new Error('an element of the strip is not drawn');
+    return found;
+  }
+
+  // Where the state and the Menu sit inside the strip. The test build's band sits above the strip on
+  // the pages that boot a runtime and not on this static one, so the places are taken from the strip's
+  // own top left.
+  async function places(page: Page) {
+    const frame = await box(strip(page));
+    const at = async (locator: ReturnType<Page['locator']>) => {
+      const found = await box(locator);
+      return {
+        x: found.x - frame.x,
+        y: found.y - frame.y,
+        width: found.width,
+        height: found.height,
+      };
+    };
+    return {
+      strip: { width: frame.width, height: frame.height },
+      state: await at(strip(page).getByRole('link', { name: STATE })),
+      menu: await at(strip(page).getByRole('button', { name: 'Menu' })),
+    };
+  }
+
+  test('in the panel, the Menu and the state sit where the page before had them', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app/settings?surface=panel');
+    await expect(strip(page).getByRole('link', { name: STATE })).toBeVisible();
+    const before = await places(page);
+    // The long state wraps the pair under the lockup, as on the Dashboard and the Team page.
+    expect(before.state.y).toBeGreaterThan(20);
+    await strip(page).getByRole('button', { name: 'Menu' }).click();
+    await page
+      .getByRole('navigation', { name: 'Ratchet' })
+      .getByRole('link', { name: 'Privacy' })
+      .click();
+    await expect(title(page)).toBeFocused();
+    await expect(strip(page)).toHaveText(/^Ratchet\s+On-device AI not available here\s+Menu$/, {
+      useInnerText: true,
+    });
+    const after = await places(page);
+    expect(after).toEqual(before);
+    // The state is a link to its settings, the panel hint kept.
+    await expect(strip(page).getByRole('link', { name: STATE })).toHaveAttribute(
+      'href',
+      '/app/settings?surface=panel#on-device-ai',
+    );
+  });
+
+  test('in a tab, the state sits at the strip’s far end after an in-app arrival', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await script(page, { availability: 'unavailable', calls: [] });
+    await page.goto('/app/settings');
+    await expect(strip(page).getByRole('link', { name: STATE })).toBeVisible();
+    await page
+      .getByRole('region', { name: 'Privacy' })
+      .getByRole('link', { name: 'Read the privacy page' })
+      .click();
+    await expect(title(page)).toBeFocused();
+    const state = await box(strip(page).getByRole('link', { name: STATE }));
+    const nav = await box(strip(page).getByRole('navigation', { name: 'Ratchet' }));
+    expect(state.x).toBeGreaterThan(nav.x + nav.width);
+    expect(state.x + state.width).toBeGreaterThan(1280 - 48);
+  });
+
+  test('a cold load prints no state, because this page never probes Nano', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(`${PRIVACY}?surface=panel`);
+    await expect(title(page)).toBeVisible();
+    await expect(strip(page)).toHaveText(/^Ratchet\s+Menu$/, { useInnerText: true });
+    await expect(strip(page).getByRole('link', { name: /On-device AI/ })).toHaveCount(0);
+  });
+});

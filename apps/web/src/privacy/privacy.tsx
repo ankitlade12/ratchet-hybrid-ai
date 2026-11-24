@@ -6,16 +6,21 @@
 //
 // A static page: its chunk imports no Firebase (tests/repo/metrics-isolation.test.ts walks its
 // static imports), it boots no runtime and starts no team plane, and it works offline from the
-// precache. The strip shows the lockup, the nav and the Menu with no on-device state, because this
-// page never probes Nano. The table renders at once; only the live counts wait on IndexedDB, and
-// the visitor's own sign-in case comes from the session kind the team plane left in meta.
+// precache. This page never probes Nano, so its strip prints the on-device state only when another
+// page of this tab or panel has already learned it (app/on-device-seen.ts): after any in-app
+// arrival the strip has the same shape as the page before it, the Menu in the same place; after a
+// cold load it prints none, never a guess (04-UI-SPEC Amendment 7). The table renders at once; only
+// the live counts wait on IndexedDB, and the visitor's own sign-in case comes from the session kind
+// the team plane left in meta.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { onDeviceSeen } from '../app/on-device-seen.ts';
 import { reportFailure } from '../platform/errors.ts';
 import type { AuthKind } from '../team/auth-session.ts';
 import { StatusStrip } from '../workspace/status-strip.tsx';
 import {
   menuLinks,
+  onDeviceItem,
   type StripPage,
   type StripSurface,
   settingsHref,
@@ -371,9 +376,16 @@ export function PrivacyPage() {
     if (hash !== '') document.getElementById(hash)?.scrollIntoView();
   }, [hash]);
 
+  // Read in render, so a change reaches the open page: the on-device state another page of this tab or
+  // panel learned, or nothing.
+  const seen = onDeviceSeen.value;
   return (
     <>
-      <StatusStrip items={[]} page="privacy" surface={surface} />
+      <StatusStrip
+        items={seen === null ? [] : [onDeviceItem(seen, surface)]}
+        page="privacy"
+        surface={surface}
+      />
       <PrivacyView device={device} target={hash === '' ? null : hash} surface={surface} />
     </>
   );
