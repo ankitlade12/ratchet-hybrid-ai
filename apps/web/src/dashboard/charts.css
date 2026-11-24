@@ -572,6 +572,8 @@
 .day-log-table td:first-child {
   padding-inline-start: 0;
   text-align: start;
+  /* "Yesterday, Nov 21" breaks after its comma, never inside the date. */
+  text-wrap: balance;
 }
 
 /* biome-ignore lint/style/noDescendingSpecificity: a different table’s cells, never the same element */

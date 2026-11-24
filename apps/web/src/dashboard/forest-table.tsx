@@ -22,6 +22,7 @@ import {
 } from './dashboard-text.ts';
 import { useChartSurface } from './timeline.tsx';
 import { tooltipLeft } from './timeline-geometry.ts';
+import { WholeFractions } from './whole-fractions.tsx';
 
 export type ForestTableProps = {
   range: RangeAggregate;
@@ -107,17 +108,25 @@ export function ForestTable({ range, lightEditRatio }: ForestTableProps) {
                   <td>
                     <span class="forest-agreement">
                       {whisker(row)}
-                      <span class="forest-value">{row.agreement}</span>
+                      <span class="forest-value">
+                        <WholeFractions text={row.agreement} />
+                      </span>
                     </span>
                   </td>
-                  <td class="forest-value">{row.localShare ?? ''}</td>
+                  <td class="forest-value">
+                    <WholeFractions text={row.localShare ?? ''} />
+                  </td>
                 </tr>
               ) : (
                 <Fragment key={row.label}>
                   <tr class={`forest-row is-${row.arm}${row.rate.n === 0 ? ' is-bare' : ''}`}>
                     <th scope="row">{row.label}</th>
-                    <td class="forest-value">{row.agreement}</td>
-                    <td class="forest-value">{row.localShare ?? ''}</td>
+                    <td class="forest-value">
+                      <WholeFractions text={row.agreement} />
+                    </td>
+                    <td class="forest-value">
+                      <WholeFractions text={row.localShare ?? ''} />
+                    </td>
                   </tr>
                   {row.rate.n > 0 && (
                     // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a table row isn't focusable; this one holds only the whisker drawing

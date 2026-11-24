@@ -38,6 +38,7 @@ import {
   timelineLayout,
   tooltipLeft,
 } from './timeline-geometry.ts';
+import { WholeFractions } from './whole-fractions.tsx';
 
 // A 1px rule drawn on the pixel grid.
 const crisp = (value: number) => Math.round(value) + 0.5;
@@ -373,7 +374,9 @@ export function Timeline({ days, hours, summary, hourName }: TimelineProps) {
         </h2>
         <TermHelp entry={SHARES_HELP} />
       </div>
-      <p class="timeline-summary">{summary}</p>
+      <p class="timeline-summary">
+        <WholeFractions text={summary} />
+      </p>
       <Legend />
       <div class="timeline-frame" ref={frame} style={{ height: `${height}px` }}>
         {layout !== null && <Plot layout={layout} hover={hover} onHover={setHover} />}

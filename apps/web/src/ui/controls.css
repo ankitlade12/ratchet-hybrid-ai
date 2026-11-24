@@ -190,6 +190,10 @@
   line-height: var(--leading-sm);
 }
 
+.checkbox label {
+  text-wrap: balance;
+}
+
 .checkbox input {
   width: 16px;
   height: 16px;

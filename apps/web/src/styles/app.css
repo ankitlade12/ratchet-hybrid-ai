@@ -218,6 +218,7 @@
 /* §9.1 text button: no fill, ink text at 400, a 1px underline offset 2px; 2px on hover. */
 .text-button {
   padding: 0;
+  text-align: start;
   background: none;
   border: 0;
   border-radius: var(--radius);

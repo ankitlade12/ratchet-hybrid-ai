@@ -144,3 +144,25 @@ describe('the entry chunk carries the critical notice’s ink', () => {
     expect(where('workspace/notice-stack.css')).toHaveLength(0);
   });
 });
+
+// Dates, names and codes keep their shape when a column or a row is narrow (finish round 1 of 04-06,
+// SS4-03, SS4-26 and SS4-43): a day label breaks after its comma, a text button's wrapped name starts
+// at the row's edge, and a checkbox label that carries an invite code balances its lines.
+describe('the craft floor: text keeps its shape where it wraps', () => {
+  const rule = (file: string, selector: string) =>
+    ALL.find((each) => each.file === file && each.selector.includes(selector));
+
+  it('breaks a day label after its comma, never inside the date', () => {
+    expect(rule('dashboard/charts.css', '.day-log-table td:first-child')?.body).toMatch(
+      /text-wrap\s*:\s*balance/,
+    );
+  });
+
+  it('starts a wrapped text button at the row’s edge, not its middle', () => {
+    expect(rule('styles/app.css', '.text-button')?.body).toMatch(/text-align\s*:\s*start/);
+  });
+
+  it('balances a checkbox label', () => {
+    expect(rule('ui/controls.css', '.checkbox label')?.body).toMatch(/text-wrap\s*:\s*balance/);
+  });
+});
