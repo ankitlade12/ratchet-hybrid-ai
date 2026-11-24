@@ -44,6 +44,38 @@
   font-weight: var(--weight-strong);
 }
 
+/* The range and the live line (04-UI-SPEC Amendment 1): in a tab the live line sits to the left of
+   the range, on the h1's row, which gives the plot back the line the status took; in the panel the
+   line wraps under the range. The DOM keeps the range first. */
+.dashboard-head-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .dashboard-head-tools {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
+
+  .dashboard-status {
+    order: -1;
+    text-align: end;
+  }
+}
+
+/* The team line and the population line: stacked 4px apart in the panel; in a tab they share a row,
+   24px apart, as far as they fit (04-UI-SPEC Amendment 1). */
+.dashboard-head-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+}
+
 .dashboard-line {
   margin: 0;
   max-width: calc(34 * var(--text-sm));
@@ -157,6 +189,16 @@
 .count-record-span,
 .count-record-after {
   color: var(--color-ink-secondary);
+}
+
+/* The foot: "After review: …" and the link to the privacy page on one line, the link at the end;
+   in the panel the link wraps under the sentence, at the start. */
+.count-record-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
 }
 
 .count-record-columns {

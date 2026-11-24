@@ -383,34 +383,45 @@ export function Dashboard() {
             <h1 ref={title} class="dashboard-title" tabIndex={-1}>
               {DASHBOARD_TITLE}
             </h1>
-            <SegmentedControl
-              legend={RANGE_LEGEND}
-              name="dashboard-range"
-              options={RANGE_OPTIONS.map((option) => ({ value: option.days, label: option.label }))}
-              value={range}
-              onChange={(next) => switchRange(next as RangeLength)}
-            />
+            <div class="dashboard-head-tools">
+              <SegmentedControl
+                legend={RANGE_LEGEND}
+                name="dashboard-range"
+                options={RANGE_OPTIONS.map((option) => ({
+                  value: option.days,
+                  label: option.label,
+                }))}
+                value={range}
+                onChange={(next) => switchRange(next as RangeLength)}
+              />
+              {/* The live line sits beside the range in a tab (04-UI-SPEC Amendment 1), under it
+                  in the panel. */}
+              <p class="dashboard-line dashboard-status">{statusLine(status, now)}</p>
+            </div>
           </div>
-          {team !== null && (
-            <p class="dashboard-line dashboard-team">
-              {teamLine(team, memberCount)}
-              {team.sandbox && (
-                <>
-                  <span class="dashboard-sep" aria-hidden="true">
-                    {' · '}
-                  </span>
-                  <a class="text-button" href={withSurface('/app/team', surface)}>
-                    {CREATE_OR_JOIN}
-                  </a>
-                </>
-              )}
+          {/* The team line and the population line share a row in a tab (Amendment 1), one under
+              the other in the panel. */}
+          <div class="dashboard-head-facts">
+            {team !== null && (
+              <p class="dashboard-line dashboard-team">
+                {teamLine(team, memberCount)}
+                {team.sandbox && (
+                  <>
+                    <span class="dashboard-sep" aria-hidden="true">
+                      {' · '}
+                    </span>
+                    <a class="text-button" href={withSurface('/app/team', surface)}>
+                      {CREATE_OR_JOIN}
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
+            <p class="dashboard-line">
+              {POPULATION_LINE}
+              <TermHelp entry={REVIEWED_HELP} />
             </p>
-          )}
-          <p class="dashboard-line">{statusLine(status, now)}</p>
-          <p class="dashboard-line">
-            {POPULATION_LINE}
-            <TermHelp entry={REVIEWED_HELP} />
-          </p>
+          </div>
           {pendingText !== null && (
             <p class={pendingText.stuck ? 'dashboard-line is-caution' : 'dashboard-line'}>
               {pendingText.text}

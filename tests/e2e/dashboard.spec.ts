@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { ScriptedCall } from '../../apps/web/src/app/scripted-model.ts';
 import { expect, script, type TeamScript, teamDocs, teamScript, test } from './fixtures.ts';
 
@@ -319,11 +319,67 @@ for (const viewport of [
         expect(linkBox.y).toBeLessThan(lineBox.y + 10);
       }
     });
+
+    test('the head and the foot of the record share lines in a tab, and stack in the panel', async ({
+      page,
+    }) => {
+      await openDashboard(page, sandbox(WEEK));
+      const box = async (locator: Locator) => {
+        const found = await locator.boundingBox();
+        if (found === null) throw new Error('an element of the dashboard is not drawn');
+        return found;
+      };
+      // 04-UI-SPEC Amendment 1. The live line and the range:
+      const live = await box(main(page).getByText(/^Live · updated 9:30 AM$/));
+      const range = await box(main(page).getByRole('group', { name: 'Range' }));
+      // The team line and the population line:
+      const team = await box(main(page).locator('.dashboard-team'));
+      const population = await box(main(page).getByText(/^Counts cover tickets/));
+      // And the record's "After review" line with the link to the privacy page:
+      const after = await box(record(page).getByText('After review: 4 sent to the cloud later'));
+      const privacy = await box(
+        record(page).getByRole('link', { name: 'What Ratchet stores where' }),
+      );
+      if (viewport.width >= 900) {
+        // Beside the range, on the h1's row, to its left.
+        expect(Math.abs(live.y + live.height / 2 - (range.y + range.height / 2))).toBeLessThan(4);
+        expect(live.x + live.width).toBeLessThanOrEqual(range.x);
+        // One row for the two facts, the sandbox line first.
+        expect(
+          Math.abs(team.y + team.height / 2 - (population.y + population.height / 2)),
+        ).toBeLessThan(8);
+        expect(population.x).toBeGreaterThan(team.x + team.width);
+        // The link ends the "After review" line.
+        expect(Math.abs(privacy.y - after.y)).toBeLessThan(4);
+        expect(privacy.x).toBeGreaterThan(after.x + after.width);
+      } else {
+        // Stacked: the live line under the range, the population line under the team line, and the
+        // link under the "After review" sentence.
+        expect(live.y).toBeGreaterThanOrEqual(range.y + range.height - 1);
+        expect(population.y).toBeGreaterThanOrEqual(team.y + team.height - 1);
+        expect(privacy.y).toBeGreaterThanOrEqual(after.y + after.height - 1);
+      }
+    });
   });
 }
 
 test.describe('the timeline (D4, §10.3)', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('the first viewport reaches every local-share step and today’s band, under the test band', async ({
+    page,
+  }) => {
+    // 04-UI-SPEC Amendment 1: at 1280 × 800, with the 35px test band, the timeline's plot is
+    // already in view: the finish review's first-viewport target.
+    await openDashboard(page, sandbox(WEEK, WEEK_DETAILS));
+    await expect(page.getByText(/^Test build: /)).toBeVisible();
+    const steps = timeline(page).locator('.timeline-step.is-local');
+    await expect(steps).toHaveCount(5);
+    for (const step of await steps.all()) await expect(step).toBeInViewport({ ratio: 1 });
+    await expect(timeline(page).locator('.timeline-band.is-local').last()).toBeInViewport({
+      ratio: 1,
+    });
+  });
 
   test('its summary sentence, its legend, and the table view by hour, newest first', async ({
     page,

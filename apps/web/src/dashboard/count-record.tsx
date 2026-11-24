@@ -117,12 +117,14 @@ export function CountRecord({ range, span, privacyHref }: CountRecordProps) {
           </ul>
         </div>
       </div>
-      {after !== null && <p class="count-record-after">{after}</p>}
-      <p class="count-record-foot">
+      {/* The privacy link shares the "After review" line (04-UI-SPEC Amendment 1): one line in a tab,
+          wrapping under it in the panel. */}
+      <div class="count-record-foot">
+        {after !== null && <p class="count-record-after">{after}</p>}
         <a class="text-button" href={privacyHref}>
           {PRIVACY_LINK}
         </a>
-      </p>
+      </div>
     </section>
   );
 }
