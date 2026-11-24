@@ -1,0 +1,467 @@
+import { deleteDB, type IDBPDatabase } from 'idb';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
+import {
+  type DocData,
+  type DocEntry,
+  isIncrement,
+  isServerTime,
+  PortError,
+  type PortScalar,
+  type TeamDataPort,
+  type Where,
+} from '../platform/data-port.ts';
+import type { AuthProvider, LinkOutcome, SessionUser } from './auth-session.ts';
+import { createTeamPlane, type TeamPlane } from './team-plane.ts';
+import { TEAM_CURRENT_KEY } from './team-service.ts';
+
+// The team plane's identity and membership transitions (D-03, D-05, D-06, D-12, D-14), in Node:
+// an in-memory port that emits a listener's document whenever it changes, an in-memory Auth whose
+// ID-token listeners fire on every change of the user, and the app's own IndexedDB schema on
+// fake-indexeddb. No rules apply here; tests/rules/team-service.test.ts runs the service against
+// the real ones.
+
+type Doc = Record<string, PortScalar>;
+
+function memoryPort() {
+  const docs = new Map<string, Doc>();
+  const listeners = new Set<() => void>();
+  let ids = 0;
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  const parent = (path: string) => path.slice(0, path.lastIndexOf('/'));
+  const matches = (data: DocData, [field, op, value]: Where) =>
+    op === '==' ? data[field] === value : true;
+  const entriesOf = (collection: string, where: readonly Where[]): DocEntry[] =>
+    [...docs]
+      .filter(([path]) => parent(path) === collection)
+      .map(([path, data]) => ({ id: path.slice(collection.length + 1), data: { ...data } }))
+      .filter((entry) => where.every((clause) => matches(entry.data, clause)));
+  const port: TeamDataPort = {
+    async get(path) {
+      const data = docs.get(path);
+      return data === undefined ? null : { ...data };
+    },
+    async query(collection, where) {
+      return entriesOf(collection, where);
+    },
+    async commit(ops) {
+      for (const op of ops) {
+        if (op.op === 'delete') {
+          docs.delete(op.path);
+          continue;
+        }
+        const next: Doc = op.merge === true ? { ...(docs.get(op.path) ?? {}) } : {};
+        for (const [key, value] of Object.entries(op.data)) {
+          if (isIncrement(value)) next[key] = Number(next[key] ?? 0) + value.$increment;
+          else if (isServerTime(value)) next[key] = Date.now();
+          else next[key] = value;
+        }
+        docs.set(op.path, next);
+      }
+      notify();
+    },
+    listen(path, next) {
+      let last: string | undefined;
+      const emit = () => {
+        const data = docs.get(path) ?? null;
+        const shown = JSON.stringify(data);
+        if (shown === last) return;
+        last = shown;
+        next(data === null ? null : { ...data });
+      };
+      queueMicrotask(emit);
+      listeners.add(emit);
+      return () => listeners.delete(emit);
+    },
+    listenQuery(collection, where, next) {
+      let last: string | undefined;
+      const emit = () => {
+        const entries = entriesOf(collection, where);
+        const shown = JSON.stringify(entries);
+        if (shown === last) return;
+        last = shown;
+        next(entries);
+      };
+      queueMicrotask(emit);
+      listeners.add(emit);
+      return () => listeners.delete(emit);
+    },
+    newId: () => `TeamAutoId${String((ids += 1)).padStart(10, '0')}`,
+  };
+  return { port, docs, notify };
+}
+
+function memoryAuth(initial: SessionUser | null) {
+  let user = initial;
+  let anons = 0;
+  const listeners = new Set<(next: SessionUser | null) => void>();
+  const set = (next: SessionUser | null) => {
+    user = next;
+    for (const listener of [...listeners]) listener(next);
+  };
+  let link: () => Promise<LinkOutcome> = async () => {
+    if (user === null) throw new PortError('auth/no-current-user');
+    const linked = { ...user, isAnonymous: false, displayName: 'Maya Okafor' };
+    set(linked);
+    return { kind: 'linked', user: linked, firstName: 'Maya' };
+  };
+  const auth: AuthProvider = {
+    authStateReady: async () => {},
+    currentUser: () => user,
+    onIdTokenChanged(listener) {
+      listeners.add(listener);
+      listener(user);
+      return () => listeners.delete(listener);
+    },
+    async signInAnonymously() {
+      anons += 1;
+      const next = { uid: `anon${anons}`.padEnd(28, '0'), isAnonymous: true, displayName: null };
+      set(next);
+      return next;
+    },
+    linkWithPopup: () => link(),
+    signOut: vi.fn(async () => {
+      set(null);
+    }),
+  };
+  return {
+    auth,
+    set,
+    current: () => user,
+    onLink(next: () => Promise<LinkOutcome>) {
+      link = next;
+    },
+  };
+}
+
+const TEAM = 'TeamAutoId0000000001';
+const MAYA: SessionUser = {
+  uid: 'mayaUid'.padEnd(28, '0'),
+  isAnonymous: false,
+  displayName: 'Maya Okafor',
+};
+
+// An agent of Northwind support: their sandbox, their membership and their pointer to the team.
+function seedAgent(docs: Map<string, Doc>, uid = MAYA.uid): void {
+  docs.set(`teams/${uid}`, { name: 'Sandbox', createdBy: uid, createdAt: 1, sandbox: true });
+  docs.set(`teams/${uid}/members/${uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
+  docs.set(`teams/${TEAM}`, {
+    name: 'Northwind support',
+    createdBy: 'leadUid'.padEnd(28, '0'),
+    createdAt: 1,
+    sandbox: false,
+  });
+  docs.set(`teams/${TEAM}/members/${uid}`, {
+    role: 'agent',
+    joinedAt: 2,
+    name: 'Maya',
+    inviteCode: '7K3M9QXR2B5T8VWZ',
+  });
+  docs.set(`users/${uid}`, { teamId: TEAM, updatedAt: 2 });
+}
+
+let dbs: string[] = [];
+let count = 0;
+afterEach(async () => {
+  for (const name of dbs.splice(0)) await deleteDB(name);
+});
+
+async function start(user: SessionUser | null, seed: (docs: Map<string, Doc>) => void = () => {}) {
+  count += 1;
+  const name = `team-plane-${count}`;
+  dbs.push(name);
+  const db: IDBPDatabase<RatchetDB> = await openRatchetDb(name);
+  const store = memoryPort();
+  seed(store.docs);
+  const identity = memoryAuth(user);
+  const report = vi.fn();
+  const plane = createTeamPlane({
+    db,
+    backend: async () => ({ auth: identity.auth, port: async () => store.port }),
+    locks: { request: (_name, callback) => callback({}) },
+    online: () => true,
+    onOnline: () => () => {},
+    now: () => Date.now(),
+    report,
+  });
+  return { plane, store, identity, db, report };
+}
+
+async function teamReady(plane: TeamPlane, teamId: string): Promise<void> {
+  await vi.waitFor(() => expect(plane.current.value?.teamId).toBe(teamId));
+}
+
+describe('losing the membership (D-14, T12)', () => {
+  test('a vanished member document falls back to the sandbox, raises T12 once and stops team policy', async () => {
+    const { plane, store } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    const lost = vi.fn();
+    plane.onMembershipLost(lost);
+    // The lead removes Maya on another device.
+    store.docs.delete(`teams/${TEAM}/members/${MAYA.uid}`);
+    store.notify();
+    await teamReady(plane, MAYA.uid);
+    // Current is the sandbox, so the team's policy no longer applies (D-31's layer follows it).
+    expect(plane.current.value).toMatchObject({ teamId: MAYA.uid, sandbox: true });
+    expect(plane.notices.value.lost).toEqual({ teamId: TEAM, name: 'Northwind support' });
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(lost.mock.calls[0]?.[0]).toMatchObject({ teamId: TEAM });
+    await vi.waitFor(() => expect(store.docs.get(`users/${MAYA.uid}`)?.teamId).toBe(MAYA.uid));
+    // Dismissed, it stays dismissed: the same loss heard again (the flusher's denial) changes nothing.
+    plane.dismissNotice('membership-lost');
+    expect(plane.notices.value.lost).toBeNull();
+    await plane.fallBackToSandbox(TEAM);
+    expect(plane.notices.value.lost).toBeNull();
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  test('a flush that finds the membership gone (fallBackToSandbox) raises T12 too', async () => {
+    const { plane } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    await plane.fallBackToSandbox(TEAM);
+    expect(plane.current.value).toMatchObject({ teamId: MAYA.uid, sandbox: true });
+    expect(plane.notices.value.lost).toEqual({ teamId: TEAM, name: 'Northwind support' });
+  });
+
+  test('a pointer moved by another tab (it joined a team) re-reads the current team', async () => {
+    const { plane, store } = await start(MAYA, (docs) => {
+      seedAgent(docs);
+      docs.set(`users/${MAYA.uid}`, { teamId: MAYA.uid, updatedAt: 1 });
+    });
+    await teamReady(plane, MAYA.uid);
+    await store.port.commit([
+      { op: 'set', path: `users/${MAYA.uid}`, data: { teamId: TEAM, updatedAt: 3 } },
+    ]);
+    await teamReady(plane, TEAM);
+    expect(plane.current.value).toMatchObject({ role: 'agent', name: 'Northwind support' });
+    expect(plane.notices.value.lost).toBeNull();
+  });
+});
+
+describe('leaving (D-12, T9)', () => {
+  test('one best-effort pass first, then the member delete and the pointer to the sandbox; the rows move and no T12', async () => {
+    const { plane, store } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    const order: string[] = [];
+    plane.beforeIdentityChange(async () => {
+      order.push(`pass:${store.docs.has(`teams/${TEAM}/members/${MAYA.uid}`) ? 'member' : 'gone'}`);
+    });
+    const lost = vi.fn(() => order.push('rows move'));
+    plane.onMembershipLost(lost);
+    await plane.leaveTeam();
+    expect(order).toEqual(['pass:member', 'rows move']);
+    expect(store.docs.has(`teams/${TEAM}/members/${MAYA.uid}`)).toBe(false);
+    expect(store.docs.get(`users/${MAYA.uid}`)?.teamId).toBe(MAYA.uid);
+    expect(plane.current.value).toMatchObject({ teamId: MAYA.uid, sandbox: true });
+    expect(plane.notices.value.lost).toBeNull();
+  });
+
+  test('a lead can’t leave: nothing is written and the team stays', async () => {
+    const { plane, store } = await start(MAYA, (docs) => {
+      seedAgent(docs);
+      docs.set(`teams/${TEAM}/members/${MAYA.uid}`, { role: 'lead', joinedAt: 2, name: 'Maya' });
+    });
+    await teamReady(plane, TEAM);
+    await expect(plane.leaveTeam()).rejects.toBeInstanceOf(PortError);
+    expect(store.docs.has(`teams/${TEAM}/members/${MAYA.uid}`)).toBe(true);
+    expect(plane.current.value?.teamId).toBe(TEAM);
+  });
+});
+
+describe('signing out (D-05, D-06, T11)', () => {
+  test('with the bank clear: the clear runs first, and when it fails nobody is signed out', async () => {
+    const { plane, identity } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    const order: string[] = [];
+    plane.beforeIdentityChange(async () => {
+      order.push('pass');
+    });
+    await expect(
+      plane.signOut({
+        clearBank: async () => {
+          order.push('clear');
+          throw new Error('bank clear failed');
+        },
+      }),
+    ).rejects.toThrow('bank clear failed');
+    expect(order).toEqual(['clear']);
+    expect(identity.auth.signOut).not.toHaveBeenCalled();
+    expect(plane.session.value).toMatchObject({ kind: 'ready', uid: MAYA.uid, isAnonymous: false });
+  });
+
+  test('the clear, the pass, then a fresh anonymous session and its own new sandbox; the device keeps its data', async () => {
+    const { plane, identity, store, db } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    // Device-keyed data (D-06): it outlives every identity.
+    await db.put('meta', { key: 'pref:localOnly', value: true });
+    const order: string[] = [];
+    plane.beforeIdentityChange(async () => {
+      order.push('pass');
+    });
+    const changes = vi.fn();
+    plane.onIdentityChange(changes);
+    await plane.signOut({
+      clearBank: async () => {
+        order.push('clear');
+      },
+    });
+    expect(order).toEqual(['clear', 'pass']);
+    expect(identity.auth.signOut).toHaveBeenCalledTimes(1);
+    const session = plane.session.value;
+    expect(session).toMatchObject({ kind: 'ready', isAnonymous: true });
+    const fresh = session.kind === 'ready' ? session.uid : '';
+    expect(fresh).not.toBe(MAYA.uid);
+    expect(changes).toHaveBeenCalledWith({ from: MAYA.uid, to: fresh });
+    expect(changes).toHaveBeenCalledTimes(1);
+    await teamReady(plane, fresh);
+    expect(store.docs.get(`teams/${fresh}`)).toMatchObject({ sandbox: true, createdBy: fresh });
+    expect((await db.get('meta', 'pref:localOnly'))?.value).toBe(true);
+    expect((await db.get('meta', TEAM_CURRENT_KEY))?.value).toMatchObject({ uid: fresh });
+  });
+});
+
+describe('the Google account already had Ratchet (D-03, T13)', () => {
+  test('the pass runs once, the uid changes to that account’s, its team loads, and T13 shows', async () => {
+    const anon: SessionUser = {
+      uid: 'anonUid'.padEnd(28, '0'),
+      isAnonymous: true,
+      displayName: null,
+    };
+    const { plane, identity } = await start(anon, (docs) => {
+      seedAgent(docs);
+      docs.set(`teams/${anon.uid}`, { name: 'Sandbox', createdBy: anon.uid, createdAt: 1, sandbox: true });
+      docs.set(`teams/${anon.uid}/members/${anon.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
+      docs.set(`users/${anon.uid}`, { teamId: anon.uid, updatedAt: 1 });
+    });
+    await teamReady(plane, anon.uid);
+    identity.onLink(async () => ({
+      kind: 'in-use',
+      async signIn() {
+        identity.set(MAYA);
+        return { user: MAYA, firstName: 'Maya' };
+      },
+    }));
+    const pass = vi.fn(async () => {});
+    plane.beforeIdentityChange(pass);
+    const changes = vi.fn();
+    plane.onIdentityChange(changes);
+    const result = await plane.linkGoogle();
+    expect(result.kind).toBe('switched');
+    expect(plane.session.value).toMatchObject({ kind: 'ready', uid: MAYA.uid, isAnonymous: false });
+    await teamReady(plane, TEAM);
+    expect(pass).toHaveBeenCalledTimes(1);
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(changes).toHaveBeenCalledWith({ from: anon.uid, to: MAYA.uid });
+    expect(plane.notices.value.switched).toBe(true);
+    plane.dismissNotice('account-switched');
+    expect(plane.notices.value.switched).toBe(false);
+  });
+});
+
+describe('E21: the sandbox that couldn’t start', () => {
+  test('a failed sign-in reads as sandboxFailed, and “Try again” reports retrying while it runs', async () => {
+    count += 1;
+    const name = `team-plane-${count}`;
+    dbs.push(name);
+    const db = await openRatchetDb(name);
+    const store = memoryPort();
+    const identity = memoryAuth(null);
+    let fail = true;
+    let release: () => void = () => {};
+    identity.auth.signInAnonymously = async () => {
+      if (fail) throw new PortError('auth/too-many-requests');
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const user = { uid: 'anonUid'.padEnd(28, '0'), isAnonymous: true, displayName: null };
+      identity.set(user);
+      return user;
+    };
+    const plane = createTeamPlane({
+      db,
+      backend: async () => ({ auth: identity.auth, port: async () => store.port }),
+      locks: { request: (_name, callback) => callback({}) },
+      online: () => true,
+      onOnline: () => () => {},
+      now: () => Date.now(),
+      report: vi.fn(),
+    });
+    await vi.waitFor(() => expect(plane.session.value.kind).toBe('failed'));
+    expect(plane.notices.value).toMatchObject({ sandboxFailed: true, retrying: false });
+    fail = false;
+    const retry = plane.retrySignIn();
+    await vi.waitFor(() => expect(plane.notices.value.retrying).toBe(true));
+    release();
+    await retry;
+    expect(plane.notices.value).toMatchObject({ sandboxFailed: false, retrying: false });
+    expect(plane.session.value.kind).toBe('ready');
+  });
+});
+
+describe('the team’s lists, while the Team page watches them (T7, T8)', () => {
+  test('members lead first, and for a lead the invites newest first, kept live', async () => {
+    const lead: SessionUser = { uid: 'leadUid'.padEnd(28, '0'), isAnonymous: false, displayName: 'Dana' };
+    const { plane, store } = await start(lead, (docs) => {
+      seedAgent(docs);
+      docs.set(`teams/${lead.uid}`, { name: 'Sandbox', createdBy: lead.uid, createdAt: 1, sandbox: true });
+      docs.set(`teams/${lead.uid}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
+      docs.set(`teams/${TEAM}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'Dana' });
+      docs.set(`users/${lead.uid}`, { teamId: TEAM, updatedAt: 1 });
+      docs.set('invites/7K3M9QXR2B5T8VWZ', {
+        teamId: TEAM,
+        teamName: 'Northwind support',
+        createdBy: lead.uid,
+        createdAt: 1_000,
+      });
+      docs.set('invites/AAAAAAAAAAAAAAAA', {
+        teamId: TEAM,
+        teamName: 'Northwind support',
+        createdBy: lead.uid,
+        createdAt: 2_000,
+      });
+      docs.set('invites/BBBBBBBBBBBBBBBB', {
+        teamId: 'OtherTeamAutoId00003',
+        teamName: 'Elsewhere',
+        createdBy: 'someone',
+        createdAt: 3_000,
+      });
+    });
+    await teamReady(plane, TEAM);
+    expect(plane.teamState.value.members.kind).toBe('idle');
+    const stop = plane.watchTeam();
+    await vi.waitFor(() => expect(plane.teamState.value.members.kind).toBe('ready'));
+    const state = plane.teamState.value;
+    expect(state.teamId).toBe(TEAM);
+    expect(state.members.kind === 'ready' && state.members.items.map((m) => m.name)).toEqual([
+      'Dana',
+      'Maya',
+    ]);
+    await vi.waitFor(() =>
+      expect(
+        plane.teamState.value.invites.kind === 'ready' &&
+          plane.teamState.value.invites.items.map((invite) => invite.code),
+      ).toEqual(['AAAAAAAAAAAAAAAA', '7K3M9QXR2B5T8VWZ']),
+    );
+    // Live: a removal shows without a reload.
+    await store.port.commit([{ op: 'delete', path: `teams/${TEAM}/members/${MAYA.uid}` }]);
+    await vi.waitFor(() =>
+      expect(
+        plane.teamState.value.members.kind === 'ready' &&
+          plane.teamState.value.members.items.length,
+      ).toBe(1),
+    );
+    stop();
+    expect(plane.teamState.value.members.kind).toBe('idle');
+  });
+
+  test('an agent’s lists hold the members only', async () => {
+    const { plane } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    const stop = plane.watchTeam();
+    await vi.waitFor(() => expect(plane.teamState.value.members.kind).toBe('ready'));
+    expect(plane.teamState.value.invites.kind).toBe('idle');
+    stop();
+  });
+});

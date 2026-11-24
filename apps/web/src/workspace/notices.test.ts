@@ -483,3 +483,130 @@ describe('re-proving after a version change (W18)', () => {
     expect(resetCause([draft], 'draft')).toBe('Ratchet’s draft instructions changed');
   });
 });
+
+// Phase 4 (04-UI-SPEC §14, §15; D-03, D-14, D-01): the team plane's notices, by route. The shared
+// function takes the route, so the Workspace, the Team page and the Dashboard mount the same ones.
+describe('the team’s notices, by route (T12, T13, E13 to E15, E21)', () => {
+  const TEAM_QUIET = {
+    lost: null,
+    switched: false,
+    signedInElsewhere: false,
+    sandboxFailed: false,
+    retrying: false,
+    unreachable: false,
+  };
+  const lost = {
+    ...TEAM_QUIET,
+    lost: { teamId: 'TeamAutoId0000000001', name: 'Northwind support' },
+  };
+
+  test('T12 shows in the Workspace, on Team and on the Dashboard, dismissable and said once', () => {
+    for (const route of ['workspace', 'team', 'dashboard'] as const) {
+      const notice = only(shellNotices(state({ team: lost, route }), null));
+      expect(notice).toMatchObject({
+        id: 'membership-lost',
+        tone: 'neutral',
+        first: 'You’re no longer in Northwind support.',
+        rest: 'Ratchet counts your tickets in your own sandbox.',
+        action: 'dismiss',
+        announce: 'polite',
+      });
+    }
+  });
+
+  test('a page that names no route (Settings) shows none of the team’s notices', () => {
+    expect(shellNotices(state({ team: lost }), null)).toEqual([]);
+  });
+
+  test('T13 shows on Team only', () => {
+    const switched = { ...TEAM_QUIET, switched: true };
+    expect(only(shellNotices(state({ team: switched, route: 'team' }), null))).toMatchObject({
+      id: 'account-switched',
+      tone: 'neutral',
+      first: 'This Google account already used Ratchet, so you’re now signed in to that account.',
+      rest: 'Counts from before you signed in stay with your earlier sandbox.',
+      action: 'dismiss',
+    });
+    expect(shellNotices(state({ team: switched, route: 'workspace' }), null)).toEqual([]);
+    expect(shellNotices(state({ team: switched, route: 'dashboard' }), null)).toEqual([]);
+  });
+
+  test('E1 on Team and the Dashboard adds “Your team’s data can’t load until then.” (E14)', () => {
+    const blocked = { cloud: { appCheckBlocked: true, busy: false, paused: false } };
+    for (const route of ['team', 'dashboard'] as const) {
+      expect(only(shellNotices(state({ ...blocked, route }), null))).toMatchObject({
+        id: 'app-check',
+        tone: 'critical',
+        first: 'Cloud blocked by App Check.',
+        rest: 'Your team’s data can’t load until then. On-device answers still work. Reload Ratchet to retry.',
+      });
+    }
+    expect(only(shellNotices(state({ ...blocked, route: 'workspace' }), null)).rest).toBe(
+      'On-device answers still work. Reload Ratchet to retry.',
+    );
+  });
+
+  test('E21 on Team and the Dashboard, never in the Workspace; its “Try again” reads “Trying…” while it runs', () => {
+    const failed = { ...TEAM_QUIET, sandboxFailed: true };
+    for (const route of ['team', 'dashboard'] as const) {
+      expect(only(shellNotices(state({ team: failed, route }), null))).toMatchObject({
+        id: 'sandbox-failed',
+        tone: 'caution',
+        first: 'Ratchet couldn’t start your sandbox, so team counts can’t load right now.',
+        rest: 'The Workspace still works, and this device keeps its counts. Try again in a few minutes.',
+        action: 'retry',
+        busy: false,
+      });
+    }
+    expect(
+      only(shellNotices(state({ team: { ...failed, retrying: true }, route: 'team' }), null)).busy,
+    ).toBe(true);
+    expect(shellNotices(state({ team: failed, route: 'workspace' }), null)).toEqual([]);
+  });
+
+  test('E13 when the team’s data can’t be reached, and E15 when access is gone, on Team and the Dashboard', () => {
+    expect(
+      only(shellNotices(state({ team: { ...TEAM_QUIET, unreachable: true }, route: 'team' }), null)),
+    ).toMatchObject({
+      id: 'team-unreachable',
+      tone: 'caution',
+      first: 'Ratchet couldn’t reach your team’s data.',
+      rest: 'The Workspace still works, and this device keeps its counts until they can be sent.',
+      action: 'retry',
+    });
+    expect(
+      only(shellNotices(state({ team: TEAM_QUIET, route: 'dashboard', teamData: 'denied' }), null)),
+    ).toMatchObject({
+      id: 'team-denied',
+      first: 'Ratchet couldn’t open your team’s data: you don’t have access to it anymore.',
+      rest: 'Reload Ratchet.',
+      action: 'reload',
+    });
+    expect(
+      ids(
+        shellNotices(
+          state({ team: { ...TEAM_QUIET, unreachable: true }, route: 'workspace' }),
+          null,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test('order: critical, then caution (the cloud’s, E21, E13), then the neutral team notices', () => {
+    const everything = state({
+      route: 'team',
+      cloud: { appCheckBlocked: true, busy: true, paused: false },
+      team: { ...lost, switched: true, sandboxFailed: true, unreachable: true },
+      teamData: 'denied',
+    });
+    expect(ids(shellNotices(everything, null))).toEqual([
+      'app-check',
+      'cloud-busy',
+      'sandbox-failed',
+      'team-unreachable',
+      'team-denied',
+      'membership-lost',
+      'account-switched',
+    ]);
+  });
+});

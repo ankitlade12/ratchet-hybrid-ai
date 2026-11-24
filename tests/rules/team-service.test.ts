@@ -10,7 +10,12 @@ import {
   findInvite,
   INVITE_TTL_MS,
   joinTeam,
+  leaveTeam,
+  listInvites,
+  listMembers,
   readCurrentTeam,
+  removeMember,
+  revokeInvite,
 } from '../../apps/web/src/team/team-service.ts';
 import {
   allowed,
@@ -213,5 +218,164 @@ describe('allowed', () => {
       ),
     ).toBe('already-member');
     expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toEqual(joined);
+  });
+});
+
+// Managing the team (TEAM-02, D-12, Pitfall 9): a lead and a joined agent, as the Team page leaves
+// them after the tracer.
+async function teamWithAgent() {
+  const lead = google(LEAD);
+  const team = await createTeam(lead, LEAD, { name: 'Northwind support', memberName: 'Dana' });
+  const invite = await createInvite(lead, LEAD, team);
+  const agent = google(AGENT);
+  await joinTeam(agent, AGENT, { teamId: team.teamId, code: invite.code, memberName: 'Maya' });
+  return { lead, agent, team, invite };
+}
+
+describe('managing the team: denied', () => {
+  it('an agent cannot list the invites, nor remove anyone', async () => {
+    const { agent, team } = await teamWithAgent();
+    await denied(listInvites(agent, team.teamId));
+    await denied(
+      removeMember(agent, {
+        teamId: team.teamId,
+        uid: LEAD,
+        inviteCode: null,
+        revokeInvite: false,
+      }),
+    );
+  });
+
+  it('a lead cannot leave: the rules keep every lead, and nothing changes', async () => {
+    const { lead, team } = await teamWithAgent();
+    await denied(leaveTeam(lead, LEAD, team.teamId));
+    expect(await read(`teams/${team.teamId}/members/${LEAD}`)).toMatchObject({ role: 'lead' });
+    expect(await read(`users/${LEAD}`)).toMatchObject({ teamId: team.teamId });
+  });
+
+  it('removed with “Also revoke their invite”, the agent can’t rejoin with that code', async () => {
+    const { lead, agent, team, invite } = await teamWithAgent();
+    await allowed(
+      removeMember(lead, {
+        teamId: team.teamId,
+        uid: AGENT,
+        inviteCode: invite.code,
+        revokeInvite: true,
+      }),
+    );
+    await denied(
+      joinTeam(agent, AGENT, { teamId: team.teamId, code: invite.code, memberName: 'Maya' }),
+    );
+    expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toBeNull();
+  });
+});
+
+describe('managing the team: allowed', () => {
+  it('the lead lists the team’s own invites only, newest first', async () => {
+    const { lead, team, invite } = await teamWithAgent();
+    const newer = await createInvite(lead, LEAD, team);
+    const other = await createTeam(google(STRANGER), STRANGER, {
+      name: 'Elsewhere',
+      memberName: 'Eve',
+    });
+    await createInvite(google(STRANGER), STRANGER, other);
+    const listed = await allowed(listInvites(lead, team.teamId));
+    expect(listed.map((entry) => entry.code)).toEqual([newer.code, invite.code]);
+    expect(listed.every((entry) => entry.teamId === team.teamId)).toBe(true);
+  });
+
+  it('every member reads the members, the lead first', async () => {
+    const { agent, team, invite } = await teamWithAgent();
+    const members = await allowed(listMembers(agent, team.teamId));
+    expect(members.map((member) => [member.name, member.role, member.inviteCode])).toEqual([
+      ['Dana', 'lead', null],
+      ['Maya', 'agent', invite.code],
+    ]);
+  });
+
+  it('remove with revoke deletes the member and the invite in one batch', async () => {
+    const { lead, team, invite } = await teamWithAgent();
+    await allowed(
+      removeMember(lead, {
+        teamId: team.teamId,
+        uid: AGENT,
+        inviteCode: invite.code,
+        revokeInvite: true,
+      }),
+    );
+    expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toBeNull();
+    expect(await read(`invites/${invite.code}`)).toBeNull();
+  });
+
+  it('removed without the revoke, the code still works: why the box is checked by default', async () => {
+    const { lead, agent, team, invite } = await teamWithAgent();
+    await removeMember(lead, {
+      teamId: team.teamId,
+      uid: AGENT,
+      inviteCode: invite.code,
+      revokeInvite: false,
+    });
+    expect(await read(`invites/${invite.code}`)).not.toBeNull();
+    expect(
+      await allowed(
+        joinTeam(agent, AGENT, { teamId: team.teamId, code: invite.code, memberName: 'Maya' }),
+      ),
+    ).toBe('joined');
+  });
+
+  it('removing someone already removed, or revoking a code already gone, ends the same with no error', async () => {
+    const { lead, team, invite } = await teamWithAgent();
+    const remove = () =>
+      removeMember(lead, {
+        teamId: team.teamId,
+        uid: AGENT,
+        inviteCode: invite.code,
+        revokeInvite: true,
+      });
+    await allowed(remove());
+    await allowed(remove());
+    await allowed(revokeInvite(lead, invite.code));
+    await allowed(revokeInvite(lead, invite.code));
+    expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toBeNull();
+    expect(await read(`invites/${invite.code}`)).toBeNull();
+  });
+
+  it('an agent who already left is “removed” with no error, and the revoke still lands', async () => {
+    const { lead, agent, team, invite } = await teamWithAgent();
+    await allowed(leaveTeam(agent, AGENT, team.teamId));
+    await allowed(
+      removeMember(lead, {
+        teamId: team.teamId,
+        uid: AGENT,
+        inviteCode: invite.code,
+        revokeInvite: true,
+      }),
+    );
+    expect(await read(`invites/${invite.code}`)).toBeNull();
+  });
+
+  it('the lead’s remove racing the agent’s leave: no member and no error on either side', async () => {
+    const { lead, agent, team, invite } = await teamWithAgent();
+    const [removed, left] = await Promise.allSettled([
+      removeMember(lead, {
+        teamId: team.teamId,
+        uid: AGENT,
+        inviteCode: invite.code,
+        revokeInvite: false,
+      }),
+      leaveTeam(agent, AGENT, team.teamId),
+    ]);
+    expect(removed.status).toBe('fulfilled');
+    expect(left.status).toBe('fulfilled');
+    expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toBeNull();
+    // The agent's pointer went back to their sandbox either way.
+    expect(await read(`users/${AGENT}`)).toMatchObject({ teamId: AGENT });
+  });
+
+  it('an agent leaves: the membership goes and the pointer returns to the sandbox in one batch', async () => {
+    const { agent, team } = await teamWithAgent();
+    await allowed(leaveTeam(agent, AGENT, team.teamId));
+    expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toBeNull();
+    expect(await read(`users/${AGENT}`)).toMatchObject({ teamId: AGENT });
   });
 });

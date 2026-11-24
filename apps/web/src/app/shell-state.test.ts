@@ -559,3 +559,36 @@ describe('what the live root and the service worker report', () => {
     expect(bootFacts.appCheckStuck.value).toBe(false);
   });
 });
+
+// Phase 4 (04-03): the shell carries the team plane's notice state, so every page that reads the
+// shell hands the shared notice function the same T12, T13 and E21 facts.
+describe('the team plane’s notices in the shell (D-14, D-03, D-01)', () => {
+  test('nothing until a plane attaches, then whatever its notices say, live', async () => {
+    const { shell } = await rig();
+    expect(readShell(shell).team).toEqual({
+      lost: null,
+      switched: false,
+      signedInElsewhere: false,
+      sandboxFailed: false,
+      retrying: false,
+      unreachable: false,
+    });
+    const notices = signal({
+      lost: null as { teamId: string; name: string } | null,
+      switched: false,
+      signedInElsewhere: false,
+      sandboxFailed: false,
+      retrying: false,
+      unreachable: false,
+    });
+    shell.attachTeam({ notices });
+    notices.value = { ...notices.value, lost: { teamId: 'TeamAutoId0000000001', name: 'Northwind' } };
+    expect(readShell(shell).team?.lost).toEqual({
+      teamId: 'TeamAutoId0000000001',
+      name: 'Northwind',
+    });
+    // Attached once per page, as the runtime is.
+    shell.attachTeam({ notices: signal({ ...notices.value, switched: true }) });
+    expect(readShell(shell).team?.switched).toBe(false);
+  });
+});
