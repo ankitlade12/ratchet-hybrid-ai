@@ -10,9 +10,11 @@
 // diagnose a denial. A denial is read in Pattern 2's order: a receipt already at the sent seq means
 // the batch committed; a receipt at any other value (or none) re-bases the team's seq and resends at
 // once, never counting toward backoff; a missing membership hands the team's rows to the current
-// team through the plane's fallBackToSandbox (D-14); a row too old is dropped; a chunk above a cap is
-// re-chunked; only repeated denials of a well-formed batch back off, from 30 s doubling to 30
-// minutes, for that team alone.
+// team through the plane's fallBackToSandbox (D-14), but a refused member read counts as missing
+// only while the user's own pointer still reads (App Check refusing the browser, or a session
+// changed elsewhere, refuses both); a row too old is dropped; a chunk above a cap is re-chunked;
+// only repeated denials of a well-formed batch, and refusals that say nothing of the membership,
+// back off, from 30 s doubling to 30 minutes, for that team alone.
 //
 // Rows recorded before any team move to the first current team, and after a uid change the rows of
 // the identity before move to the new user's current team once it is known (D-03, D-06), with a new
@@ -39,7 +41,7 @@ import {
   type TeamDataPort,
   type WriteOp,
 } from '../platform/data-port.ts';
-import { memberPath } from '../team/team-service.ts';
+import { memberPath, refusalIsLoss } from '../team/team-service.ts';
 import {
   asOutboxRow,
   assignUnassigned,
@@ -284,13 +286,20 @@ export function createFlusher(deps: FlusherDeps): Flusher {
     }
   }
 
-  async function isMember(port: TeamDataPort, teamId: string, uid: string): Promise<boolean> {
+  // This uid's membership in the team (D-14). A refused member read means it is gone only while the
+  // user can still read their own pointer (refusalIsLoss, the plane's rule); otherwise App Check or
+  // a session changed in another context refused it, and nothing is known.
+  async function membership(
+    port: TeamDataPort,
+    teamId: string,
+    uid: string,
+  ): Promise<'member' | 'gone' | 'unknown'> {
     try {
-      return (await port.get(memberPath(teamId, uid))) !== null;
+      return (await port.get(memberPath(teamId, uid))) === null ? 'gone' : 'member';
     } catch (error) {
-      if (portCode(error) === DENIED) return false;
-      throw error;
+      if (portCode(error) !== DENIED) throw error;
     }
+    return (await refusalIsLoss(port, uid)) ? 'gone' : 'unknown';
   }
 
   // Pattern 2's diagnosis of a denied batch (or a refused receipt read, with no batch yet).
@@ -305,8 +314,10 @@ export function createFlusher(deps: FlusherDeps): Flusher {
       if (receipt === batch.seq) return { kind: 'committed' };
       if (receipt + 1 !== batch.seq) return { kind: 'rebase', next: receipt + 1 };
     }
-    if (!(await isMember(port, teamId, client.uid))) return { kind: 'not-member' };
-    if (batch === null) return { kind: 'unexplained' };
+    const member = await membership(port, teamId, client.uid);
+    if (member === 'gone') return { kind: 'not-member' };
+    // Refused by App Check or a changed session: the team waits, and nothing of it moves.
+    if (member === 'unknown' || batch === null) return { kind: 'unexplained' };
     if (rowTooOld(batch.hourKey, deps.clock.now())) return { kind: 'too-old' };
     if (!withinCaps(batch.part, batch.sent)) return { kind: 'caps' };
     return { kind: 'unexplained' };

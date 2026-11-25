@@ -59,6 +59,19 @@ async function readable(port: TeamDataPort, path: string): Promise<DocData | nul
   }
 }
 
+// A refusal on the user's own member document is the loss of that membership (D-14) only while the
+// user can still read their own pointer. App Check refusing this browser refuses that read too, and
+// so does Firestore once another context has signed this user out: neither says anything about the
+// membership.
+export async function refusalIsLoss(port: TeamDataPort, uid: string): Promise<boolean> {
+  try {
+    await port.get(userPath(uid));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Makes the user's sandbox, teams/{uid}, unless it exists. Two contexts racing make one: the
 // loser's batch is denied (its member create needs the team not to exist yet), so it reads the
 // team back and succeeds when it is there.

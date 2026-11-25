@@ -4,10 +4,10 @@
 // team plane, and loads no Firebase itself: the flusher asks the plane for its port only when a pass
 // has something to send, and it never blocks the Workspace.
 //
-// The plane's hooks (04-01 defines them, 04-03 fires them): before a new identity, one best-effort
-// pass under the identity still signed in (D-03); after it, a new client ID and the rows still
-// waiting move to the new user's current team (D-03, D-06); a lost membership moves that team's
-// rows to the team current after the fallback, the sandbox (D-14).
+// The plane's hooks (04-01 defines them, 04-03 fires them): before this page switches the identity
+// itself, one best-effort pass under the identity still signed in (D-03); after any new identity, a
+// new client ID and the rows still waiting move to the new user's current team (D-03, D-06); a lost
+// membership moves that team's rows to the team current after the fallback, the sandbox (D-14).
 import { effect, type ReadonlySignal, signal } from '@preact/signals';
 import { POLICY } from '@ratchet/router';
 import type { IDBPDatabase } from 'idb';

@@ -68,6 +68,8 @@ const DAY = 86_400_000;
 type FakeOptions = {
   // The rules' membership check: every team read or write needs teams/{t}/members/{uid}.
   members?: boolean;
+  // Who Auth says is calling. Given, the rules check it: a receipt is created with this uid, and
+  // only this uid's own pointer, users/{uid}, can be read.
   uid?: string;
 };
 
@@ -82,16 +84,20 @@ function fakePort(
   const commits: WriteOp[][] = [];
   const reads: string[] = [];
   const denied = new Set<string>();
+  let lockedOut = false;
   let failNext: 'network' | 'after-commit' | null = null;
   const uid = options.uid ?? UID;
   const checksUid = options.uid !== undefined;
   const teamOf = (path: string) => /^teams\/([^/]+)\//.exec(path)?.[1] ?? null;
   const member = (teamId: string | null) =>
     teamId === null || options.members !== true || docs.has(`teams/${teamId}/members/${uid}`);
+  const ownPointer = (path: string) =>
+    !checksUid || !path.startsWith('users/') || path === `users/${uid}`;
   const port: TeamDataPort = {
     async get(path) {
       reads.push(path);
-      if (!member(teamOf(path))) throw new PortError('permission-denied');
+      if (lockedOut || !member(teamOf(path)) || !ownPointer(path))
+        throw new PortError('permission-denied');
       const data = docs.get(path);
       return data === undefined ? null : ({ ...data } as DocData);
     },
@@ -104,6 +110,7 @@ function fakePort(
         failNext = null;
         throw new PortError('unavailable');
       }
+      if (lockedOut) throw new PortError('permission-denied');
       for (const op of ops) {
         const teamId = teamOf(op.path);
         if (!member(teamId) || (teamId !== null && denied.has(teamId)))
@@ -146,10 +153,15 @@ function fakePort(
     failOnce(kind: 'network' | 'after-commit') {
       failNext = kind;
     },
-    // Every write to the team is refused, whatever it carries (an App Check lockout, a clock far
-    // ahead): a denial the flusher can't explain.
+    // Every write to the team is refused, whatever it carries (a clock far ahead of the rules' hour
+    // window), while reads still answer: a denial the flusher can't explain.
     deny(teamId: string) {
       denied.add(teamId);
+    },
+    // App Check refusing this browser: every read and every write is refused, the user's own
+    // pointer included.
+    lockOut() {
+      lockedOut = true;
     },
   };
 }
@@ -623,6 +635,62 @@ describe('the denied-flush diagnosis (RESEARCH Pattern 2, D-14, D-27)', () => {
       neverSent: 1,
     });
   });
+
+  // Review A CR-01: a refused member read means the membership is gone only while the user can
+  // still read their own pointer, the plane's confirmLost rule. App Check refusing this browser
+  // refuses that read too, and so does Firestore once Auth runs as someone else (another context
+  // signed out or switched accounts while this page still flushes as the uid before).
+  test.each([
+    ['App Check refuses this browser', null, 'locked out'],
+    ['App Check refuses this browser', 3, 'locked out'],
+    ['Auth already runs as another user', null, 'another user'],
+    ['Auth already runs as another user', 3, 'another user'],
+  ] as const)(
+    '%s (cached seq %s): the team backs off, keeps its rows, and no fallback runs',
+    async (_why, cachedSeq, refusal) => {
+      const db = await database();
+      await putRow(db, TEAM, (row) => {
+        row.hours.reviewed = 1;
+        row.hours.neverSent = 1;
+      });
+      if (cachedSeq !== null) {
+        await db.put('meta', {
+          key: CLIENT_KEY,
+          value: { id: CLIENT, uid: UID, seqByTeam: { [TEAM]: cachedSeq } },
+        });
+      }
+      const fake = fakePort(
+        {
+          [receipt(TEAM)]: { uid: UID, seq: 2 },
+          [`teams/${TEAM}/members/${UID}`]: { role: 'agent' },
+          [`users/${UID}`]: { teamId: TEAM },
+        },
+        refusal === 'another user'
+          ? { members: true, uid: 'someoneElse0000000000000001' }
+          : { members: true },
+      );
+      if (refusal === 'locked out') fake.lockOut();
+      let now = Date.UTC(2026, 10, 23, 12);
+      const lost: string[] = [];
+      const f = flusher(db, fake.port, {
+        clock: { now: () => now },
+        currentTeam: () => TEAM,
+        membershipLost: async (teamId) => {
+          lost.push(teamId);
+        },
+      });
+      expect(await f.flushPass()).toEqual({ kind: 'done', batches: 0, failed: 1 });
+      expect(lost).toEqual([]);
+      expect((await outbox(db)).map((row) => [row?.teamId, row?.hours, row?.inflight])).toEqual([
+        [TEAM, expect.objectContaining({ reviewed: 1, neverSent: 1 }), null],
+      ]);
+      // It waits like any denial it can't explain: nothing is read or sent for 30 s.
+      const asked = [fake.reads.length, fake.commits.length];
+      now += BACKOFF_FIRST_MS - 1;
+      expect(await f.flushPass()).toEqual({ kind: 'done', batches: 0, failed: 1 });
+      expect([fake.reads.length, fake.commits.length]).toEqual(asked);
+    },
+  );
 
   test('a well-formed row with a matching receipt and a membership, denied again and again, waits 30 s, 60 s, 120 s, up to 30 minutes', async () => {
     const db = await database();

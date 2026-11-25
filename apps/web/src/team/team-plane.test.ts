@@ -377,6 +377,32 @@ describe('the Google account already had Ratchet (D-03, T13)', () => {
   });
 });
 
+// Review A CR-01: the side panel and the tab share Auth, so a sign-out in another context reaches
+// this page only after Auth already runs as the next user. A pass then could only send the uid
+// before's counts under the new credentials, and every one of them would be refused.
+describe('an identity change made in another context (D-03, D-05)', () => {
+  test('runs no best-effort pass, and the change is still heard and the new sandbox loads', async () => {
+    const { plane, identity } = await start(MAYA, seedAgent);
+    await teamReady(plane, TEAM);
+    const pass = vi.fn(async () => {});
+    plane.beforeIdentityChange(pass);
+    const changes = vi.fn();
+    plane.onIdentityChange(changes);
+    // Another tab signs out: Auth goes to no user, then to that tab's fresh anonymous one.
+    const fresh: SessionUser = {
+      uid: 'otherTabAnon'.padEnd(28, '0'),
+      isAnonymous: true,
+      displayName: null,
+    };
+    identity.set(null);
+    identity.set(fresh);
+    await teamReady(plane, fresh.uid);
+    expect(plane.session.value).toMatchObject({ kind: 'ready', uid: fresh.uid, isAnonymous: true });
+    expect(changes).toHaveBeenCalledWith({ from: MAYA.uid, to: fresh.uid });
+    expect(pass).not.toHaveBeenCalled();
+  });
+});
+
 describe('E21: the sandbox that couldn’t start', () => {
   test('a failed sign-in reads as sandboxFailed, and “Try again” reports retrying while it runs', async () => {
     count += 1;

@@ -42,6 +42,7 @@ import {
   parseMember,
   parseStoredTeam,
   readCurrentTeam,
+  refusalIsLoss,
   SANDBOX_NAME,
   sortInvites,
   sortMembers,
@@ -96,7 +97,9 @@ export type TeamPlane = {
   onMembershipLost(listener: (team: CurrentTeam) => void): () => void;
   // The session's uid changed (another context signed in or out, D-03, D-05).
   onIdentityChange(listener: (change: IdentityChange) => void): () => void;
-  // Runs before the plane takes a new identity (a best-effort flush, D-03).
+  // Runs before this page switches the identity itself (the Google account that already had
+  // Ratchet, signing out) and before it leaves a team: a best-effort flush, D-03. A switch made in
+  // another context reaches this page after Auth changed, so none runs for it.
   beforeIdentityChange(handler: () => Promise<void>): () => void;
   // "Sign in with Google" (D-02, D-03). Call it first in the click's handler: its first call is
   // linkWithPopup, before any await, so the popup keeps the gesture. Linked in place, the uid and
@@ -162,8 +165,6 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
   // Identity changes run one at a time, and each new uid is taken once: the plane's own switch
   // (D-03) and the ID-token event that follows it are one change.
   let identityQueue: Promise<void> = Promise.resolve();
-  // The best-effort pass already ran for the switch under way.
-  let preFlushed = false;
   // The team this page is leaving: its member document's deletion is no lost membership.
   let leaving: string | null = null;
   // This page's own Google link is under way: its ID-token event is no pickup.
@@ -279,8 +280,10 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
     }
   }
 
-  // Takes a new uid: the pass first (unless it already ran), then the session, the identity
-  // listeners and the new uid's team (its pointer, or a new sandbox).
+  // Takes a new uid: the session, the identity listeners and the new uid's team (its pointer, or a
+  // new sandbox). No pass runs here: Auth already runs as the new user. This page's own switches
+  // (linkGoogle, signOut) ran theirs before Auth changed, and a pass for a switch made in another
+  // context could only send the uid before's counts under the new credentials, to be refused.
   async function adopt(from: TeamBackend, user: SessionUser): Promise<void> {
     const before = readyUid();
     if (before === null) return;
@@ -288,9 +291,6 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       setReady(user);
       return;
     }
-    const flushed = preFlushed;
-    preFlushed = false;
-    if (!flushed) await beforeNewIdentity();
     setReady(user);
     current.value = null;
     for (const listener of identityChanged) listener({ from: before, to: user.uid });
@@ -420,12 +420,7 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
   // A refusal on the member document: the membership is gone if the user can still read their own
   // pointer (App Check is fine); otherwise the refusal is App Check's or the session's, not D-14.
   async function confirmLost(port: TeamDataPort, uid: string, teamId: string): Promise<void> {
-    try {
-      await port.get(userPath(uid));
-    } catch {
-      return;
-    }
-    await fallBackToSandbox(teamId);
+    if (await refusalIsLoss(port, uid)) await fallBackToSandbox(teamId);
   }
 
   // The member document and the pointer, watched while a session exists (D-04, D-13, D-14): a
@@ -600,10 +595,7 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
         return Promise.reject(new PortError('auth/no-current-user'));
       }
       linking = true;
-      return linkWithGoogle(from.auth, async () => {
-        await beforeNewIdentity();
-        preFlushed = true;
-      })
+      return linkWithGoogle(from.auth, beforeNewIdentity)
         .finally(() => {
           linking = false;
         })
@@ -678,20 +670,15 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       if (from === null || readyUid() === null) throw new PortError('auth/no-current-user');
       if (options.clearBank !== undefined) await options.clearBank();
       await beforeNewIdentity();
-      preFlushed = true;
+      await from.auth.signOut();
+      // The fresh anonymous session is this page's own: no peer to wait for.
       try {
-        await from.auth.signOut();
-        // The fresh anonymous session is this page's own: no peer to wait for.
-        try {
-          await deps.db.delete('meta', ANON_MARKER_KEY);
-        } catch (error) {
-          deps.report('anonymous marker clear', error);
-        }
-        const user = await ensureAnonymousSession(sessionSeams(from));
-        await changeIdentity(from, user);
-      } finally {
-        preFlushed = false;
+        await deps.db.delete('meta', ANON_MARKER_KEY);
+      } catch (error) {
+        deps.report('anonymous marker clear', error);
       }
+      const user = await ensureAnonymousSession(sessionSeams(from));
+      await changeIdentity(from, user);
     },
   };
 }
