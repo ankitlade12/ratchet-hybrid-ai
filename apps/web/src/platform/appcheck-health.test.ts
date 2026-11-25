@@ -120,22 +120,59 @@ describe('after an online boot', () => {
 // online reads App Check's answer once, and a refusal raises E1/E14 as a refused cloud call would
 // (seen live on 2026-11-24: a refused browser's dashboard said "Loading your team's counts…" forever).
 describe('a refusal at an online boot (D-21, E1, E14)', () => {
-  const failure = (code: string) => Object.assign(new Error('kettle'), { code });
+  // App Check's FirebaseError: its code, and for an exchange that answered, the HTTP status in
+  // customData.httpStatus (@firebase/app-check's fetch-status-error, initial-throttle, throttled).
+  const failure = (code: string, httpStatus?: number) =>
+    Object.assign(new Error('kettle'), {
+      code,
+      customData: httpStatus === undefined ? {} : { httpStatus },
+    });
 
-  test.each([
-    'appCheck/fetch-status-error',
-    'appCheck/initial-throttle',
-    'appCheck/throttled',
-    'appCheck/recaptcha-error',
-  ])('%s is a refusal', async (code) => {
+  async function refused(error: unknown): Promise<boolean> {
     const onRefused = vi.fn();
     watchAppCheckRefusal({
       bootedOffline: false,
-      getToken: () => Promise.reject(failure(code)),
+      getToken: () => Promise.reject(error),
       onRefused,
     });
     await vi.advanceTimersByTimeAsync(0);
-    expect(onRefused).toHaveBeenCalledTimes(1);
+    return onRefused.mock.calls.length > 0;
+  }
+
+  test.each([
+    ['appCheck/fetch-status-error', 403],
+    ['appCheck/fetch-status-error', 401],
+    ['appCheck/initial-throttle', 403],
+    ['appCheck/initial-throttle', 401],
+    ['appCheck/throttled', 403],
+    ['appCheck/throttled', 401],
+  ])('%s after HTTP %i is a refusal', async (code, status) => {
+    expect(await refused(failure(code, status))).toBe(true);
+  });
+
+  test('appCheck/recaptcha-error is a refusal: reCAPTCHA can’t load, and a reload is the advice', async () => {
+    expect(await refused(failure('appCheck/recaptcha-error'))).toBe(true);
+  });
+
+  // Review A WR-04: App Check throttles any status but 200. A 5xx or a 429 backs off and recovers
+  // on its own, so it must not mark the page blocked for its whole life.
+  test.each([
+    ['appCheck/fetch-status-error', 503],
+    ['appCheck/fetch-status-error', 429],
+    ['appCheck/initial-throttle', 500],
+    ['appCheck/initial-throttle', 503],
+    ['appCheck/initial-throttle', 429],
+    ['appCheck/throttled', 503],
+    ['appCheck/throttled', 429],
+  ])('%s after HTTP %i is no refusal: it passes', async (code, status) => {
+    expect(await refused(failure(code, status))).toBe(false);
+  });
+
+  test('a throttle that carries no status is no refusal', async () => {
+    expect(await refused(failure('appCheck/throttled'))).toBe(false);
+    expect(
+      await refused(Object.assign(new Error('kettle'), { code: 'appCheck/initial-throttle' })),
+    ).toBe(false);
   });
 
   test('a token, a network failure or any other error is not', async () => {
@@ -143,6 +180,7 @@ describe('a refusal at an online boot (D-21, E1, E14)', () => {
     for (const getToken of [
       () => Promise.resolve({ token: 'unread' }),
       () => Promise.reject(failure('appCheck/fetch-network-error')),
+      () => Promise.reject(failure('appCheck/fetch-network-error', 403)),
       () => Promise.reject(new Error('kettle')),
     ]) {
       watchAppCheckRefusal({ bootedOffline: false, getToken, onRefused });

@@ -58,18 +58,33 @@ export function watchAppCheckAfterOfflineBoot(options: AppCheckWatchOptions): ()
   };
 }
 
-// App Check refusing this browser (D-21, with Firestore enforced): the exchange answered 403 and
-// App Check then throttles for a day, or reCAPTCHA never loaded. Cloud calls report it themselves
-// (E1), but Team and the Dashboard make none, so their reads would wait in silence (seen live on
-// 2026-11-24: "Loading your team's counts…" for good). A page that booted online reads getToken
-// once, and a refusal raises E1, and on those pages E14, as a refused cloud call would. A network
-// failure is no refusal: the offline notices cover it. The token itself is dropped unread.
-const REFUSALS = new Set([
+// App Check refusing this browser (D-21, with Firestore enforced): the exchange answered 401 or 403
+// (after a 403 App Check throttles for a day), or reCAPTCHA never loaded. Cloud calls report it
+// themselves (E1), but Team and the Dashboard make none, so their reads would wait in silence (seen
+// live on 2026-11-24: "Loading your team's counts…" for good). A page that booted online reads
+// getToken once, and a refusal raises E1, and on those pages E14, as a refused cloud call would.
+// App Check throttles after any status but 200, so a failed exchange or a throttle is a refusal only
+// by the status its error keeps in customData.httpStatus: a 5xx or a 429 backs off and recovers on
+// its own (review A WR-04). A network failure is no refusal either: the offline notices cover it.
+// The token itself is dropped unread.
+const EXCHANGE_FAILURES = new Set([
   'appCheck/fetch-status-error',
   'appCheck/initial-throttle',
   'appCheck/throttled',
-  'appCheck/recaptcha-error',
 ]);
+
+// App Check's FirebaseError: its code, and for an exchange that answered, the HTTP status.
+type AppCheckFailure = { code?: unknown; customData?: { httpStatus?: unknown } | null };
+
+function isRefusal(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, customData } = error as AppCheckFailure;
+  if (code === 'appCheck/recaptcha-error') return true;
+  const status = customData?.httpStatus;
+  return (
+    typeof code === 'string' && EXCHANGE_FAILURES.has(code) && (status === 401 || status === 403)
+  );
+}
 
 export type AppCheckRefusalOptions = {
   bootedOffline: boolean;
@@ -82,9 +97,7 @@ export function watchAppCheckRefusal(options: AppCheckRefusalOptions): void {
   options.getToken().then(
     () => {},
     (error: unknown) => {
-      const code =
-        typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
-      if (typeof code === 'string' && REFUSALS.has(code)) options.onRefused();
+      if (isRefusal(error)) options.onRefused();
     },
   );
 }
