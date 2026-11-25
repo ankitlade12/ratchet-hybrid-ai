@@ -388,14 +388,27 @@ export async function listInvites(port: TeamDataPort, teamId: string): Promise<T
   return sortInvites(entries.flatMap((entry) => parseInvite(entry.id, entry.data) ?? []));
 }
 
+// A target of a refused delete, read again: still there, gone, or refused to this user.
+async function readBack(port: TeamDataPort, path: string): Promise<'there' | 'gone' | 'refused'> {
+  try {
+    return (await port.get(path)) === null ? 'gone' : 'there';
+  } catch (error) {
+    if (portCode(error) === 'permission-denied') return 'refused';
+    throw error;
+  }
+}
+
 // Deletes as one batch, made idempotent (TEAM-02's edges): the rules read the document a delete
 // removes, so deleting one that is already gone is refused. A refused batch reads each target again
 // and sends only what is still there, with the rest of the batch; when every target is gone, it is
-// done. A refusal with every target still there is real, and is thrown.
+// done. A refusal with every target still there is real, and is thrown. So is a refused read-back
+// (review A CR-02): App Check or a changed session may have refused it, and then nothing is known to
+// be gone, unless `refusedIsGone` says this refusal means it is.
 async function deleteIdempotent(
   port: TeamDataPort,
   paths: readonly string[],
   rest: readonly WriteOp[] = [],
+  refusedIsGone: () => Promise<boolean> = async () => false,
 ): Promise<void> {
   const ops = (targets: readonly string[]): WriteOp[] => [
     ...targets.map((path): WriteOp => ({ op: 'delete', path })),
@@ -408,7 +421,9 @@ async function deleteIdempotent(
     if (portCode(error) !== 'permission-denied') throw error;
     const left: string[] = [];
     for (const path of paths) {
-      if ((await readable(port, path)) !== null) left.push(path);
+      const target = await readBack(port, path);
+      if (target === 'refused' && !(await refusedIsGone())) throw error;
+      if (target === 'there') left.push(path);
     }
     if (left.length === paths.length) throw error;
     if (left.length === 0 && rest.length === 0) return;
@@ -435,7 +450,10 @@ export async function revokeInvite(port: TeamDataPort, code: string): Promise<vo
 
 // An agent leaves (D-12): their member document goes and their pointer goes back to the sandbox, in
 // one batch. If the lead removed them meanwhile, the pointer still moves and nothing fails (TEAM-02's
-// race). A lead can't leave: the rules keep every lead's membership.
+// race): the member document they can no longer read counts as gone while their own pointer still
+// reads (refusalIsLoss). A lead can't leave: the rules keep every lead's membership.
 export async function leaveTeam(port: TeamDataPort, uid: string, teamId: string): Promise<void> {
-  await deleteIdempotent(port, [memberPath(teamId, uid)], [pointerTo(uid, uid)]);
+  await deleteIdempotent(port, [memberPath(teamId, uid)], [pointerTo(uid, uid)], () =>
+    refusalIsLoss(port, uid),
+  );
 }
