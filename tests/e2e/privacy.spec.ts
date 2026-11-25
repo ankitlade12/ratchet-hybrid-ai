@@ -563,10 +563,12 @@ test.describe('the visitor’s own case', () => {
           ? { uid: 'anonVisitor'.padEnd(28, '0'), isAnonymous: true, displayName: null }
           : { uid: 'googleVisitor'.padEnd(28, '0'), isAnonymous: false, displayName: 'Dana W.' },
     });
-    // The Team page starts the plane, which records the kind of session.
+    // The Team page starts the plane, which records the kind of session. The plane starts after
+    // the first paint, which under the full parallel suite took longer than poll's default 5 s once
+    // (2026-11-24's Phase 4 regression), so this waits up to 15 s.
     await page.goto('/app/team');
     await expect(page.getByRole('heading', { name: 'Team', level: 1 })).toBeVisible();
-    await expect.poll(() => keptKind(page)).toBe(identity);
+    await expect.poll(() => keptKind(page), { timeout: 15_000 }).toBe(identity);
     await page.goto(PRIVACY);
     await expect(table(page)).toBeVisible();
   }
