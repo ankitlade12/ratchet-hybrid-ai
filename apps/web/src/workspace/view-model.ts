@@ -329,6 +329,15 @@ function withCloud(view: WorkspaceView, kind: SendKind, change: Partial<CloudVie
   return { ...view, cloud: { ...view.cloud, [kind]: { ...cloudOf(view, kind), ...change } } };
 }
 
+// A cloud call that was sent and has no outcome yet.
+const SENT: CloudView = {
+  sent: true,
+  done: false,
+  latencyMs: null,
+  timeoutMs: null,
+  unavailable: null,
+};
+
 // The answer's chips and fields once it is final.
 function finalChips(answer: TriageAnswer): Record<ChipKey, ChipState> {
   return {
@@ -490,7 +499,10 @@ function reduceEvent(view: WorkspaceView, event: TicketEvent): WorkspaceView {
       };
     }
     case 'cloud.send':
-      return withCloud(view, event.kind, { sent: true });
+      // A draft's call starts over at each send (the router sends a stalled one once more, and a
+      // Retry or a Regenerate sends again): the call before it is not this one's outcome. Triage is
+      // sent again too, but its receipts read the timeout of the call that came first.
+      return withCloud(view, event.kind, event.kind === 'draft' ? SENT : { sent: true });
     case 'cloud.done':
       return withCloud(view, event.kind, { done: true, latencyMs: event.latencyMs });
     case 'cloud.timeout':

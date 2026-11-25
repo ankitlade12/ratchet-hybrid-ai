@@ -15,7 +15,7 @@ import {
   unavailableText,
 } from './draft-card.tsx';
 import { stripItems } from './strip-items.ts';
-import { deviceVerified, offlineAnswer, TRUSTED } from './test-views.ts';
+import { cloudAnswered, deviceVerified, offlineAnswer, TRUSTED } from './test-views.ts';
 
 const OPEN: DraftCloudState = { online: true, appCheckBlocked: false, busy: false, paused: false };
 const started = (
@@ -100,6 +100,53 @@ describe('the states and what blocks Copy and Regenerate (W11)', () => {
     expect(unavailableText('too_long_for_device')).toMatchObject({
       body: 'The ticket is too long for Nano’s draft limit.',
       retryBlocked: 'Nano can’t draft a ticket this long.',
+    });
+  });
+
+  // The router sends a cloud draft that stalled once more (D-42): its log reads cloud.timeout and then
+  // a second cloud.send, with no draft.unavailable between. Only draft.unavailable makes the card
+  // say "Draft unavailable", so the card keeps drafting through the second send and says it only
+  // when the router does, once the second send has failed too.
+  test('a stalled cloud draft that is sent again keeps drafting, and reads unavailable only when the router ends it', () => {
+    const send: TicketEventBody = { type: 'cloud.send', kind: 'draft', promptHash: 'h-draft' };
+    const stall: TicketEventBody = { type: 'cloud.timeout', kind: 'draft', deadlineMs: 10_000 };
+    const text: TicketEventBody = { type: 'draft.delta', text: 'Hi [customer name],' };
+    const drafted: TicketEventBody[] = [
+      { type: 'cloud.done', kind: 'draft', latencyMs: 2_500 },
+      done('cloud'),
+    ];
+    const drafting = [started('cloud'), send, stall, send];
+
+    // At every step from the start through the second send, there is a draft in progress.
+    for (let step = 1; step <= drafting.length; step += 1) {
+      const view = cloudAnswered({ extra: drafting.slice(0, step) });
+      expect(view.draft?.unavailable, `after event ${step}`).toBeNull();
+      expect(draftCardState(view), `after event ${step}`).toEqual({ kind: 'starting' });
+      expect(draftLine1(view, false)).toEqual({
+        dot: 'cloud',
+        text: 'Gemini is drafting in the cloud…',
+      });
+    }
+    // The second send's text streams, and its draft completes.
+    expect(draftCardState(cloudAnswered({ extra: [...drafting, text] }))).toEqual({
+      kind: 'streaming',
+    });
+    expect(draftCardState(cloudAnswered({ extra: [...drafting, text, ...drafted] }))).toEqual({
+      kind: 'done',
+    });
+    // Both sends stalled: the router says so, and only then is the draft unavailable.
+    const ended = cloudAnswered({
+      extra: [
+        ...drafting,
+        stall,
+        { type: 'draft.unavailable', reason: 'cloud_timeout', error: null },
+      ],
+    });
+    expect(draftCardState(ended)).toEqual({ kind: 'unavailable', reason: 'cloud_timeout' });
+    expect(unavailableText('cloud_timeout')).toEqual({
+      title: 'Draft unavailable',
+      body: 'Gemini didn’t finish the draft in time.',
+      retryBlocked: null,
     });
   });
 

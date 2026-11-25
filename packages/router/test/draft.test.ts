@@ -72,6 +72,8 @@ type DraftCall = {
   // The call settles only this long after it starts (or never, with Infinity), sending nothing.
   hangMs?: number;
   finishReason?: string;
+  // The call goes on after the router aborted it, as an SDK that ignores the signal would.
+  ignoreAbort?: boolean;
 };
 
 type RigOptions = {
@@ -85,7 +87,9 @@ type RigOptions = {
   // How long each triage device call takes, in virtual milliseconds.
   deviceMs?: number;
   draftDevice?: DraftCall;
-  draftCloud?: DraftCall;
+  // A list scripts each cloud draft call in turn, so the second is the router sending a draft once
+  // more; a call past the end of the list is a bug in the test.
+  draftCloud?: DraftCall | DraftCall[];
   // Code review IN-03: the availability probe waits for this first, so something can happen
   // between the router's zombie check and its lane request.
   probeGate?: () => Promise<void>;
@@ -125,7 +129,17 @@ function draftRig(options: RigOptions = {}) {
   const calls: CallLog[] = [];
   const settings = { ...options, online: options.online ?? true };
   let onDeviceCall: ((call: CallLog) => void) | null = null;
+  let cloudDraftCalls = 0;
   const hash = async (text: string) => createHash('sha256').update(text).digest('hex');
+
+  // The scripted draft for the next cloud draft call: the one script every time, or the next in a list.
+  function cloudDraftScript(): DraftCall | undefined {
+    const script = settings.draftCloud;
+    if (!Array.isArray(script)) return script;
+    const call = script[cloudDraftCalls];
+    cloudDraftCalls += 1;
+    return call;
+  }
 
   async function draftCall(
     call: DraftCall | undefined,
@@ -133,20 +147,21 @@ function draftRig(options: RigOptions = {}) {
     io: Parameters<ModelAdapter['generate']>[1],
   ) {
     if (call === undefined) throw new Error(`no ${request.tier} draft scripted`);
+    const signal = call.ignoreAbort === true ? undefined : io.signal;
     if (call.hangMs !== undefined) {
       await (Number.isFinite(call.hangMs)
-        ? clock.sleep(call.hangMs, io.signal)
+        ? clock.sleep(call.hangMs, signal)
         : new Promise<never>(() => {}));
     }
     if (call.error !== undefined) {
-      await clock.sleep(call.firstDelayMs ?? 1, io.signal);
+      await clock.sleep(call.firstDelayMs ?? 1, signal);
       throw new ModelCallError(call.error);
     }
     let elapsed = 0;
     let firstTextMs: number | null = null;
     for (const [index, piece] of pieces(call.text, call.chunks ?? 1).entries()) {
       const delay = index === 0 ? (call.firstDelayMs ?? 1) : (call.delayMs ?? 1);
-      await clock.sleep(delay, io.signal);
+      await clock.sleep(delay, signal);
       elapsed += delay;
       firstTextMs ??= elapsed;
       io.onText?.(piece, elapsed);
@@ -182,7 +197,7 @@ function draftRig(options: RigOptions = {}) {
       if (request.task === 'draft') {
         if (request.tier === 'cloud') expect(io.permit?.kind).toBe('draft');
         return draftCall(
-          request.tier === 'device' ? settings.draftDevice : settings.draftCloud,
+          request.tier === 'device' ? settings.draftDevice : cloudDraftScript(),
           request,
           io,
         );
@@ -706,6 +721,8 @@ describe('a device draft that fails (D-09)', () => {
 });
 
 describe('cloud draft deadlines (D-42)', () => {
+  // The one script serves every cloud draft call, so the second send stalls too: the whole sequence
+  // of a stalled draft is pinned under "a stalled cloud draft is sent once more", below.
   test('no text 10 s after it was sent is a cloud timeout', async () => {
     const r = draftRig({
       trustGate: true,
@@ -715,12 +732,6 @@ describe('cloud draft deadlines (D-42)', () => {
     await r.triage(a);
     const from = r.events.length;
     await r.draft(a);
-    expect(r.types('T', from)).toEqual([
-      'draft.started',
-      'cloud.send',
-      'cloud.timeout',
-      'draft.unavailable',
-    ]);
     const [send] = r.of('cloud.send', 'T', from);
     const [timeout] = r.of('cloud.timeout', 'T', from);
     expect(timeout).toMatchObject({ kind: 'draft', deadlineMs: DRAFT_CLOUD_FIRST_TEXT_MS });
@@ -728,8 +739,12 @@ describe('cloud draft deadlines (D-42)', () => {
     expect(r.of('draft.unavailable', 'T', from)).toMatchObject([
       { reason: 'cloud_timeout', error: null },
     ]);
-    // Written ahead: the timed-out draft still reads as sent.
-    expect((await r.tickets.sends('T')).map((entry) => entry.kind)).toEqual(['triage', 'draft']);
+    // Written ahead: a timed-out draft still reads as sent, each of its two sends.
+    expect((await r.tickets.sends('T')).map((entry) => entry.kind)).toEqual([
+      'triage',
+      'draft',
+      'draft',
+    ]);
   });
 
   // Code review WR-05: a draft that came back cut off at the output cap, or empty, says nothing
@@ -804,6 +819,281 @@ describe('cloud draft deadlines (D-42)', () => {
     expect((timeout?.at ?? 0) - (send?.at ?? 0)).toBe(DRAFT_CLOUD_DEADLINE_MS);
     expect(r.types('T', from).at(-1)).toBe('draft.unavailable');
     expect(r.of('draft.done', 'T', from)).toEqual([]);
+  });
+});
+
+// Phase 4 close: measured live, about 1 in 5 cloud calls stalls with no response for 8 s or more,
+// and the same request sent again answers in about 2.5 s. A cloud draft that got no text by
+// DRAFT_CLOUD_FIRST_TEXT_MS is sent once more, under the same permit, Local only and revision
+// checks and the same write-ahead entry as the first send. Every other way a draft can end is as it
+// was, and while it is sent again the draft says nothing, so the card never reads "unavailable".
+describe('a stalled cloud draft is sent once more (D-42)', () => {
+  const STALL: DraftCall = { text: CLOUD_DRAFT, firstDelayMs: DRAFT_CLOUD_FIRST_TEXT_MS + 2_000 };
+  const cloudDrafts = (r: Rig) =>
+    r.calls.filter((call) => call.task === 'draft' && call.tier === 'cloud').length;
+  const draftSends = async (r: Rig) =>
+    (await r.tickets.sends('T')).filter((entry) => entry.kind === 'draft').length;
+
+  test('no text by 10 s and the second send answers: the draft completes, and says nothing of the stall but its timeout', async () => {
+    const r = draftRig({ trustGate: true, draftCloud: [STALL, { text: CLOUD_DRAFT, chunks: 2 }] });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+
+    expect(r.types('T', from)).toEqual([
+      'draft.started',
+      'cloud.send',
+      'cloud.timeout',
+      'cloud.send',
+      'draft.delta',
+      'draft.delta',
+      'cloud.done',
+      'draft.done',
+    ]);
+    const [first, second] = r.of('cloud.send', 'T', from);
+    const [timeout] = r.of('cloud.timeout', 'T', from);
+    expect(timeout).toMatchObject({ kind: 'draft', deadlineMs: DRAFT_CLOUD_FIRST_TEXT_MS });
+    expect((timeout?.at ?? 0) - (first?.at ?? 0)).toBe(DRAFT_CLOUD_FIRST_TEXT_MS);
+    expect(second).toMatchObject({ kind: 'draft', promptHash: first?.promptHash });
+    expect(r.of('draft.started', 'T', from)).toMatchObject([{ tier: 'cloud', reason: 'auto' }]);
+    expect(
+      r
+        .of('draft.delta', 'T', from)
+        .map((delta) => delta.text)
+        .join(''),
+    ).toBe(CLOUD_DRAFT);
+    expect(r.of('draft.done', 'T', from)).toMatchObject([{ tier: 'cloud', text: CLOUD_DRAFT }]);
+    expect((await r.tickets.loadState('T'))?.draft).toMatchObject({
+      tier: 'cloud',
+      reason: 'auto',
+      text: CLOUD_DRAFT,
+    });
+    // Each send was permitted and written ahead: the ledger reads two drafts sent.
+    expect(cloudDrafts(r)).toBe(2);
+    expect(r.permits.filter((permit) => permit.kind === 'draft')).toHaveLength(2);
+    expect((await r.tickets.sends('T')).map((entry) => entry.kind)).toEqual([
+      'triage',
+      'draft',
+      'draft',
+    ]);
+  });
+
+  test('no text from the second send either: the draft ends as a lone stall always did, after one more send and never a third', async () => {
+    const r = draftRig({ trustGate: true, draftCloud: [STALL, STALL, { text: CLOUD_DRAFT }] });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+
+    expect(r.types('T', from)).toEqual([
+      'draft.started',
+      'cloud.send',
+      'cloud.timeout',
+      'cloud.send',
+      'cloud.timeout',
+      'draft.unavailable',
+    ]);
+    const sends = r.of('cloud.send', 'T', from);
+    const timeouts = r.of('cloud.timeout', 'T', from);
+    expect(timeouts).toMatchObject([
+      { kind: 'draft', deadlineMs: DRAFT_CLOUD_FIRST_TEXT_MS },
+      { kind: 'draft', deadlineMs: DRAFT_CLOUD_FIRST_TEXT_MS },
+    ]);
+    // The second send has its own first-text deadline, from its own start.
+    expect((timeouts[1]?.at ?? 0) - (sends[1]?.at ?? 0)).toBe(DRAFT_CLOUD_FIRST_TEXT_MS);
+    expect(r.of('draft.unavailable', 'T', from)).toMatchObject([
+      { reason: 'cloud_timeout', error: null },
+    ]);
+    expect(cloudDrafts(r)).toBe(2);
+    // Written ahead: each of the two sends reads as sent.
+    expect((await r.tickets.sends('T')).map((entry) => entry.kind)).toEqual([
+      'triage',
+      'draft',
+      'draft',
+    ]);
+
+    // The manual Retry draft is still there, and it is a send of its own.
+    const retried = r.events.length;
+    await r.draft(a, 'retry');
+    expect(r.of('draft.done', 'T', retried)).toMatchObject([{ tier: 'cloud', text: CLOUD_DRAFT }]);
+    expect(cloudDrafts(r)).toBe(3);
+  });
+
+  test('text by 10 s but not done by 30 s is not sent again: the draft had begun', async () => {
+    const r = draftRig({
+      trustGate: true,
+      draftCloud: [
+        { text: CLOUD_DRAFT, chunks: 10, firstDelayMs: 1_000, delayMs: 5_000 },
+        { text: CLOUD_DRAFT },
+      ],
+    });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+
+    const types = r.types('T', from);
+    expect(types.slice(0, 2)).toEqual(['draft.started', 'cloud.send']);
+    expect(types.slice(-2)).toEqual(['cloud.timeout', 'draft.unavailable']);
+    expect(types.filter((type) => type === 'cloud.send')).toHaveLength(1);
+    expect(r.of('cloud.timeout', 'T', from)).toMatchObject([
+      { kind: 'draft', deadlineMs: DRAFT_CLOUD_DEADLINE_MS },
+    ]);
+    expect(r.of('draft.unavailable', 'T', from)).toMatchObject([{ reason: 'cloud_timeout' }]);
+    expect(r.of('draft.done', 'T', from)).toEqual([]);
+    expect(cloudDrafts(r)).toBe(1);
+    expect(await draftSends(r)).toBe(1);
+  });
+
+  test.each([
+    [
+      'a call that failed',
+      {
+        text: '',
+        error: {
+          tier: 'cloud',
+          name: 'FirebaseError',
+          code: 'fetch-error',
+          status: 503,
+          message: 'unavailable',
+        },
+      },
+    ],
+    ['a draft cut off at the output cap', { text: CLOUD_DRAFT, finishReason: 'MAX_TOKENS' }],
+    ['a draft that came back empty', { text: '  ' }],
+  ] as const)('%s is not sent again', async (_name, failing) => {
+    const r = draftRig({ trustGate: true, draftCloud: [failing, { text: CLOUD_DRAFT }] });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+
+    expect(r.of('cloud.timeout', 'T', from)).toEqual([]);
+    expect(r.of('draft.unavailable', 'T', from)).toMatchObject([{ reason: 'cloud_unavailable' }]);
+    expect(r.of('draft.done', 'T', from)).toEqual([]);
+    expect(r.of('cloud.send', 'T', from)).toHaveLength(1);
+    expect(cloudDrafts(r)).toBe(1);
+    expect(await draftSends(r)).toBe(1);
+  });
+
+  test('a first call that ignores the abort and sends text late never joins the second send’s draft', async () => {
+    const STALE = 'Text from the send that was given up on. ';
+    const r = draftRig({
+      trustGate: true,
+      draftCloud: [
+        { text: STALE, firstDelayMs: DRAFT_CLOUD_FIRST_TEXT_MS + 2_000, ignoreAbort: true },
+        { text: CLOUD_DRAFT, chunks: 4, firstDelayMs: 500, delayMs: 3_000 },
+      ],
+    });
+    const a = r.router();
+    await r.triage(a);
+    const from = r.events.length;
+    await r.draft(a);
+
+    // The stale text arrives at 12 s, between the second send's first and second pieces.
+    expect(
+      r
+        .of('draft.delta', 'T', from)
+        .map((delta) => delta.text)
+        .join(''),
+    ).toBe(CLOUD_DRAFT);
+    expect(r.of('draft.done', 'T', from)).toMatchObject([{ text: CLOUD_DRAFT }]);
+    expect(r.of('draft.unavailable', 'T', from)).toEqual([]);
+  });
+
+  describe('it is not sent again when the second send could not be made', () => {
+    // The first send stalls; 5 s into the stall `change` happens; the second send is never made, and
+    // the draft ends exactly as a lone stall did: the timeout, then unavailable.
+    async function stalledAnd(
+      change: (r: Rig, a: Router) => Promise<unknown>,
+      options: RigOptions = {},
+    ) {
+      const r = draftRig({
+        trustGate: true,
+        draftCloud: [STALL, { text: CLOUD_DRAFT }],
+        ...options,
+      });
+      const a = r.router();
+      await r.triage(a);
+      const from = r.events.length;
+      const drafting = a.draft('T', { reason: 'auto' }, r.sink);
+      await r.clock.runUntil(r.clock.sleep(5_000));
+      await change(r, a);
+      await r.clock.runUntil(drafting);
+      return { r, from };
+    }
+
+    async function endedAsAStall(r: Rig, from: number) {
+      expect(r.types('T', from)).toEqual([
+        'draft.started',
+        'cloud.send',
+        'cloud.timeout',
+        'draft.unavailable',
+      ]);
+      expect(r.of('cloud.timeout', 'T', from)).toMatchObject([
+        { kind: 'draft', deadlineMs: DRAFT_CLOUD_FIRST_TEXT_MS },
+      ]);
+      expect(r.of('draft.unavailable', 'T', from)).toMatchObject([
+        { reason: 'cloud_timeout', error: null },
+      ]);
+      expect(cloudDrafts(r)).toBe(1);
+    }
+
+    test.each([
+      ['this router', (r: Rig, a: Router) => r.clock.runUntil(a.makeLocalOnly('T', r.sink))],
+      ['another router', (r: Rig) => r.clock.runUntil(r.router().makeLocalOnly('T', r.sink))],
+    ])('Local only turned on during the stall, from %s', async (_name, change) => {
+      const { r, from } = await stalledAnd(change);
+      await endedAsAStall(r, from);
+      // Nothing more was written or permitted for the ticket's text.
+      expect(await draftSends(r)).toBe(1);
+      expect(r.permits.filter((permit) => permit.kind === 'draft')).toHaveLength(1);
+    });
+
+    test('going offline during the stall', async () => {
+      const { r, from } = await stalledAnd(async (rig) => {
+        rig.settings.online = false;
+      });
+      await endedAsAStall(r, from);
+      expect(await draftSends(r)).toBe(1);
+    });
+
+    test('a newer triage of the ticket during the stall: the superseded draft says nothing more', async () => {
+      const { r, from } = await stalledAnd((rig, a) =>
+        rig.triage(a, { text: 'Where is my parcel? It is a week late.' }),
+      );
+      expect(r.of('cloud.timeout', 'T', from)).toEqual([]);
+      expect(r.of('draft.unavailable', 'T', from)).toEqual([]);
+      expect(r.of('draft.done', 'T', from)).toEqual([]);
+      expect(cloudDrafts(r)).toBe(1);
+      expect(await draftSends(r)).toBe(1);
+    });
+
+    // The second send is written ahead like the first, and Local only can land while that entry is
+    // written: the request is stopped there, and the entry stays, read as sent or cancelled at the
+    // last moment.
+    test('Local only that lands while the second send is written ahead stops it', async () => {
+      const r = draftRig({ trustGate: true, draftCloud: [STALL, { text: CLOUD_DRAFT }] });
+      const a = r.router();
+      await r.triage(a);
+      const b = r.router();
+      const append = r.tickets.appendSend.bind(r.tickets);
+      let drafts = 0;
+      r.tickets.appendSend = async (entry) => {
+        await append(entry);
+        if (entry.kind !== 'draft') return;
+        drafts += 1;
+        if (drafts === 2) await b.makeLocalOnly('T', r.sink);
+      };
+      const from = r.events.length;
+      await r.draft(a);
+
+      await endedAsAStall(r, from);
+      // The entry written ahead stays, but no request followed it, so no permit reached the adapter.
+      expect(await draftSends(r)).toBe(2);
+      expect(r.permits.filter((permit) => permit.kind === 'draft')).toHaveLength(1);
+    });
   });
 });
 

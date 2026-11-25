@@ -1767,26 +1767,38 @@ export function createRouter(deps: RouterDeps): Router {
   // of kind draft, connectivity as it is now, the router's backoff, the write-ahead ledger entry,
   // the permit again after that write, then the request with a first-text and a total deadline
   // (D-42). requestCloud's triage path is not used, so no triage call changes.
+  //
+  // A stall, a send with no text by DRAFT_CLOUD_FIRST_TEXT_MS, is sent once more, as the `retry`: on
+  // the deployed app about 1 in 5 cloud calls stalled for 8 s or more, and the same request sent
+  // again answered in about 2.5 s (Phase 4 close). The second send makes every check the first did
+  // and is written ahead like it. The draft says nothing between the two sends, so the card keeps
+  // drafting. A draft that had begun to stream, a call that failed and a second stall end as they
+  // would have without a retry, and so does a second send that a check now stops.
   async function cloudDraft(
     state: TicketState,
     reason: DraftReason,
     prompt: string,
     emit: DraftEmit,
     live: () => boolean,
+    retry = false,
   ): Promise<void> {
     const ticket = state.input;
     const request = await draftRequest(ticket.ticketId, 'cloud', prompt, state.policy, deps.hash);
     const unavailable = (why: ReasonCode, error: CapturedError | null = null): void => {
       emit({ type: 'draft.unavailable', reason: why, error });
     };
+    // A check that stops the second send ends the draft as the stall did, with the stall's reason
+    // and nothing of its own (no cloud.unavailable either): the draft was sent and got no reply, and
+    // the check's own reason would read as though it never could be.
+    const stopped = (why: ReasonCode): void => unavailable(retry ? 'cloud_timeout' : why);
     if (sharedStores()) await savedLocalOnly(ticket);
     const permit = permitCloud(ticket, 'draft');
-    if (permit === null) return unavailable('local_only');
-    if (!connected(ticket)) return unavailable('offline');
+    if (permit === null) return stopped('local_only');
+    if (!connected(ticket)) return stopped('offline');
     if (!live()) return;
     if (deps.clock.now() < cloudHealth.blockedUntil) {
-      emit({ type: 'cloud.unavailable', kind: 'draft', error: null });
-      return unavailable('cloud_unavailable');
+      if (!retry) emit({ type: 'cloud.unavailable', kind: 'draft', error: null });
+      return stopped('cloud_unavailable');
     }
     // Write-ahead (Pattern 3): a draft that times out or fails still reads as sent.
     await deps.tickets.appendSend({
@@ -1801,8 +1813,10 @@ export function createRouter(deps: RouterDeps): Router {
       (sharedStores() && (await savedLocalOnly(state.input))) ||
       permitCloud(state.input, 'draft') === null
     )
-      return unavailable('local_only');
-    emit({ type: 'draft.started', tier: 'cloud', reason, promptHash: request.promptHash });
+      return stopped('local_only');
+    // The second send goes on with the draft the first started.
+    if (!retry)
+      emit({ type: 'draft.started', tier: 'cloud', reason, promptHash: request.promptHash });
     emit({ type: 'cloud.send', kind: 'draft', promptHash: request.promptHash });
     const controller = new AbortController();
     const timer = new AbortController();
@@ -1843,6 +1857,9 @@ export function createRouter(deps: RouterDeps): Router {
         kind: 'draft',
         deadlineMs: timedOutMs ?? DRAFT_CLOUD_DEADLINE_MS,
       });
+      // No text at all: sent once more, with a controller and timers of its own. The call that
+      // stalled may yet send text or settle, and neither reaches the draft: it is past its deadline.
+      if (!gotText && !retry) return cloudDraft(state, reason, prompt, emit, live, true);
       return unavailable('cloud_timeout');
     }
     // A draft cut off at the output cap, or one with no text, is no draft either. It says nothing

@@ -562,6 +562,67 @@ describe('the draft (plan 03-12; D-09, UI-SPEC W11)', () => {
     expect(kept.draft).toMatchObject({ text: 'Kept.', done: true, unavailable: null });
   });
 
+  // The router sends a cloud draft that stalled once more (D-42): cloud.timeout, then a second
+  // cloud.send, and never a draft.unavailable between. No event of the stall says the draft can't run.
+  test('a stalled cloud draft that is sent again is still drafting, and its second call starts over', () => {
+    const send: TicketEventBody = { type: 'cloud.send', kind: 'draft', promptHash: 'h-draft' };
+    const stall: TicketEventBody = { type: 'cloud.timeout', kind: 'draft', deadlineMs: 10_000 };
+    const cloudStarted: TicketEventBody = {
+      type: 'draft.started',
+      tier: 'cloud',
+      reason: 'auto',
+      promptHash: 'h-draft',
+    };
+    const head = [received, routedCloud, answered(ANSWER, 'in_cloud'), cloudStarted, send];
+
+    const stalled = fold(stream(...head, stall));
+    expect(stalled.draft).toMatchObject({ tier: 'cloud', done: false, unavailable: null });
+    expect(stalled.cloud.draft).toEqual({
+      sent: true,
+      done: false,
+      latencyMs: null,
+      timeoutMs: 10_000,
+      unavailable: null,
+    });
+
+    const again = fold(stream(...head, stall, send));
+    expect(again.draft).toMatchObject({ tier: 'cloud', done: false, unavailable: null, text: '' });
+    // The first call's timeout is not the second call's outcome.
+    expect(again.cloud.draft).toEqual({
+      sent: true,
+      done: false,
+      latencyMs: null,
+      timeoutMs: null,
+      unavailable: null,
+    });
+
+    // A second call that stalls too is a timeout again; one that answers is done.
+    expect(fold(stream(...head, stall, send, stall)).cloud.draft?.timeoutMs).toBe(10_000);
+    const answeredAgain = fold(
+      stream(...head, stall, send, { type: 'cloud.done', kind: 'draft', latencyMs: 2_500 }),
+    );
+    expect(answeredAgain.cloud.draft).toMatchObject({
+      done: true,
+      latencyMs: 2_500,
+      timeoutMs: null,
+    });
+  });
+
+  // Triage is sent again after a timeout too (its check re-sends it), and its receipts read the
+  // timeout of the call that came first: only a draft's call starts over.
+  test('a triage sent again keeps the timeout its receipts read', () => {
+    const view = fold(
+      stream(
+        received,
+        routedCloud,
+        { type: 'cloud.send', kind: 'triage', promptHash: 'h-triage' },
+        { type: 'cloud.timeout', kind: 'triage', deadlineMs: 8_000 },
+        { type: 'cloud.send', kind: 'triage', promptHash: 'h-triage' },
+      ),
+    );
+    expect(view.cloud.triage).toMatchObject({ sent: true, timeoutMs: 8_000 });
+  });
+
   test('a fallback keeps when the device draft it replaced started, or null when Nano never started (W11)', () => {
     const fallback: TicketEventBody = {
       type: 'draft.started',

@@ -267,6 +267,53 @@ describe('where the text went', () => {
     ]);
   });
 
+  // The router sends a stalled cloud draft once more (D-42): two ledger entries of one kind, where an
+  // earlier entry reads as sent and the latest reads the outcome of the latest call. The first
+  // call's timeout is not the second's outcome, and a second that stalls too still is a timeout.
+  test('a draft sent again after a stall reads sent, then its own outcome', () => {
+    const draftStarted: Step = {
+      type: 'draft.started',
+      tier: 'cloud',
+      reason: 'auto',
+      promptHash: 'h-draft',
+    };
+    const send: Step = { type: 'cloud.send', kind: 'draft', promptHash: 'h-draft' };
+    const stall: Step = { type: 'cloud.timeout', kind: 'draft', deadlineMs: 10_000 };
+    const written = ledger(
+      sent('triage', START + 600),
+      sent('draft', START + 2_000),
+      sent('draft', START + 12_000),
+    );
+    const triage = `${formatTime(START + 600, NOW)} · triage · answered`;
+    const first = `${formatTime(START + 2_000, NOW)} · draft · sent`;
+    const second = (outcome: string) => `${formatTime(START + 12_000, NOW)} · draft · ${outcome}`;
+
+    const answeredAgain = cloudAnswered({
+      extra: [
+        draftStarted,
+        send,
+        stall,
+        send,
+        { type: 'cloud.done', kind: 'draft', latencyMs: 2_500 },
+        { type: 'draft.done', tier: 'cloud', text: 'Hi', latencyMs: 2_500 },
+        written,
+      ],
+    });
+    expect(linesOf(explain(answeredAgain), 'ledger')).toEqual([triage, first, second('answered')]);
+
+    const inFlight = cloudAnswered({ extra: [draftStarted, send, stall, send, written] });
+    expect(linesOf(explain(inFlight), 'ledger')).toEqual([triage, first, second('in progress')]);
+
+    const stalledTwice = cloudAnswered({
+      extra: [draftStarted, send, stall, send, stall, written],
+    });
+    expect(linesOf(explain(stalledTwice), 'ledger')).toEqual([
+      triage,
+      first,
+      second('no reply in 10 s'),
+    ]);
+  });
+
   test('a send whose ledger read has not landed yet is still listed', () => {
     const view = viewOf([
       trustAt(PRACTICING),

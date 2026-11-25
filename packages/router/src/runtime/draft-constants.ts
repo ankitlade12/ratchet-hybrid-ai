@@ -7,7 +7,9 @@
 // lane is held as a zombie until the call settles, with triage's semantics (D-41).
 export const DRAFT_WATCHDOG_MS = 45_000;
 // A cloud draft with no text this long after it was sent, or not done this long after, has timed
-// out.
+// out. The first of these is a stall, and a stall is sent once more before the draft is called
+// unavailable (a call that stalls answers in about 2.5 s when sent again); a draft that had begun to
+// stream is never sent again. The values stay: the first text arrives in 1.5 to 3.9 s.
 export const DRAFT_CLOUD_FIRST_TEXT_MS = 10_000;
 export const DRAFT_CLOUD_DEADLINE_MS = 30_000;
 // The tokens a device draft keeps free for its answer: a draft prompt fits the device only when its
