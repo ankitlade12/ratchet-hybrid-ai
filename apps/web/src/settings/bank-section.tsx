@@ -90,7 +90,9 @@ function BankRow({
           </span>
         )}
       </p>
-      <p id={`${id}-text`} class="bank-row-snippet">
+      {/* The ticket's own text: never translated, so Chrome's "Always translate" never sends it
+          to Google (security audit N-9; Phase 4 review CR-02). */}
+      <p id={`${id}-text`} class="bank-row-snippet" translate={false}>
         {snippet(entry.inputText)}
       </p>
       <p class="bank-row-stats">{usageLine(entry)}</p>

@@ -245,6 +245,9 @@ test('excluding a reviewed ticket from its record card keeps it out, and Setting
   await expect(row.getByText('by you', { exact: true })).toBeVisible();
   await expect(row.getByText('not used yet', { exact: true })).toBeVisible();
   await expect(row).toContainText('Kettle arrived cracked');
+  // The row prints the ticket's own text, which Chrome's "Always translate" must never send to
+  // Google (security audit N-9 for the Workspace; Phase 4 review CR-02 for Settings).
+  await expect(row.getByText(/Kettle arrived cracked/)).toHaveAttribute('translate', 'no');
   // Exclusion is sticky: an excluded row has no action.
   await expect(row.getByRole('button', { name: 'Exclude example' })).toHaveCount(0);
 });
