@@ -129,11 +129,27 @@ describe('classifyEnforcement (D-21, T-04-24)', () => {
   it.each([
     [403, 'Firebase App Check token is invalid.'],
     [401, 'Firebase App Check token is invalid.'],
-    [403, 'Missing or insufficient permissions.'],
-    [403, ''],
-  ])('maps an App Check refusal, status %i %j, to enforced', (status, message) => {
+  ])('maps a refusal that names App Check, status %i %j, to enforced', (status, message) => {
     expect(classifyEnforcement(status, message)).toBe('enforced');
   });
+
+  // Review A WR-07: a rules refusal reads like this too (the rules not deployed, a project that
+  // denies by default, a changed users/{u} rule), so a bare refusal is App Check's only when the
+  // same read with a valid App Check token reaches the rules and finds no document.
+  it.each([
+    [403, 'Missing or insufficient permissions.'],
+    [403, ''],
+    [401, ''],
+  ])(
+    'maps a bare refusal, status %i %j, to enforced only when the read with an App Check token finds no document',
+    (status, message) => {
+      expect(classifyEnforcement(status, message)).toBe('unknown');
+      expect(classifyEnforcement(status, message, 404)).toBe('enforced');
+      for (const withToken of [403, 401, 200, 500, 0]) {
+        expect(classifyEnforcement(status, message, withToken)).toBe('unknown');
+      }
+    },
+  );
 
   it.each([
     [200, ''],
@@ -144,7 +160,11 @@ describe('classifyEnforcement (D-21, T-04-24)', () => {
     [403, 'Requests from referer <empty> are blocked.'],
     [403, 'The provided API key is invalid.'],
     [401, 'Request had invalid authentication credentials.'],
-  ])('maps anything else, status %i %j, to unknown', (status, message) => {
-    expect(classifyEnforcement(status, message)).toBe('unknown');
-  });
+  ])(
+    'maps anything else, status %i %j, to unknown, whatever the read with a token gets',
+    (status, message) => {
+      expect(classifyEnforcement(status, message)).toBe('unknown');
+      expect(classifyEnforcement(status, message, 404)).toBe('unknown');
+    },
+  );
 });
