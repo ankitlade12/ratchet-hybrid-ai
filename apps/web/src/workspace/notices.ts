@@ -421,9 +421,13 @@ function teamCautionNotices(state: NoticeState, team: TeamShell): Notice[] {
 function teamNeutralNotices(state: NoticeState, team: TeamShell): Notice[] {
   const notices: Notice[] = [];
   if (state.route === undefined) return notices;
+  // E15 is a refusal while App Check is fine (§15): a refused or stuck App Check makes Firestore
+  // refuse too, and E14 or D-44 already says why, so a valid member never reads lost access.
   if (
     readsTeamData(state) &&
     state.teamData === 'denied' &&
+    !state.cloud.appCheckBlocked &&
+    !state.appCheckStuck &&
     team.lost === null &&
     !team.sandboxFailed
   ) {

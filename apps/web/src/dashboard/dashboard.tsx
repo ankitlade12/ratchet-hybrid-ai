@@ -296,8 +296,12 @@ export function Dashboard() {
   // Before the runtime starts, the bundled policy, as Settings reads it (03 §13 loading).
   const [bundled] = useState(bundledPolicy);
   const teamShell = shellView.team;
+  // App Check refused (E14) or stuck after an offline boot (D-44): the reads can't come back either.
   const paused =
-    shellView.cloud.appCheckBlocked || teamShell?.unreachable === true || readFailed !== null;
+    shellView.cloud.appCheckBlocked ||
+    shellView.appCheckStuck ||
+    teamShell?.unreachable === true ||
+    readFailed !== null;
   const status: DashboardStatus =
     boot.kind === 'failed' ||
     session?.kind === 'failed' ||

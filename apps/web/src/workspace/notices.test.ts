@@ -601,13 +601,32 @@ describe('the team’s notices, by route (T12, T13, E13 to E15, E21)', () => {
       team: { ...TEAM_QUIET, switched: true, unreachable: true },
       teamData: 'denied',
     });
+    // E15 waits while App Check is blocked (§15), so the refusal reads as E14, not lost access.
     expect(ids(shellNotices(everything, null))).toEqual([
       'app-check',
       'cloud-busy',
       'team-unreachable',
-      'team-denied',
       'account-switched',
     ]);
+  });
+
+  // 04-UI-SPEC §15: E15 is a refusal "while App Check is fine". A refused or stuck App Check makes
+  // Firestore refuse too, and a valid member must never read that they've lost access (Phase 4
+  // review B-WR-01).
+  test('E15 only while App Check is fine: blocked or stuck, the refusal is E14 or D-44, never E15', () => {
+    const denied = { team: TEAM_QUIET, route: 'dashboard' as const, teamData: 'denied' as const };
+    expect(ids(shellNotices(state({ ...denied }), null))).toEqual(['team-denied']);
+    expect(
+      ids(
+        shellNotices(
+          state({ ...denied, cloud: { appCheckBlocked: true, busy: false, paused: false } }),
+          null,
+        ),
+      ),
+    ).toEqual(['app-check']);
+    expect(ids(shellNotices(state({ ...denied, appCheckStuck: true }), null))).not.toContain(
+      'team-denied',
+    );
   });
 
   test('E13 and E15 never stand in for E21, and a lost membership reads as T12, not E15 (§15)', () => {
