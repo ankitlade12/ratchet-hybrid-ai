@@ -2,14 +2,19 @@ import { fc, test as prop } from '@fast-check/vitest';
 import { describe, expect, test } from 'vitest';
 import {
   aggregateRange,
+  aggregateTotals,
   bucketQuantile,
+  type CounterTotals,
   type HourDoc,
   hourSeries,
+  type RangeAggregate,
+  type Ratio,
   sortedHours,
   sumCounters,
 } from '../../src/metrics/aggregate.ts';
 import { HOUR_LENGTH_MS, hourKey, hourStartMs } from '../../src/metrics/hours.ts';
-import { HOURS_KEYS, LATENCY_EDGES_MS } from '../../src/metrics/schema.ts';
+import { HOUR_DETAIL_KEYS, HOURS_KEYS, LATENCY_EDGES_MS } from '../../src/metrics/schema.ts';
+import { wilson } from '../../src/metrics/stats.ts';
 
 // The dashboard's sums (D-36, UI-SPEC §21): every number it shows is one of §21's definitions over
 // summed hour documents. D-24 (as amended) puts each ticket's afterSent in the hour of its review,
@@ -376,6 +381,64 @@ prop.prop([hourDocs, offsets, fc.integer({ min: 0, max: 40 })], { seed: 2504, nu
     }
   },
 );
+
+// Review A CR-03 (review B CR-01): the counters behind a ratio aren't tied to each other. The rules
+// bound each key on its own, and one ticket's counts can land in two hours, so a stored hour can
+// carry more agreements than answers. wilson() stays strict, so every ratio is built with whole
+// counts and 0 ≤ a ≤ n, and one member's write can't make the team's dashboard throw.
+describe('every ratio holds whole counts with 0 ≤ a ≤ n', () => {
+  const ratiosOf = (range: RangeAggregate): Ratio[] => [
+    range.localShare,
+    ...Object.values(range.triage),
+    ...Object.values(range.urgency),
+    range.drafts.all,
+    range.drafts.device,
+    range.drafts.cloud,
+    range.drafts.shownOnDevice,
+  ];
+
+  test('an hour with 240 cloud agreements for 1 cloud answer reads 1 of 1, and wilson() takes every ratio', () => {
+    const hours = [doc('2026112214', { reviewed: 1, byCloud: 1, triAgCloud: 240 })];
+    const range = aggregateRange(hours, [doc('2026112214', { drCopiedDev: 1, drLightDev: 7 })]);
+    expect(range.triage.cloud).toEqual({ a: 1, n: 1 });
+    expect(range.triage.all).toEqual({ a: 1, n: 1 });
+    expect(range.drafts.device).toEqual({ a: 1, n: 1 });
+    expect(hourSeries(hours)[0]?.agreement).toEqual({ a: 1, n: 1 });
+    for (const { a, n } of ratiosOf(range)) expect(() => wilson(a, n)).not.toThrow();
+  });
+
+  test('negative and fractional totals are held to the whole counts below them, never under 0', () => {
+    const range = aggregateTotals({
+      ...sumCounters([]),
+      reviewed: 2.5,
+      byNanoV: -1,
+      byCloud: 1.9,
+      triAgCloud: 3.7,
+    });
+    expect(range.localShare).toEqual({ a: 0, n: 2 });
+    expect(range.triage.cloud).toEqual({ a: 1, n: 1 });
+    expect(range.triage.all).toEqual({ a: 2, n: 2 });
+  });
+
+  const anyCount = fc.oneof(
+    fc.integer({ min: -3, max: 40 }),
+    fc.double({ min: -3, max: 40, noNaN: true }),
+    fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+  );
+  const anyTotals = fc.record(
+    Object.fromEntries([...HOURS_KEYS, ...HOUR_DETAIL_KEYS].map((key) => [key, anyCount])),
+  ) as fc.Arbitrary<CounterTotals>;
+
+  prop.prop([anyTotals], { seed: 2506, numRuns: 300 })(
+    'any totals give ratios of whole counts within 0..n that wilson() takes',
+    (totals) => {
+      for (const { a, n } of ratiosOf(aggregateTotals(totals))) {
+        expect(Number.isInteger(a) && Number.isInteger(n) && a >= 0 && a <= n).toBe(true);
+        expect(() => wilson(a, n)).not.toThrow();
+      }
+    },
+  );
+});
 
 test('every hours key is summed (no definition reads a key the schema lacks)', () => {
   const all = Object.fromEntries(HOURS_KEYS.map((key) => [key, 1]));

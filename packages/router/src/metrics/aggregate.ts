@@ -117,7 +117,18 @@ export type RangeAggregate = {
   };
 };
 
-const ratio = (a: number, n: number): Ratio => ({ a, n });
+// A whole count, what a counter holds: a fraction counts as the whole count below it, and a negative
+// or non-finite value as 0.
+const whole = (value: number) => (Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
+// "a of n" in whole counts with 0 ≤ a ≤ n, the only ratios wilson() takes. The counters behind a and
+// n aren't tied to each other: the rules bound each key on its own, and one ticket's counts can land
+// in two hours. So a can exceed n, and is held to n: an under-count, like every bound here, never an
+// excess or a dashboard that throws (review A CR-03).
+const ratio = (a: number, n: number): Ratio => {
+  const of = whole(n);
+  return { a: Math.min(whole(a), of), n: of };
+};
 
 function histogram(totals: CounterTotals, prefix: 'latDev' | 'latCloud'): number[] {
   return Array.from({ length: LATENCY_BUCKETS }, (_, bucket) => {
