@@ -83,11 +83,12 @@ export type ShellView = {
   killSwitch?: boolean;
 };
 
-// What the live root learns while it boots (E7 to E9, D-44): IndexedDB blocked, blocking or not
-// opening, and App Check never loading after an offline boot.
+// What the live root learns while it boots (E7 to E9, D-44, D-21): IndexedDB blocked, blocking or
+// not opening, App Check never loading after an offline boot, and App Check refusing this browser.
 export const bootFacts = {
   storage: signal<StorageState>('ok'),
   appCheckStuck: signal(false),
+  appCheckRefused: signal(false),
 };
 
 // Where another page's hints arrive: BroadcastChannel 'ratchet' (research P2).
@@ -118,6 +119,8 @@ export type ShellDeps = {
   storage?: ReadonlySignal<StorageState>;
   updateReady?: ReadonlySignal<boolean>;
   appCheckStuck?: ReadonlySignal<boolean>;
+  // App Check refused this browser at boot (appcheck-health.ts watchAppCheckRefusal).
+  appCheckRefused?: ReadonlySignal<boolean>;
   // The polite live region (§15.4); the page uses the shared one.
   announce?: (message: string) => void;
   report?: (where: string, error: unknown) => void;
@@ -217,6 +220,17 @@ export function createShellState(deps: ShellDeps): ShellState {
     };
   });
   const cleanups: (() => void)[] = [];
+
+  // App Check refused this browser at boot (appcheck-health.ts): blocked as a refused cloud call
+  // would block it, so E1, and on Team and the Dashboard E14, says why the team's data waits.
+  const appCheckRefused = deps.appCheckRefused;
+  if (appCheckRefused !== undefined) {
+    cleanups.push(
+      effect(() => {
+        if (appCheckRefused.value) cloud.value = { ...cloud.peek(), appCheckBlocked: true };
+      }),
+    );
+  }
 
   // One count in flight; a burst of reasons runs at most one more after it, as Recent does.
   let counting = false;

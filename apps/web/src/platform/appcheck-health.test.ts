@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { APP_CHECK_TIMEOUT_MS, watchAppCheckAfterOfflineBoot } from './appcheck-health.ts';
+import {
+  APP_CHECK_TIMEOUT_MS,
+  watchAppCheckAfterOfflineBoot,
+  watchAppCheckRefusal,
+} from './appcheck-health.ts';
 
 // D-44 (research Pitfall 1): a page that booted offline with no valid cached token never loads
 // reCAPTCHA, so App Check's getToken never settles and cloud calls would time out in silence. Back
@@ -109,5 +113,47 @@ describe('after an online boot', () => {
     await vi.advanceTimersByTimeAsync(APP_CHECK_TIMEOUT_MS * 2);
     expect(getToken).not.toHaveBeenCalled();
     expect(onStuck).not.toHaveBeenCalled();
+  });
+});
+
+// D-21 with Firestore enforced: Team and the Dashboard make no cloud call, so a page that booted
+// online reads App Check's answer once, and a refusal raises E1/E14 as a refused cloud call would
+// (seen live on 2026-11-24: a refused browser's dashboard said "Loading your team's counts…" forever).
+describe('a refusal at an online boot (D-21, E1, E14)', () => {
+  const failure = (code: string) => Object.assign(new Error('kettle'), { code });
+
+  test.each([
+    'appCheck/fetch-status-error',
+    'appCheck/initial-throttle',
+    'appCheck/throttled',
+    'appCheck/recaptcha-error',
+  ])('%s is a refusal', async (code) => {
+    const onRefused = vi.fn();
+    watchAppCheckRefusal({
+      bootedOffline: false,
+      getToken: () => Promise.reject(failure(code)),
+      onRefused,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onRefused).toHaveBeenCalledTimes(1);
+  });
+
+  test('a token, a network failure or any other error is not', async () => {
+    const onRefused = vi.fn();
+    for (const getToken of [
+      () => Promise.resolve({ token: 'unread' }),
+      () => Promise.reject(failure('appCheck/fetch-network-error')),
+      () => Promise.reject(new Error('kettle')),
+    ]) {
+      watchAppCheckRefusal({ bootedOffline: false, getToken, onRefused });
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onRefused).not.toHaveBeenCalled();
+  });
+
+  test('a page that booted offline leaves it to the offline watch', () => {
+    const getToken = vi.fn(() => Promise.reject(failure('appCheck/throttled')));
+    watchAppCheckRefusal({ bootedOffline: true, getToken, onRefused: vi.fn() });
+    expect(getToken).not.toHaveBeenCalled();
   });
 });

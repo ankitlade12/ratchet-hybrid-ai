@@ -74,6 +74,7 @@ type RigOptions = {
   storage?: StorageState;
   updateReady?: boolean;
   appCheckStuck?: boolean;
+  appCheckRefused?: boolean;
   // The resolved policy's kill switch when the runtime attaches (D-33).
   killSwitch?: boolean;
 };
@@ -136,6 +137,7 @@ async function rig(options: RigOptions = {}) {
   const storage = signal<StorageState>(options.storage ?? 'ok');
   const updateReady = signal(options.updateReady ?? false);
   const appCheckStuck = signal(options.appCheckStuck ?? false);
+  const appCheckRefused = signal(options.appCheckRefused ?? false);
   const said: string[] = [];
   const shell = createShellState({
     online,
@@ -144,6 +146,7 @@ async function rig(options: RigOptions = {}) {
     storage,
     updateReady,
     appCheckStuck,
+    appCheckRefused,
     announce: (message) => said.push(message),
   });
   shells.push(shell);
@@ -166,6 +169,7 @@ async function rig(options: RigOptions = {}) {
     storage,
     updateReady,
     appCheckStuck,
+    appCheckRefused,
     said,
   };
 }
@@ -495,6 +499,17 @@ describe('the cloud’s state, from the router’s events and health (D-28, Pitf
       emit(failure);
       expect(shell.cloud.value).toEqual({ ...CLEAR, appCheckBlocked: true });
     }
+  });
+
+  // Team and the Dashboard make no cloud call, so with Firestore enforced a refused browser's
+  // dashboard waited in silence (seen live on 2026-11-24); a refusal App Check gave at boot blocks it
+  // the same way, so E1, and on those pages E14, says why.
+  test('App Check refusing this browser at boot blocks it too, before any cloud call (D-21)', async () => {
+    const { runtime, shell, appCheckRefused } = await rig();
+    shell.attach(runtime);
+    expect(shell.cloud.value).toEqual(CLEAR);
+    appCheckRefused.value = true;
+    expect(shell.cloud.value).toEqual({ ...CLEAR, appCheckBlocked: true });
   });
 
   test('a 429 makes it busy and a 402 pauses it', async () => {

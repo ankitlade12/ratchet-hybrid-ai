@@ -65,7 +65,15 @@ const { RECAPTCHA_SITE_KEY } = await import('../platform/firebase-config.ts');
 test('the live boot starts App Check with self-refreshing reCAPTCHA Enterprise tokens before AI, and never asks AI for limited-use tokens (APP-02)', async () => {
   // No script on this page, so the boot is the live one, and the stub stops it after AI starts.
   await expect(startWorkspace()).rejects.toBe(STOP);
-  expect(seen.order).toEqual(['initializeApp', 'initializeAppCheck', 'getAI', 'getRemoteConfig']);
+  // One getToken reads App Check's answer at an online boot (D-21, watchAppCheckRefusal): the same
+  // self-refreshing token App Check fetches as it starts, never a limited-use one.
+  expect(seen.order).toEqual([
+    'initializeApp',
+    'initializeAppCheck',
+    'getToken',
+    'getAI',
+    'getRemoteConfig',
+  ]);
 
   const provider = seen.appCheckOptions?.provider;
   expect(provider).toBeInstanceOf(ReCaptchaEnterpriseProvider);

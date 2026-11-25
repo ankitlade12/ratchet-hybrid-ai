@@ -15,6 +15,7 @@ export const pageShell = createShellState({
   clock: createRealClock(),
   storage: bootFacts.storage,
   appCheckStuck: bootFacts.appCheckStuck,
+  appCheckRefused: bootFacts.appCheckRefused,
   updateReady: swUpdate.updateReady,
 });
 

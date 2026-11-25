@@ -19,7 +19,10 @@ import {
 } from 'firebase/remote-config';
 import { openRatchetDb } from '../adapters/idb-schema.ts';
 import { createLiveModelAdapter } from '../adapters/live-model.ts';
-import { watchAppCheckAfterOfflineBoot } from '../platform/appcheck-health.ts';
+import {
+  watchAppCheckAfterOfflineBoot,
+  watchAppCheckRefusal,
+} from '../platform/appcheck-health.ts';
 import { isOnline } from '../platform/connectivity.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { getCore } from '../platform/firebase.ts';
@@ -174,6 +177,14 @@ async function bootLive(): Promise<WorkspaceRuntime> {
   // A judge's token, kept in this browser, reaches App Check as getCore initializes it (D-28).
   const { app, appCheck } = getCore();
   watchAppCheck(bootedOffline, () => getToken(appCheck, false));
+  // D-21: a refusal at an online boot says why before any cloud call (E1, and E14 on team pages).
+  watchAppCheckRefusal({
+    bootedOffline,
+    getToken: () => getToken(appCheck, false),
+    onRefused: () => {
+      bootFacts.appCheckRefused.value = true;
+    },
+  });
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   const rc = getRemoteConfig(app);
   // The policy waits at most 2 s for Remote Config's cached values; IndexedDB opens meanwhile.
