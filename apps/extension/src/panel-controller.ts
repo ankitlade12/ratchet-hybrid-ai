@@ -110,3 +110,21 @@ export function createCollectFacts(
     };
   };
 }
+
+// The app has this long after the panel page loads to report ready before the page says it didn't
+// load (D-34, E36).
+export const READY_TIMEOUT_MS = 45_000;
+
+export type ReadyWatchDeps = {
+  timeoutMs: number;
+  setTimer(callback: () => void, ms: number): unknown;
+  clearTimer(timer: unknown): void;
+  show(): void;
+  hide(): void;
+  reloadFrame(): void;
+};
+
+// RED stub (05-03 Task 2): replaced by the real watch in the next commit.
+export function createReadyWatch(_deps: ReadyWatchDeps) {
+  return { ready(): void {}, retry(): void {} };
+}

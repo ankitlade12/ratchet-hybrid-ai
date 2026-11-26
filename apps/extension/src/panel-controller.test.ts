@@ -10,7 +10,12 @@ import {
 import { describe, expect, it } from 'vitest';
 import { COMMAND_ID } from './background.ts';
 import type { SessionChanges, SessionItems, SessionKey } from './chrome-like.ts';
-import { createCollectFacts, createPanelController } from './panel-controller.ts';
+import {
+  createCollectFacts,
+  createPanelController,
+  createReadyWatch,
+  READY_TIMEOUT_MS,
+} from './panel-controller.ts';
 
 const NOW = 1_700_000_000_000;
 const HANDOFF: SessionItems['handoff'] = { id: 'h-1', text: 'a\nb', at: NOW, via: 'executeScript' };
@@ -362,4 +367,126 @@ describe('createCollectFacts', () => {
       });
     },
   );
+});
+
+// The panel page's watch on the app's ready (D-34, E36, UI-SPEC §15): 45 s with no ready shows the
+// note "Ratchet didn't load." with "Try again"; "Try again" hides it, loads the frame again and gives
+// the app the whole 45 s once more; a ready, before the timeout or after it, hides the note and stops
+// the timer.
+// Timers by hand, so a test moves the clock exactly and counts what is waiting.
+function fakeTimers() {
+  let now = 0;
+  let nextId = 1;
+  const waiting = new Map<number, { at: number; callback: () => void }>();
+  return {
+    setTimer(callback: () => void, ms: number): number {
+      const id = nextId;
+      nextId += 1;
+      waiting.set(id, { at: now + ms, callback });
+      return id;
+    },
+    clearTimer(timer: unknown): void {
+      waiting.delete(timer as number);
+    },
+    advance(ms: number): void {
+      now += ms;
+      for (const [id, timer] of [...waiting]) {
+        if (timer.at > now) continue;
+        waiting.delete(id);
+        timer.callback();
+      }
+    },
+    waiting: () => waiting.size,
+  };
+}
+
+function watched(timeoutMs = READY_TIMEOUT_MS) {
+  const timers = fakeTimers();
+  const calls: string[] = [];
+  const watch = createReadyWatch({
+    timeoutMs,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    show: () => calls.push('show'),
+    hide: () => calls.push('hide'),
+    reloadFrame: () => calls.push('reload'),
+  });
+  return { watch, timers, calls };
+}
+
+describe('createReadyWatch', () => {
+  it('waits 45 s for the app, and no more', () => {
+    expect(READY_TIMEOUT_MS).toBe(45_000);
+  });
+
+  it('shows the note when 45 s pass with no ready from the app', () => {
+    const { timers, calls } = watched();
+    timers.advance(44_999);
+    expect(calls).toEqual([]);
+    timers.advance(1);
+    expect(calls).toEqual(['show']);
+  });
+
+  it('shows the note once, however long the app stays silent', () => {
+    const { timers, calls } = watched();
+    timers.advance(600_000);
+    expect(calls).toEqual(['show']);
+  });
+
+  it('a ready before the timeout hides the note, stops the timer and shows nothing later', () => {
+    const { watch, timers, calls } = watched();
+    timers.advance(10_000);
+    watch.ready();
+    expect(calls).toEqual(['hide']);
+    expect(timers.waiting()).toBe(0);
+    timers.advance(600_000);
+    expect(calls).toEqual(['hide']);
+  });
+
+  it('a late ready, after the note showed, still hides it', () => {
+    const { watch, timers, calls } = watched();
+    timers.advance(45_000);
+    watch.ready();
+    expect(calls).toEqual(['show', 'hide']);
+  });
+
+  it('"Try again" hides the note, loads the frame again and restarts the 45 s timer', () => {
+    const { watch, timers, calls } = watched();
+    timers.advance(45_000);
+    watch.retry();
+    expect(calls).toEqual(['show', 'hide', 'reload']);
+    expect(timers.waiting()).toBe(1);
+    timers.advance(44_999);
+    expect(calls).toEqual(['show', 'hide', 'reload']);
+    timers.advance(1);
+    expect(calls).toEqual(['show', 'hide', 'reload', 'show']);
+  });
+
+  it('a ready after "Try again" hides the note and stops the restarted timer', () => {
+    const { watch, timers, calls } = watched();
+    timers.advance(45_000);
+    watch.retry();
+    timers.advance(20_000);
+    watch.ready();
+    expect(calls).toEqual(['show', 'hide', 'reload', 'hide']);
+    expect(timers.waiting()).toBe(0);
+    timers.advance(600_000);
+    expect(calls).toEqual(['show', 'hide', 'reload', 'hide']);
+  });
+
+  it('keeps one timer: "Try again" replaces it, never doubles it', () => {
+    const { watch, timers } = watched();
+    expect(timers.waiting()).toBe(1);
+    watch.retry();
+    watch.retry();
+    expect(timers.waiting()).toBe(1);
+  });
+
+  it('waits as long as it is told', () => {
+    const { timers, calls } = watched(1_000);
+    timers.advance(999);
+    expect(calls).toEqual([]);
+    timers.advance(1);
+    expect(calls).toEqual(['show']);
+  });
 });
