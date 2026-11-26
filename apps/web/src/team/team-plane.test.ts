@@ -710,3 +710,31 @@ describe('the session kind the privacy page reads (plan 04-07)', () => {
     expect(plane.session.value).toMatchObject({ kind: 'ready', isAnonymous: true });
   });
 });
+
+// 04-01 truth 1: a first visit made offline signs in only once it is back online, and then makes
+// its sandbox (the Phase 4 verifier's offline-retry check, brought into the suite).
+describe('an offline first visit (04-01, D-01)', () => {
+  test('waits for online without signing in, then signs in and makes the sandbox', async () => {
+    let online = false;
+    let reconnect: (() => void) | null = null;
+    const { plane, store, identity } = await start(null, undefined, {
+      online: () => online,
+      onOnline: (listener) => {
+        reconnect = listener;
+        return () => {
+          reconnect = null;
+        };
+      },
+    });
+    await vi.waitFor(() => expect(plane.session.value.kind).toBe('waiting-online'));
+    expect(identity.current()).toBeNull();
+    expect(reconnect).not.toBeNull();
+    online = true;
+    (reconnect as (() => void) | null)?.();
+    await vi.waitFor(() => expect(plane.session.value.kind).toBe('ready'));
+    const uid = identity.current()?.uid ?? '';
+    expect(uid).not.toBe('');
+    await teamReady(plane, uid);
+    expect(store.docs.get(`teams/${uid}`)).toMatchObject({ sandbox: true });
+  });
+});
