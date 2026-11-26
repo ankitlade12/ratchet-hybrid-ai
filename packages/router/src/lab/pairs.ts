@@ -7,6 +7,7 @@ import { cueFires } from '../core/cue.ts';
 import type { TicketEvent } from '../events.ts';
 import type { FieldGroup, Tier } from '../ports.ts';
 import { cleanTicket, ticketText } from '../prompts/clean.ts';
+import type { TriageAnswer } from '../prompts/taxonomy.ts';
 import {
   canonicalJson,
   parseRecords,
@@ -16,10 +17,19 @@ import {
 } from '../recording.ts';
 import { POLICY_NAMES, type PolicyName } from '../runtime/policies.ts';
 import type { LabTicket } from './agents.ts';
-import { createLabRun, type LabRecords } from './lab-root.ts';
+import { createLabRun, LAB_POLICY, type LabRecords } from './lab-root.ts';
 import type { Macrotask } from './macrotask.ts';
 import { RecordingMiss } from './recorded-adapter.ts';
-import { buildReport, goldAccuracy, type Report } from './report.ts';
+import {
+  buildReport,
+  categoryLatency,
+  cloudCalls,
+  cloudCostMicro,
+  goldAccuracy,
+  type Report,
+  type SilentWrong,
+  silentWrong,
+} from './report.ts';
 
 // The overnight runs in RUN_ORDER (apps/web/src/dev/run-plan.ts, read, never imported here).
 export const RUN_NAMES = [
@@ -557,7 +567,21 @@ export function cueFiredIn(passes: readonly ReplayPass[]): Set<string> {
   );
 }
 
-export function reportFor(plan: PairPlan, result: PairResult): Report {
+// A report with the measures the README and the lab print beside the series (plan 05-01, D-15): the
+// silent-wrong rate, the cloud calls by kind with their cost at the recording night's list price, and
+// the recorded time to category per tier.
+export type MeasuredReport = Report & {
+  silentWrong: SilentWrong;
+  cloud: {
+    calls: ReturnType<typeof cloudCalls>;
+    // Null when the stamps carry no date to price on.
+    costMicro: number | null;
+    pricedAt: string | null;
+  };
+  categoryLatency: ReturnType<typeof categoryLatency>;
+};
+
+export function reportFor(plan: PairPlan, result: PairResult): MeasuredReport {
   const meta = {
     policy: plan.policy,
     run: plan.run,
@@ -575,12 +599,19 @@ export function reportFor(plan: PairPlan, result: PairResult): Report {
   };
   const cueFired = cueFiredIn(plan.passes);
   const evaluated = plan.passes.at(-1);
-  if (evaluated?.fixedBank !== true) return buildReport(result.events, meta, cueFired);
+  // The headline pass: the whole replay, or for a fixed-bank pass (frozen) the evaluated pass alone.
+  const own = evaluated?.fixedBank === true ? (result.passEvents.at(-1) ?? []) : result.events;
+  const measures = measuresOf(
+    plan,
+    own,
+    new Map((evaluated?.tickets ?? []).map((ticket) => [ticket.id, ticket.gold])),
+  );
+  if (evaluated?.fixedBank !== true)
+    return { ...buildReport(result.events, meta, cueFired), ...measures };
   // A fixed-bank pass (frozen) learns nothing and finalizes nothing, so a report over both passes
   // gave the stream phase's agreement as its own (WR-09). The headline is the evaluated pass
   // alone, with its accuracy against gold, and the stream phase that built the bank is its own
   // block.
-  const own = result.passEvents.at(-1) ?? [];
   const { meta: _meta, ...phase } = buildReport(
     result.passEvents.slice(0, -1).flat(),
     meta,
@@ -593,6 +624,27 @@ export function reportFor(plan: PairPlan, result: PairResult): Report {
       new Map(evaluated.tickets.map((ticket) => [ticket.id, ticket.gold])),
     ),
     streamPhase: { run: plan.passes[0]?.run ?? 'none', ...phase },
+    ...measures,
+  };
+}
+
+function measuresOf(
+  plan: PairPlan,
+  events: readonly TicketEvent[],
+  gold: ReadonlyMap<string, TriageAnswer>,
+): Pick<MeasuredReport, 'silentWrong' | 'cloud' | 'categoryLatency'> {
+  const pricedAt = plan.stamps?.at ?? null;
+  const pricedOn = pricedAt === null ? Number.NaN : Date.parse(pricedAt);
+  return {
+    silentWrong: silentWrong(events, gold),
+    cloud: {
+      calls: cloudCalls(events),
+      costMicro: Number.isNaN(pricedOn)
+        ? null
+        : cloudCostMicro(events, { modelId: LAB_POLICY.cloudModelId, pricedAt: pricedOn }),
+      pricedAt: Number.isNaN(pricedOn) ? null : pricedAt,
+    },
+    categoryLatency: categoryLatency(plan.records),
   };
 }
 

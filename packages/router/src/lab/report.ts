@@ -12,12 +12,13 @@
 import { triageAgrees, urgencyAgrees } from '../core/agreement.ts';
 import { isUncheckedDowngrade } from '../core/cue.ts';
 import type { TicketEvent, UrgencyState } from '../events.ts';
+import { callCostMicro } from '../metrics/cost.ts';
 import { answeredLocally, wilson } from '../metrics/stats.ts';
-import type { FieldGroup, Route, Source } from '../ports.ts';
+import type { FieldGroup, RecordingRecord, Route, Source } from '../ports.ts';
 import type { Category, TriageAnswer, Urgency } from '../prompts/taxonomy.ts';
 import { TRIAGE_WATCHDOG_MS } from '../runtime/lane.ts';
 import { POLICIES, type PolicyName } from '../runtime/policies.ts';
-import { AGENT_THINK_MS } from './lab-root.ts';
+import { AGENT_THINK_MS, type LabRecords } from './lab-root.ts';
 import { POLICY_LABELS } from './names.ts';
 
 // The rolling window, in tickets, of the series' local share and triage agreement.
@@ -384,4 +385,107 @@ export function buildReport(
     misses,
     bugs: errors.length - misses,
   };
+}
+
+// ---- The measures the README and the lab print (plan 05-01, D-15; 05-RESEARCH Q3, Q5) ----
+
+// The silent-wrong rate: of the answers counted in the local share (accepted on the device, so no
+// cloud check stood behind them), how many the final answer's triage disagrees with. `agree` holds
+// the wrong ones here, so the Proportion's n and interval read as every other rate does. The rule is
+// the trust test's own (category and key fields, TRUST-01); the vote answers with every field empty,
+// so its category-only count says how many it got wrong by category alone. For an agent who copies
+// what it is shown, the copied answers that were wrong are counted apart.
+export type SilentWrong = Proportion & {
+  basis: 'triage';
+  categoryOnly: number;
+  copiedWrong: { wrong: number; copies: number } | null;
+};
+
+export function silentWrong(
+  events: readonly TicketEvent[],
+  gold: ReadonlyMap<string, TriageAnswer>,
+): SilentWrong {
+  const last = new Map<string, Of<'answer'>>();
+  for (const event of events) if (event.type === 'answer') last.set(event.ticketId, event);
+  let n = 0;
+  let wrong = 0;
+  let categoryOnly = 0;
+  for (const [ticketId, shown] of last) {
+    if (!answeredLocally(shown)) continue;
+    n += 1;
+    const truth = gold.get(ticketId);
+    if (shown.answer === null || truth === undefined || !triageAgrees(shown.answer, truth))
+      wrong += 1;
+    if (shown.answer === null || truth === undefined || shown.answer.category !== truth.category)
+      categoryOnly += 1;
+  }
+  let copies = 0;
+  let copiedWrong = 0;
+  for (const event of events) {
+    if (event.type !== 'finalized' || event.reason !== 'copied') continue;
+    copies += 1;
+    const truth = gold.get(event.ticketId);
+    if (truth === undefined || !triageAgrees(event.label, truth)) copiedWrong += 1;
+  }
+  return {
+    ...proportion(wrong, n),
+    basis: 'triage',
+    categoryOnly,
+    copiedWrong: copies === 0 ? null : { wrong: copiedWrong, copies },
+  };
+}
+
+// The cloud requests a replay made, by kind: triage, double-check (shadow) and urgency check (cue).
+// A draft is never part of a replay.
+export function cloudCalls(events: readonly TicketEvent[]): {
+  triage: number;
+  shadow: number;
+  cue: number;
+} {
+  const calls = { triage: 0, shadow: 0, cue: 0 };
+  for (const event of events)
+    if (event.type === 'cloud.send' && event.kind !== 'draft') calls[event.kind] += 1;
+  return calls;
+}
+
+// What those requests cost at list price, in whole micro-USD, from each ticket's length and priced on
+// the date given: replay times are virtual milliseconds, so the date is the recording night's, passed
+// in, and a later regeneration never moves it (Pitfall 2).
+export function cloudCostMicro(
+  events: readonly TicketEvent[],
+  { modelId, pricedAt }: { modelId: string; pricedAt: number },
+): number {
+  const chars = new Map<string, number>();
+  for (const event of events)
+    if (event.type === 'received' && !chars.has(event.ticketId))
+      chars.set(event.ticketId, event.chars);
+  let total = 0;
+  for (const event of events) {
+    if (event.type !== 'cloud.send' || event.kind === 'draft') continue;
+    total += callCostMicro({
+      kind: event.kind,
+      chars: chars.get(event.ticketId) ?? 0,
+      modelId,
+      at: pricedAt,
+    });
+  }
+  return total;
+}
+
+// The recorded time to category per tier, from the recordings a pair replays: a triage record that
+// ended without an error, its own `categoryMs`, with the report's ceil-rank quantile. This is a
+// records measure, not an events one: the report's `latency` runs from arrival to the first answer
+// shown, which is what the policy made of it (Q5).
+export function categoryLatency(records: LabRecords): Record<'device' | 'cloud', Latency> {
+  const of = (tier: ReadonlyMap<string, RecordingRecord>): Latency => {
+    const sorted = [...tier.values()]
+      .flatMap((record) =>
+        record.task === 'triage' && record.error === null && record.categoryMs !== null
+          ? [record.categoryMs]
+          : [],
+      )
+      .sort((a, b) => a - b);
+    return { n: sorted.length, p50: quantile(sorted, 0.5), p90: quantile(sorted, 0.9) };
+  };
+  return { device: of(records.device), cloud: of(records.cloud) };
 }

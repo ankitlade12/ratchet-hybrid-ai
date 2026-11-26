@@ -5833,5 +5833,38 @@
     }
   },
   "misses": 0,
-  "bugs": 0
+  "bugs": 0,
+  "silentWrong": {
+    "agree": 28,
+    "n": 298,
+    "rate": 0.09395973154362416,
+    "ci": [
+      0.06580798675576123,
+      0.1324469920145607
+    ],
+    "basis": "triage",
+    "categoryOnly": 21,
+    "copiedWrong": null
+  },
+  "cloud": {
+    "calls": {
+      "triage": 0,
+      "shadow": 0,
+      "cue": 0
+    },
+    "costMicro": 0,
+    "pricedAt": "2026-11-21T22:30:07.416Z"
+  },
+  "categoryLatency": {
+    "device": {
+      "n": 298,
+      "p50": 3934.900000035763,
+      "p90": 4830.600000023842
+    },
+    "cloud": {
+      "n": 330,
+      "p50": 1699.800000011921,
+      "p90": 3684.300000011921
+    }
+  }
 }
