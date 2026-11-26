@@ -36,6 +36,23 @@ function stamps(phase: 'start' | 'end'): Stamps {
   return JSON.parse(readFileSync(new URL(`stamps-${phase}.json`, DATASETS), 'utf8')) as Stamps;
 }
 
+type ReportPoint = {
+  index: number;
+  route: string | null;
+  source: string;
+  verified: boolean;
+  localShare50: number;
+  triageBound: number | null;
+  triageAgree50: { agree: number; n: number; rate: number | null };
+};
+
+// The committed Ratchet x stream report: the numbers the curve and its sentence must agree with,
+// read here from the file and counted by this spec's own rules, never by the lab's.
+function committedSeries(): ReportPoint[] {
+  const file = new URL('../../packages/router/reports/ratchet-stream.json', import.meta.url);
+  return (JSON.parse(readFileSync(file, 'utf8')) as { series: ReportPoint[] }).series;
+}
+
 // What the head must say, computed here from the stamps files themselves, never from the lab's own
 // words, so a drift in either shows.
 function expectedHead(): string[] {
@@ -150,10 +167,80 @@ test.describe('the replay lab, recorded mode', () => {
     });
     expect(ms, 'above 4 s a pair moves into a Worker (D-08)').toBeLessThan(4000);
 
+    // The curve card: its title, the Volt shift, the station where trust reached 90%, and the
+    // sentence that is the figure's text, every figure the committed report's own.
+    const series = committedSeries();
+    const local = series.filter(
+      (point) =>
+        point.route === 'local' && point.verified && ['on_device', 'vote'].includes(point.source),
+    ).length;
+    const station = series.findIndex((point) => (point.triageBound ?? 0) >= 0.9) + 1;
+    const final = series.at(-1);
+    expect(final).toBeDefined();
+    const recent = Math.round((final?.localShare50 ?? 0) * 50);
+    const curve = page.locator('section.lab-curve');
+    await expect(curve.getByRole('heading', { name: 'Learning curve', level: 2 })).toBeVisible();
+    await expect(curve).toContainText(
+      'Recorded · Arrival order · each point covers the last 50 tickets',
+    );
+    await expect(curve.locator('svg').getByText('Volt line from ticket 201')).toBeVisible();
+    await expect(curve.locator('svg [data-station]')).toHaveAttribute(
+      'data-station',
+      String(station),
+    );
+    expect(station).toBe(128);
+    await expect(curve.locator('.lab-curve-summary')).toHaveText(
+      `Ratchet’s local share was ${local} of 300 tickets. Its trust reached the 90% needed at ticket ${station}, ` +
+        `and over the last 50 tickets its local share was ${recent} of 50, with Nano matching ` +
+        `${final?.triageAgree50.agree} of ${final?.triageAgree50.n} final answers.`,
+    );
+    // The drawn lines end where the report's series ends.
+    const share = curve.locator('[data-series="local-share"] path');
+    await expect(share).toHaveAttribute('data-points', '300');
+    expect(Number(await share.getAttribute('data-last'))).toBe(final?.localShare50);
+    const scored = series.filter((point) => point.triageAgree50.rate !== null);
+    const matched = curve.locator('[data-series="matched"] path');
+    await expect(matched).toHaveAttribute('data-points', String(scored.length));
+    expect(Number(await matched.getAttribute('data-last'))).toBe(final?.triageAgree50.rate);
+    // The shift sits between tickets 200 and 201: at x(200.5) of a plot whose last marker, ticket 300,
+    // is at its right edge.
+    const markers = curve.locator('[data-series="local-share"] .curve-marker');
+    const markerX = async (nth: number) => Number(await markers.nth(nth).getAttribute('x')) + 4;
+    const plotWidth = await markerX(5);
+    const shiftX = Number(await curve.locator('svg [data-shift]').first().getAttribute('x1'));
+    expect(await markerX(3)).toBeCloseTo((199 / 299) * plotWidth, 1);
+    expect(shiftX).toBeCloseTo((199.5 / 299) * plotWidth, 1);
+
     // Nothing was written or sent: no agent database, no Google or Firebase request, no datasets.
     expect(await databases(page)).not.toContain('ratchet');
     expect(seen.google).toEqual([]);
     expect(seen.datasets).toEqual([]);
+  });
+
+  test('draws the curve in the panel’s layout: the shift’s label inside the plot, the station without its label', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(`${LAB}?surface=panel`);
+    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    const curve = page.locator('section.lab-curve');
+    const svg = curve.locator('svg.curve-svg');
+    const label = svg.getByText('Volt line from ticket 201');
+    await expect(label).toBeVisible();
+    const box = await label.boundingBox();
+    const frame = await svg.boundingBox();
+    expect(box).not.toBeNull();
+    expect(frame).not.toBeNull();
+    expect(box?.x ?? -1).toBeGreaterThanOrEqual(frame?.x ?? 0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+      (frame?.x ?? 0) + (frame?.width ?? 0),
+    );
+    // The station's square always draws; its label is skipped where it would cross the edge, and
+    // the summary and the legend carry it.
+    await expect(svg.locator('[data-station]')).toHaveCount(1);
+    await expect(svg.getByText('Trust reached 90% at ticket 128')).toHaveCount(0);
+    await expect(curve.locator('.lab-curve-summary')).toContainText('at ticket 128');
+    await expect(curve.getByText('Ratchet’s trust reached 90%')).toBeVisible();
   });
 
   test('leaves no agent database and sends nothing when reloaded mid-replay', async ({ page }) => {

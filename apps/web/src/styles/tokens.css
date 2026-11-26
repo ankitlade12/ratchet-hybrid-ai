@@ -161,3 +161,13 @@ body {
     --chart-band-agree: color-mix(in srgb, var(--color-ink) 12%, transparent);
   }
 }
+
+/* Phase 5 */
+/* Phase 5: the lab's series inks and dashes. Aliases of existing tokens; no new hue. */
+:root {
+  --chart-lead: var(--color-ink);           /* the lead arm: Ratchet, or the run being compared */
+  --chart-base: var(--color-ink-secondary); /* every baseline, and the reference line */
+  --chart-dash-prefer: 6 3;                 /* Prefer on device (stroke-dasharray) */
+  --chart-dash-cloud: 2 3;                  /* Always cloud */
+  --chart-ref-width: 1px;                   /* reference lines in run views and small multiples */
+}

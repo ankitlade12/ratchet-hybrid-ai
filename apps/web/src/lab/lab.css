@@ -38,3 +38,104 @@
   line-height: var(--leading-lg);
   font-weight: var(--weight-strong);
 }
+
+/* The learning curve card (§10.2, §11 L4). Policies are inks, never the device or cloud hue (D-12):
+   the lead arm is --chart-lead. Terrain is drawn from the Phase 4 chart tokens. Text in the SVG sits
+   in the label band, the gutters or under the axis, never on a line or a mark. */
+.lab-curve-sub,
+.lab-curve-summary {
+  margin: 0;
+  max-width: 38em;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-wrap: pretty;
+}
+
+.lab-curve-sub {
+  color: var(--color-ink-secondary);
+}
+
+.lab-curve-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.lab-curve-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.lab-curve-plot {
+  min-width: 0;
+}
+
+.curve-svg {
+  display: block;
+  overflow: visible;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.curve-grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1px;
+}
+
+.curve-axis {
+  stroke: var(--chart-axis);
+  stroke-width: 1px;
+}
+
+.curve-line {
+  fill: none;
+  stroke: var(--chart-lead);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.curve-marker {
+  fill: var(--chart-lead);
+  stroke: var(--chart-ring);
+  stroke-width: 1px;
+  paint-order: stroke;
+}
+
+.curve-station {
+  fill: var(--color-surface);
+  stroke: var(--chart-lead);
+  stroke-width: 1.5px;
+}
+
+.curve-station-tick {
+  stroke: var(--chart-lead);
+  stroke-width: 1px;
+}
+
+.curve-title {
+  fill: var(--color-ink);
+  font-weight: var(--weight-strong);
+}
+
+.curve-label,
+.curve-xlabel,
+.curve-xtitle {
+  fill: var(--color-ink-secondary);
+}
+
+.curve-ylabel {
+  fill: var(--color-ink-secondary);
+  text-anchor: end;
+}
+
+.curve-key {
+  flex: none;
+  overflow: visible;
+}

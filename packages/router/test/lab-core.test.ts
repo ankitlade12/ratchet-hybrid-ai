@@ -21,6 +21,9 @@ import {
   type Recordings,
   type RunName,
   replayPair,
+  reportFor,
+  type SeriesPoint,
+  seriesOf,
   sha256HexBytes,
   type TicketEvent,
   timeoutTurn,
@@ -96,6 +99,38 @@ describe('the macrotask turn', () => {
     await plain.runUntil(plain.sleep(7));
     expect(plain.now()).toBe(7);
   });
+});
+
+// The lab draws a curve as tickets settle (UI-SPEC §22 item 3), so every prefix of a replay, cut at a
+// ticket boundary, must draw the points the final report holds.
+describe('the series of a prefix', () => {
+  let recordings: Recordings;
+  beforeAll(async () => {
+    const base = mkdtempSync(join(tmpdir(), 'ratchet-lab-prefix-'));
+    await writeRigRecordings(base);
+    recordings = await openRecordings(base);
+  }, 60_000);
+
+  it.each(PAIRS.filter(([, run]) => run !== 'frozen'))(
+    'equals the final series point for point at every ticket boundary of %s on %s',
+    async (policy, run) => {
+      const plan = planPair(recordings, policy, run, { kind: 'all' });
+      const received: TicketEvent[] = [];
+      const prefixes: SeriesPoint[][] = [];
+      const result = await replayPair(plan, {
+        onTicket: (_id, events) => {
+          received.push(...events);
+          prefixes.push(seriesOf(received));
+        },
+      });
+      const final = reportFor(plan, result).series;
+      expect(prefixes).toHaveLength(final.length);
+      prefixes.forEach((prefix, index) => {
+        expect(prefix, `after ticket ${index + 1}`).toEqual(final.slice(0, index + 1));
+      });
+    },
+    30_000,
+  );
 });
 
 describe('eventDigest', () => {

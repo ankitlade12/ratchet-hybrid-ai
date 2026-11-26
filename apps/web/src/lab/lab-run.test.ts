@@ -14,6 +14,7 @@ import {
   planPair,
   type RunName,
   replayPair,
+  type SeriesPoint,
   sha256HexBytes,
 } from '@ratchet/router';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -115,6 +116,36 @@ describe('runPair', () => {
     expect(seen.map(([settled]) => settled)).toEqual(
       [...seen.map(([settled]) => settled)].sort((a, b) => a - b),
     );
+  }, 60_000);
+
+  it('draws the series of the settled tickets per frame, each a prefix of the report’s, ending on all of it', async () => {
+    const frames: SeriesPoint[][] = [];
+    const result = await runPair({
+      reader: reader(),
+      policy: 'ratchet',
+      run: 'stream',
+      onFrame: (series) => frames.push(series),
+      frame: everyTenMs,
+    });
+    expect(frames.length).toBeGreaterThan(1);
+    expect(frames.length).toBeLessThan(300);
+    for (const frame of frames) expect(frame).toEqual(result.report.series.slice(0, frame.length));
+    expect(frames.at(-1)).toEqual(result.report.series);
+    const lengths = frames.map((frame) => frame.length);
+    expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
+  }, 60_000);
+
+  it('draws no curve for a pair that has a fixed-bank pass', async () => {
+    const frames: SeriesPoint[][] = [];
+    const result = await runPair({
+      reader: reader(),
+      policy: 'ratchet',
+      run: 'frozen',
+      onFrame: (series) => frames.push(series),
+      frame: immediate,
+    });
+    expect(frames).toEqual([]);
+    expect(result.total).toBe(330);
   }, 60_000);
 
   it('stops at the next ticket when told to, and reports no failure for it', async () => {

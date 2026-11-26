@@ -241,6 +241,13 @@ function series(tickets: readonly TicketFacts[]): SeriesPoint[] {
   });
 }
 
+// The series of the events received so far (plan 05-01): the lab draws its curve as tickets settle,
+// from whole tickets only. Point i reads tickets 0 to i and nothing after, so every prefix of a
+// replay draws the points the final report holds, point for point.
+export function seriesOf(events: readonly TicketEvent[]): SeriesPoint[] {
+  return series(byTicket(events));
+}
+
 function agreement(tickets: readonly TicketFacts[], group: TrustGroup): Proportion {
   const outcomes = tickets.flatMap((ticket) =>
     ticket.outcomes.filter((outcome) => outcome.group === group),

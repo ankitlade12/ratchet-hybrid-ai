@@ -2,12 +2,18 @@ import type { StampsFile } from '@ratchet/router';
 import { describe, expect, it } from 'vitest';
 import {
   armState,
+  curveSubline,
   deviceText,
   LAB_DESCRIPTION,
+  legendStationLabel,
+  neededText,
   playingRest,
   replayingStatus,
+  SHIFT_LABEL,
   STATE_TITLES,
   spanOf,
+  stationLabel,
+  summarySentence,
 } from './lab-text.ts';
 
 const DEVICE = { cpu: 'Apple M4', model: 'Mac16,12', memBytes: 17179869184, macos: '26.5.2' };
@@ -97,5 +103,56 @@ describe('the status and state lines', () => {
   it('titles each way the replay data can be missing in plain words', () => {
     expect(STATE_TITLES['not-published']).toBe('The replay data isn’t published yet');
     expect(Object.values(STATE_TITLES).join(' ')).not.toMatch(/pack|digest|seed|zeroshot|stream/i);
+  });
+});
+
+describe('the learning curve card', () => {
+  it('prints the arrival-order sub-line: recorded, the order, and what a point covers', () => {
+    expect(curveSubline('Arrival order')).toBe(
+      'Recorded · Arrival order · each point covers the last 50 tickets',
+    );
+  });
+
+  it('says the trust level needed as a percent without a trailing zero', () => {
+    expect(neededText(0.9)).toBe('90%');
+    expect(neededText(0.925)).toBe('92.5%');
+  });
+
+  it('names the shift and the station the way the legend and the band do', () => {
+    expect(SHIFT_LABEL).toBe('Volt line from ticket 201');
+    expect(stationLabel('90%', 128)).toBe('Trust reached 90% at ticket 128');
+    expect(legendStationLabel('90%')).toBe('Ratchet’s trust reached 90%');
+  });
+
+  const last = { local: 33, window: 50, agree: 32, scored: 33 };
+
+  it('summarizes Ratchet’s arrival-order replay in one sentence, every figure its own', () => {
+    expect(
+      summarySentence({
+        name: 'Ratchet',
+        local: 103,
+        total: 300,
+        needed: '90%',
+        station: 128,
+        last,
+      }),
+    ).toBe(
+      'Ratchet’s local share was 103 of 300 tickets. Its trust reached the 90% needed at ticket 128, and over the last 50 tickets its local share was 33 of 50, with Nano matching 32 of 33 final answers.',
+    );
+  });
+
+  it('leaves out the station when trust never reached the level, and reads a zero as observed', () => {
+    expect(
+      summarySentence({
+        name: 'Ratchet',
+        local: 0,
+        total: 300,
+        needed: '90%',
+        station: null,
+        last: { local: 0, window: 50, agree: 0, scored: 0 },
+      }),
+    ).toBe(
+      'Ratchet’s local share was observed 0 in 300. Over the last 50 tickets its local share was observed 0 in 50, with nothing scored.',
+    );
   });
 });

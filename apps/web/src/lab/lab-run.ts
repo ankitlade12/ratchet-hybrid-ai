@@ -25,8 +25,11 @@ import {
   reportFor,
   runProgressFile,
   runRecordsFile,
+  type SeriesPoint,
+  seriesOf,
   stampsFile,
   TICKETS_FILE,
+  type TicketEvent,
 } from '@ratchet/router';
 import type { RecordingStamps } from './lab-text.ts';
 import { PackFailure, type PackReader } from './pack-loader.ts';
@@ -84,6 +87,9 @@ export type RunPairOptions = {
   // Called once every file is verified and the pair is planned, before the first ticket replays: the
   // head can name the recording night while the replay runs.
   onReady?: (ready: { stamps: RecordingStamps; total: number }) => void;
+  // The series of the tickets settled so far, at most once per animation frame, never per event, and
+  // once more at the end with the report's own (Pitfall 4). A pair with a fixed-bank pass has none.
+  onFrame?: (series: SeriesPoint[]) => void;
   // Tickets settled so far, at most once per animation frame, and once more at the end.
   onProgress?: (settled: number, total: number) => void;
   // Stops the replay at the next ticket; nothing it made reaches the caller.
@@ -148,11 +154,15 @@ export async function runPair(options: RunPairOptions): Promise<PairRun> {
   const frame = options.frame ?? nextFrame;
   const progress = options.onProgress;
   let settled = 0;
+  // The events of every settled ticket, whole tickets only: a frame draws their series.
+  const received: TicketEvent[] = [];
+  const drawsCurve = options.onFrame !== undefined && plan.passes.length === 1;
   // The frame waiting to report progress, held where the closures below can reach it.
   const pending: { cancel: (() => void) | null } = { cancel: null };
   const flush = () => {
     pending.cancel = null;
     progress?.(settled, total);
+    if (drawsCurve) options.onFrame?.(seriesOf(received));
   };
   const channel = createChannelTurn();
   const started = performance.now();
@@ -160,10 +170,11 @@ export async function runPair(options: RunPairOptions): Promise<PairRun> {
   try {
     result = await replayPair(plan, {
       macrotask: channel.turn,
-      onTicket: () => {
+      onTicket: (_ticketId, events) => {
         if (signal?.aborted === true)
           throw new DOMException('The replay was stopped.', 'AbortError');
         settled += 1;
+        if (drawsCurve) received.push(...events);
         pending.cancel ??= frame(flush);
       },
     });
@@ -175,6 +186,8 @@ export async function runPair(options: RunPairOptions): Promise<PairRun> {
   performance.measure(`ratchet-lab:${policy}:${run}`, { start: started, duration: ms });
   progress?.(settled, total);
   const report = reportFor(plan, result);
+  // The last frame is the report's own series, so the curve ends exactly where the numbers say.
+  if (drawsCurve) options.onFrame?.(report.series);
   const drift = driftOf(result, report, plan.run);
   if (drift.length > 0)
     throw new ReplayFailure(result.misses.length > 0 ? 'miss' : 'error', 'the replay drifted');

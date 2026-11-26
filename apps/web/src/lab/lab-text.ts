@@ -99,3 +99,61 @@ export const STATE_TITLES = {
   mismatch: 'The replay data on this site doesn’t match its manifest',
   unreachable: 'Ratchet couldn’t reach the replay data',
 } as const;
+
+// The learning curve card (§10.2, §11 L4).
+export const CURVE_TITLE = 'Learning curve';
+export const PANEL_TITLES = {
+  local: 'Local share',
+  agree: 'Nano matched the final answer',
+} as const;
+export const AXIS_TITLE = 'Tickets, in the order they arrived';
+// The Volt line arrives at ticket 201, between tickets 200 and 201.
+export const SHIFT_LABEL = 'Volt line from ticket 201';
+
+export const curveSubline = (run: string): string =>
+  `Recorded · ${run} · each point covers the last 50 tickets`;
+
+// The level of trust a policy needs before Nano answers alone, as a percent: 0.9 reads "90%".
+export const neededText = (tau: number): string => `${Math.round(tau * 1000) / 10}%`;
+
+export const stationLabel = (needed: string, ticket: number): string =>
+  `Trust reached ${needed} at ticket ${ticket}`;
+
+export const legendStationLabel = (needed: string): string => `Ratchet’s trust reached ${needed}`;
+
+export type SummaryInput = {
+  name: string;
+  // Tickets answered locally, of the run's total.
+  local: number;
+  total: number;
+  needed: string;
+  // The first ticket whose trust reached the level needed, or null when it never did.
+  station: number | null;
+  // The last window: tickets answered locally, the window's size, and the triage outcomes that
+  // agreed, of those scored.
+  last: { local: number; window: number; agree: number; scored: number };
+};
+
+// The curve's one-sentence text alternative, for an arrival-order replay of one arm (§10.2). Each
+// figure is the report's own; a zero reads "observed 0 in n".
+export function summarySentence({
+  name,
+  local,
+  total,
+  needed,
+  station,
+  last,
+}: SummaryInput): string {
+  const whole = local === 0 ? `observed 0 in ${total}` : `${local} of ${total} tickets`;
+  const recent =
+    last.local === 0 ? `observed 0 in ${last.window}` : `${last.local} of ${last.window}`;
+  const matched =
+    last.scored === 0
+      ? 'nothing scored'
+      : `Nano matching ${last.agree} of ${last.scored} final answers`;
+  const opening = `${name}’s local share was ${whole}.`;
+  const reached =
+    station === null ? '' : ` Its trust reached the ${needed} needed at ticket ${station}, and`;
+  const over = station === null ? ' Over' : ' over';
+  return `${opening}${reached}${over} the last ${last.window} tickets its local share was ${recent}, with ${matched}.`;
+}
