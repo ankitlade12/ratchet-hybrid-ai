@@ -14,16 +14,20 @@ import {
   LAB_CONVENTION,
   type Report,
   type ReportInputMeta,
+  SDK_BASELINE_CONVENTION,
   wilson,
 } from '../scripts/report.ts';
 import { lineChart } from '../scripts/svg.ts';
 import {
+  AGENT_THINK_MS,
   type Category,
+  POLICY_LABELS,
   POLICY_NAMES,
   type PolicyName,
   type Route,
   type TicketEvent,
   type TicketEventBody,
+  TRIAGE_WATCHDOG_MS,
   type TriageAnswer,
   type Urgency,
   type UrgencyState,
@@ -214,23 +218,72 @@ describe('goldAccuracy', () => {
   });
 });
 
-describe('buildReport', () => {
-  it('labels the report as replayed recorded outputs under the lane-idle lab convention', () => {
-    const report = buildReport([], META, new Set());
-    expect(report.meta).toMatchObject({ ...META, adapter: 'recorded' });
-    expect(report.meta.labConvention).toMatch(/device lane is idle/);
-    expect(report.meta.labConvention).toMatch(/arrival to its first shown answer/);
+// IN-21 (plan 05-01, D-14): the method note is public text, so it says what the replay does in plain
+// words, built from the constants the replay itself runs on.
+describe('the lab convention', () => {
+  const INTERNAL = [
+    /device lane/i,
+    /virtual time/i,
+    /fixed-bank/i,
+    /watchdog/i,
+    /shadow/i,
+    /\bcue\b/i,
+    /\bplan \d/i,
+    /\bD-\d+/,
+    /\b[A-Z]{2,}-\d+\b/,
+    /always-cloud|firebase-default|cascade-no-learning|bank-no-gates|vote-only|ratchet-no-shadow/,
+    /cloud\.send|device\.started|error\.bug/,
+    /zeroshot|stream-repeat|PREFER_ON_DEVICE/,
+  ];
+
+  it('says what the replay does, in the words the lab prints', () => {
+    expect(LAB_CONVENTION).toBe(
+      'Recorded answers, played back with their recorded times, not live calls. ' +
+        'Each ticket arrives once Nano has finished the one before, so no ticket waits behind another. ' +
+        'A ticket’s cloud checks finish first; then a simulated agent reviews it 6 seconds later, ' +
+        'giving the correct answer except in the inattentive-agent arm. ' +
+        'The held-out tickets have no agent, so nothing is learned from them. ' +
+        'Time to first answer runs from a ticket’s arrival to the first answer shown, ' +
+        'under the route Ratchet’s router chose.',
+    );
   });
 
-  it("adds the SDK baseline's missing watchdog to the firebase-default convention, and to no other", () => {
+  it('takes the agent’s delay from AGENT_THINK_MS', () => {
+    expect(LAB_CONVENTION).toContain(`${AGENT_THINK_MS / 1000} seconds later`);
+  });
+
+  it('prints Prefer on device’s note with the SDK mode’s missing time limit, named by the shared label', () => {
+    expect(SDK_BASELINE_CONVENTION).toBe(
+      `For ${POLICY_LABELS['firebase-default']}, Nano has no time limit, because Firebase’s ` +
+        'prefer-on-device mode sets none; every other policy here that asks Nano stops waiting after ' +
+        `${TRIAGE_WATCHDOG_MS / 1000} seconds. A slow answer is waited for and counted at its full time.`,
+    );
+  });
+
+  it.each([
+    ['the convention', () => LAB_CONVENTION],
+    ['Prefer on device’s note', () => SDK_BASELINE_CONVENTION],
+  ])('holds no plan ID, internal term, policy ID or event name in %s', (_name, text) => {
+    for (const term of INTERNAL) expect(text(), String(term)).not.toMatch(term);
+  });
+});
+
+describe('buildReport', () => {
+  it('labels the report as replayed recorded outputs under the lab’s plain-words convention', () => {
+    const report = buildReport([], META, new Set());
+    expect(report.meta).toMatchObject({ ...META, adapter: 'recorded' });
+    expect(report.meta.labConvention).toBe(LAB_CONVENTION);
+    expect(report.meta.labConvention).toMatch(/arrival to the first answer shown/);
+  });
+
+  it("adds the SDK baseline's missing time limit to the Prefer on device convention, and to no other", () => {
     const sdk = buildReport(
       [],
       { ...META, policy: 'firebase-default', run: 'zeroshot' },
       new Set(),
     );
-    expect(sdk.meta.labConvention.startsWith(LAB_CONVENTION)).toBe(true);
-    expect(sdk.meta.labConvention).toMatch(/no 20 s triage watchdog/);
-    expect(sdk.meta.labConvention).toMatch(/PREFER_ON_DEVICE/);
+    expect(sdk.meta.labConvention.startsWith(`${LAB_CONVENTION} `)).toBe(true);
+    expect(sdk.meta.labConvention).toBe(`${LAB_CONVENTION} ${SDK_BASELINE_CONVENTION}`);
     for (const policy of POLICY_NAMES.filter((name) => name !== 'firebase-default'))
       expect(buildReport([], { ...META, policy }, new Set()).meta.labConvention).toBe(
         LAB_CONVENTION,

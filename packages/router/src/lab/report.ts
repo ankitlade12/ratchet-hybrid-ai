@@ -15,28 +15,38 @@ import type { TicketEvent, UrgencyState } from '../events.ts';
 import { answeredLocally, wilson } from '../metrics/stats.ts';
 import type { FieldGroup, Route, Source } from '../ports.ts';
 import type { Category, TriageAnswer, Urgency } from '../prompts/taxonomy.ts';
+import { TRIAGE_WATCHDOG_MS } from '../runtime/lane.ts';
 import { POLICIES, type PolicyName } from '../runtime/policies.ts';
 import { AGENT_THINK_MS } from './lab-root.ts';
+import { POLICY_LABELS } from './names.ts';
 
 // The rolling window, in tickets, of the series' local share and triage agreement.
 export const WINDOW = 50;
 
+// The lab's one method statement (IN-21, plan 05-01, D-14): the replay CLI writes it into every
+// report's meta, and the browser lab prints it openly, so the two state one method in one text.
+// Plain words with no plan IDs and no internal terms; the agent's delay comes from the constant the
+// replay itself runs on.
 export const LAB_CONVENTION =
-  'Recorded outputs replayed in virtual time, not live calls. The replay feeds the next ticket ' +
-  'once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and ' +
-  `the simulated agent decides ${AGENT_THINK_MS / 1000} s after each ticket's triage settles. ` +
-  "Latency runs from a ticket's arrival to its first shown answer, under that answer's route.";
+  'Recorded answers, played back with their recorded times, not live calls. ' +
+  'Each ticket arrives once Nano has finished the one before, so no ticket waits behind another. ' +
+  `A ticket’s cloud checks finish first; then a simulated agent reviews it ${AGENT_THINK_MS / 1000} seconds later, ` +
+  'giving the correct answer except in the inattentive-agent arm. ' +
+  'The held-out tickets have no agent, so nothing is learned from them. ' +
+  'Time to first answer runs from a ticket’s arrival to the first answer shown, ' +
+  'under the route Ratchet’s router chose.';
 
 // The SDK baseline's one timing difference (T-02-36): every other route abandons a device call at
-// the router's 20 s triage watchdog.
-const SDK_BASELINE_CONVENTION =
-  " This baseline's device calls run with no 20 s triage watchdog, as the SDK's PREFER_ON_DEVICE " +
-  'sets no on-device timeout, so a slow Nano answer is waited for and counted at its latency.';
+// the router's triage time limit.
+export const SDK_BASELINE_CONVENTION =
+  `For ${POLICY_LABELS['firebase-default']}, Nano has no time limit, because Firebase’s ` +
+  'prefer-on-device mode sets none; every other policy here that asks Nano stops waiting after ' +
+  `${TRIAGE_WATCHDOG_MS / 1000} seconds. A slow answer is waited for and counted at its full time.`;
 
-function labConventionFor(policy: string): string {
+export function labConventionFor(policy: string): string {
   const preset = Object.hasOwn(POLICIES, policy) ? POLICIES[policy as PolicyName] : null;
   return preset?.config.route === 'prefer-device'
-    ? `${LAB_CONVENTION}${SDK_BASELINE_CONVENTION}`
+    ? `${LAB_CONVENTION} ${SDK_BASELINE_CONVENTION}`
     : LAB_CONVENTION;
 }
 

@@ -13,6 +13,7 @@ export * from './lab/agents.ts';
 export * from './lab/lab-root.ts';
 export * from './lab/macrotask.ts';
 export * from './lab/memory-stores.ts';
+export * from './lab/names.ts';
 export * from './lab/pack.ts';
 export * from './lab/pairs.ts';
 export * from './lab/recorded-adapter.ts';

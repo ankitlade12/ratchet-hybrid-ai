@@ -16,7 +16,7 @@
       }
     ],
     "adapter": "recorded",
-    "labConvention": "Recorded outputs replayed in virtual time, not live calls. The replay feeds the next ticket once the device lane is idle (plan 02-11), so no ticket queues behind the one before it, and the simulated agent decides 6 s after each ticket's triage settles. Latency runs from a ticket's arrival to its first shown answer, under that answer's route."
+    "labConvention": "Recorded answers, played back with their recorded times, not live calls. Each ticket arrives once Nano has finished the one before, so no ticket waits behind another. A ticket’s cloud checks finish first; then a simulated agent reviews it 6 seconds later, giving the correct answer except in the inattentive-agent arm. The held-out tickets have no agent, so nothing is learned from them. Time to first answer runs from a ticket’s arrival to the first answer shown, under the route Ratchet’s router chose."
   },
   "series": [
     {
