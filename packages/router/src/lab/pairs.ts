@@ -527,10 +527,25 @@ export async function replayPair(plan: PairPlan, options: ReplayOptions = {}): P
   };
 }
 
-// A replay's fingerprint: the golden digest's own form, so the browser, the CLI and the evaluation
-// compare one value.
+// How many significant digits a fingerprint keeps of a number that is not an integer. V8's Math.pow,
+// exp and log are not the same in every release, so an engine's last digits are its own: the trust
+// bound of one ticket is 0.46415888336127786 in Node 24 and 0.464158883361278 in Chrome 157, and 33
+// of the 5,859 events of Ratchet on the stream differ so, by at most 2.5e-15. A fingerprint over
+// every digit could never match across engines, and the browser lab is checked against Node's
+// (plan 05-01, D-06). Ten digits keep every real difference (one more or fewer agreement moves a
+// bound in its third digit) and leave the engines' drift a flip chance of about 1 in 40,000 a number.
+export const FINGERPRINT_DIGITS = 10;
+
+const roundFloats = (_key: string, value: unknown): unknown =>
+  typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)
+    ? Number(value.toPrecision(FINGERPRINT_DIGITS))
+    : value;
+
+// A replay's fingerprint: sha256 of the canonical JSON of its events, the golden digest's own form
+// with non-integer numbers kept to FINGERPRINT_DIGITS digits, so the browser, the CLI and the
+// evaluation compare one value (the Phase 2 golden digest stays over every digit, in Node alone).
 export function eventDigest(events: readonly TicketEvent[]): Promise<string> {
-  return sha256Hex(canonicalJson(events));
+  return sha256Hex(canonicalJson(JSON.parse(JSON.stringify(events, roundFloats))));
 }
 
 export function cueFiredIn(passes: readonly ReplayPass[]): Set<string> {

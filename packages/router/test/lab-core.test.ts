@@ -22,6 +22,7 @@ import {
   type RunName,
   replayPair,
   sha256HexBytes,
+  type TicketEvent,
   timeoutTurn,
   verifyPackEntry,
 } from '../src/index.ts';
@@ -94,6 +95,50 @@ describe('the macrotask turn', () => {
     const plain = createVirtualClock();
     await plain.runUntil(plain.sleep(7));
     expect(plain.now()).toBe(7);
+  });
+});
+
+describe('eventDigest', () => {
+  type Trust = Extract<TicketEvent, { type: 'trust.updated' }>;
+  const trust = (bound: number, extra: Partial<Trust> = {}): TicketEvent => ({
+    v: 1,
+    type: 'trust.updated',
+    ticketId: 'R013',
+    seq: 19,
+    at: 158642,
+    group: 'triage',
+    agree: true,
+    n: 2,
+    bound,
+    demoted: [],
+    versionKey: 'k',
+    ...extra,
+  });
+
+  it('is the same for the last digits two engines disagree on, as Node and Chrome do', async () => {
+    // The trust bound of one ticket of Ratchet on the stream, as each engine computed it.
+    expect(await eventDigest([trust(0.46415888336127786)])).toBe(
+      await eventDigest([trust(0.464158883361278)]),
+    );
+    expect(await eventDigest([trust(0.8302736210134383)])).toBe(
+      await eventDigest([trust(0.8302736210134396)]),
+    );
+  });
+
+  it('still tells apart any real difference in a number, a field or the order of events', async () => {
+    const base = await eventDigest([trust(0.4641588833)]);
+    expect(await eventDigest([trust(0.4641588834)])).not.toBe(base);
+    expect(await eventDigest([trust(0.4641588833, { n: 3 })])).not.toBe(base);
+    expect(await eventDigest([trust(0.5), trust(0.6)])).not.toBe(
+      await eventDigest([trust(0.6), trust(0.5)]),
+    );
+  });
+
+  it('keeps integers whole, whatever their size', async () => {
+    const big = (at: number) => trust(0.5, { at });
+    expect(await eventDigest([big(1234567890123)])).not.toBe(
+      await eventDigest([big(1234567890124)]),
+    );
   });
 });
 
