@@ -45,6 +45,25 @@ describe('readSelection', () => {
     expect(injections.map(({ target }) => target)).toEqual([{ tabId: 7, frameIds: [3] }]);
   });
 
+  // EXT-02: the selection goes to the app exactly as the page held it. Line breaks of every kind, and
+  // the blank lines and indentation between them, arrive byte for byte; nothing is trimmed,
+  // normalised or joined, and a selection of only whitespace is still the page's text (the app says
+  // the page sent none).
+  it.each([
+    { what: 'LF', text: 'Order late\n\nHi,\n  my order is late.\nThanks', lines: 5 },
+    { what: 'CRLF', text: 'Order late\r\n\r\nHi,\r\n  my order is late.\r\nThanks', lines: 5 },
+    { what: 'CR', text: 'Order late\r\rHi,\r  my order is late.\rThanks', lines: 5 },
+    { what: 'a mix of all three', text: 'a\r\nb\rc\nd', lines: 4 },
+    { what: 'blank lines at both ends', text: '\n\nhello\r\n', lines: 4 },
+    { what: 'only whitespace', text: ' \t\r\n \n\r  ', lines: 4 },
+  ])('hands over $what exactly as the page sent it', async ({ text, lines }) => {
+    const { api } = fakeScripting(async () => [{ result: text }]);
+    const read = await readSelection(api, 7, 3, 'the menu text');
+    expect(read).toEqual({ text, via: 'executeScript' });
+    expect(read.text).toBe(text);
+    expect(lineCount(read.text)).toBe(lines);
+  });
+
   it('reads the top frame when no frame is given', async () => {
     const { api, injections } = fakeScripting(async () => [{ result: 'a' }]);
     await readSelection(api, 7, undefined);

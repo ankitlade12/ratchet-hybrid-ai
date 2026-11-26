@@ -158,6 +158,18 @@ describe('listenToShell', () => {
     { where: 'another window on the extension origin', origin: EXTENSION_ORIGIN, parent: false },
     { where: 'the hosted origin', origin: HOSTED_ORIGIN, parent: true },
     { where: 'a look-alike origin', origin: `${HOSTED_ORIGIN}.evil.example`, parent: true },
+    // EXT-03: only the exact extension origin passes, so a host that only starts with it, or ends
+    // it with a slash, is refused just as the hosted origin's look-alike is.
+    {
+      where: 'a look-alike of the extension origin',
+      origin: `${EXTENSION_ORIGIN}.evil.example`,
+      parent: true,
+    },
+    {
+      where: 'the extension origin with a trailing slash',
+      origin: `${EXTENSION_ORIGIN}/`,
+      parent: true,
+    },
   ])('ignores a handoff and shell facts from $where', ({ origin, parent }) => {
     const page = panel();
     const source = parent ? page.win.parent : {};
@@ -175,6 +187,53 @@ describe('listenToShell', () => {
     expect(page.handoffs).toEqual([]);
     expect(page.shellFacts).toEqual([]);
     expect(page.posts).toEqual([]);
+  });
+
+  // EXT-03: a message with no data, a value that is not an object, or a missing or wrong v or type is
+  // ignored by the listener: nothing thrown, nothing delivered, and no reply to the shell.
+  it.each<[string, unknown]>([
+    ['no data at all', undefined],
+    ['null', null],
+    ['a string', 'ratchet/handoff'],
+    ['a number', 1],
+    ['an array', [HANDOFF]],
+    ['an empty object', {}],
+    ['a handoff with no v', { ...HANDOFF, v: undefined }],
+    ['a handoff with a v that is text', { ...HANDOFF, v: '1' }],
+    ['a handoff of protocol version 2', { ...HANDOFF, v: 2 }],
+    ['a message with no type', { v: 1, id: 'h1', text: 'x', at: 1, via: 'executeScript' }],
+    ['a message whose type is not text', { ...HANDOFF, type: 7 }],
+    ['a handoff with no id', { ...HANDOFF, id: undefined }],
+  ])('ignores %s, with no throw and no reply', (_case, data) => {
+    const page = panel();
+    expect(() => page.fromShell(data)).not.toThrow();
+    expect(page.handoffs).toEqual([]);
+    expect(page.shellFacts).toEqual([]);
+    expect(page.posts).toEqual([]);
+  });
+
+  // The bridge's size bounds reach the listener: a handoff of exactly 20,000 characters and an id of
+  // 64 is delivered and acknowledged, and one more of either is ignored with no ack.
+  it('delivers and acks a handoff at the size limits, and ignores one more of either', () => {
+    const page = panel();
+    const atLimits = { ...HANDOFF, id: 'i'.repeat(64), text: 't'.repeat(20_000) };
+    page.fromShell(atLimits);
+    expect(page.handoffs).toEqual([atLimits]);
+    expect(page.posts).toEqual([
+      { message: { v: 1, type: 'ratchet/ack', id: atLimits.id }, targetOrigin: EXTENSION_ORIGIN },
+    ]);
+
+    page.fromShell({ ...atLimits, id: 'j'.repeat(64), text: 't'.repeat(20_001) });
+    page.fromShell({ ...atLimits, id: 'k'.repeat(65) });
+    expect(page.handoffs).toEqual([atLimits]);
+    expect(page.posts).toHaveLength(1);
+  });
+
+  it('delivers the selection’s line breaks, CRLF, CR and LF, exactly as sent', () => {
+    const page = panel();
+    const text = 'a\r\nb\rc\nd\n\n  e\t';
+    page.fromShell({ ...HANDOFF, id: 'lines', text });
+    expect(page.handoffs.map((handoff) => handoff.text)).toEqual([text]);
   });
 
   it.each([

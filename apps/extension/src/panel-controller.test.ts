@@ -148,6 +148,12 @@ describe('createPanelController', () => {
     // The bridge allows this origin too, so only the panel's own check can refuse it.
     { from: "the extension's own origin", event: { origin: EXTENSION_ORIGIN } },
     { from: 'another window on the hosted origin', event: { source: fakeFrame() } },
+    // EXT-03: only the exact hosted origin passes. A host that only starts with it, another port,
+    // another scheme or a trailing slash is a different origin.
+    { from: 'a look-alike host', event: { origin: `${HOSTED_ORIGIN}.evil.example` } },
+    { from: 'the hosted origin on another port', event: { origin: `${HOSTED_ORIGIN}:8443` } },
+    { from: 'the hosted origin over http', event: { origin: 'http://ratchet-hybrid-ai.web.app' } },
+    { from: 'the hosted origin with a trailing slash', event: { origin: `${HOSTED_ORIGIN}/` } },
   ])('a ready or an ack from $from posts nothing and changes no storage', async ({ event }) => {
     const t = setup({ handoff: HANDOFF });
     await t.fromApp(READY, event);
@@ -159,6 +165,48 @@ describe('createPanelController', () => {
     // The panel is not ready either, so a new handoff still waits.
     await t.controller.onStorageChanged({ handoff: { newValue: HANDOFF } });
     expect(t.posts).toEqual([]);
+  });
+
+  // EXT-03: a message with no data, a value that is not an object, or a missing or wrong v or type
+  // is ignored from the app's own frame too: nothing thrown, nothing posted, no storage touched, and
+  // the pending handoff stays for the next valid ready.
+  it.each<[string, unknown]>([
+    ['no data at all', undefined],
+    ['null', null],
+    ['a string', 'ratchet/ready'],
+    ['a number', 1],
+    ['an array', [READY]],
+    ['an empty object', {}],
+    ['a ready with no v', { type: 'ratchet/ready', protocols: [1] }],
+    ['a ready with a v that is text', { ...READY, v: '1' }],
+    ['a ready of protocol version 2', { ...READY, v: 2 }],
+    ['a message with no type', { v: 1, protocols: [1] }],
+    ['a message whose type is not text', { ...READY, type: 7 }],
+    ['an ack with a type in the wrong case', { ...ack(HANDOFF.id), type: 'Ratchet/Ack' }],
+  ])('ignores %s, with no throw, no reply and no storage change', async (_case, data) => {
+    const t = setup({ handoff: HANDOFF });
+    await expect(t.fromApp(data)).resolves.toBeUndefined();
+    expect(t.posts).toEqual([]);
+    expect(t.session.removed).toEqual([]);
+    expect(t.session.items.handoff).toEqual(HANDOFF);
+    expect(t.readies()).toBe(0);
+  });
+
+  it('an ack with an id of 64 characters clears that handoff, and one of 65 clears nothing', async () => {
+    const atLimit = { ...HANDOFF, id: 'i'.repeat(64) };
+    const t = setup({ handoff: atLimit });
+    await t.fromApp(READY);
+    await t.fromApp(ack('i'.repeat(65)));
+    expect(t.session.removed).toEqual([]);
+    expect(t.session.items.handoff).toEqual(atLimit);
+    await t.fromApp(ack(atLimit.id));
+    expect(t.session.removed).toEqual(['handoff']);
+
+    // An over-long id never matches anything the shell stored, even one stored under that id.
+    const over = setup({ handoff: { ...HANDOFF, id: 'i'.repeat(65) } });
+    await over.fromApp(READY);
+    await over.fromApp(ack('i'.repeat(65)));
+    expect(over.session.removed).toEqual([]);
   });
 
   it('a valid message of another type from the app changes nothing', async () => {

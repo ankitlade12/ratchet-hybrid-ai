@@ -7,6 +7,8 @@ import {
   HOSTED_MATCH_PATTERN,
   HOSTED_ORIGIN,
   isAllowedOrigin,
+  MAX_HANDOFF_TEXT,
+  MAX_ID_LENGTH,
   type OpenOutcome,
   parse,
   post,
@@ -77,9 +79,9 @@ function fromShell(data: unknown, event: { origin?: string; source?: unknown } =
 }
 
 // The panel page's side: it takes ready and ack messages from the hosted app's frame only.
-function fromApp(data: unknown) {
+function fromApp(data: unknown, event: { origin?: string; source?: unknown } = {}) {
   return parse(
-    { origin: HOSTED_ORIGIN, source: appFrameWindow, data },
+    { origin: event.origin ?? HOSTED_ORIGIN, source: event.source ?? appFrameWindow, data },
     { origin: HOSTED_ORIGIN, source: appFrameWindow, types: ['ratchet/ready', 'ratchet/ack'] },
   );
 }
@@ -246,6 +248,143 @@ describe('parse: messages the panel page receives from the app', () => {
   });
 });
 
+// EXT-03 (T-05-09): the expected origin and the source window must match exactly. A host that only
+// starts with the real origin, another port or scheme, or a trailing slash is a different origin, and
+// a message that is not a bridge message at all is ignored without a throw, whichever way it flows.
+const LOOK_ALIKE_APP_ORIGINS = [
+  `${HOSTED_ORIGIN}.evil.example`,
+  `${HOSTED_ORIGIN}:8443`,
+  `${HOSTED_ORIGIN}/`,
+  'http://ratchet-hybrid-ai.web.app',
+  'https://evil-ratchet-hybrid-ai.web.app',
+  'https://ratchet-hybrid-ai.web.app@evil.example',
+  HOSTED_ORIGIN.toUpperCase(),
+];
+const LOOK_ALIKE_EXTENSION_ORIGINS = [
+  `${EXTENSION_ORIGIN}.evil.example`,
+  `${EXTENSION_ORIGIN}/`,
+  `${EXTENSION_ORIGIN}x`,
+  `chrome-extension://${'a'.repeat(32)}`,
+  `chrome://${EXTENSION_ID}`,
+];
+
+describe('parse: look-alike origins, both ways (EXT-03)', () => {
+  it.each(LOOK_ALIKE_EXTENSION_ORIGINS)(
+    'the app refuses a handoff and shell facts from the look-alike %s',
+    (origin) => {
+      expect(fromShell(handoff, { origin })).toBeNull();
+      expect(fromShell(shellFacts, { origin })).toBeNull();
+    },
+  );
+
+  it.each(LOOK_ALIKE_APP_ORIGINS)(
+    'the panel page refuses ready and ack from the look-alike %s',
+    (origin) => {
+      expect(fromApp({ v: 1, type: 'ratchet/ready', protocols: [1] }, { origin })).toBeNull();
+      expect(fromApp({ v: 1, type: 'ratchet/ack', id: 'h-1' }, { origin })).toBeNull();
+    },
+  );
+
+  it('a look-alike is no better as the origin a caller expects', () => {
+    const ack = { v: 1, type: 'ratchet/ack', id: 'h-1' };
+    for (const look of [...LOOK_ALIKE_APP_ORIGINS, ...LOOK_ALIKE_EXTENSION_ORIGINS]) {
+      const accepted = parse(
+        { origin: look, source: appFrameWindow, data: ack },
+        { origin: unchecked(look), source: appFrameWindow, types: ['ratchet/ack'] },
+      );
+      expect(accepted).toBeNull();
+    }
+  });
+
+  it('only the exact origin and the exact window pass, in both directions', () => {
+    expect(fromShell(handoff)).toEqual(handoff);
+    expect(fromApp({ v: 1, type: 'ratchet/ack', id: 'h-1' })).toEqual({
+      v: 1,
+      type: 'ratchet/ack',
+      id: 'h-1',
+    });
+    expect(fromApp({ v: 1, type: 'ratchet/ack', id: 'h-1' }, { source: {} })).toBeNull();
+    expect(fromShell(handoff, { source: appFrameWindow })).toBeNull();
+  });
+});
+
+// What is not a bridge message: no data, a value that is not an object, or a missing or wrong v or
+// type. Each parses to null with no throw, in both directions' parsers.
+const NOT_A_MESSAGE: [string, unknown][] = [
+  ['no data at all', undefined],
+  ['null', null],
+  ['true', true],
+  ['a string', 'ratchet/ready'],
+  ['a number', 7],
+  ['an empty array', []],
+  ['an empty object', {}],
+];
+const WRONG_ENVELOPE = (message: Record<string, unknown>): [string, unknown][] => {
+  const { v: _v, ...noV } = message;
+  const { type: _type, ...noType } = message;
+  return [
+    ['a message with no v', noV],
+    ['a message with no type', noType],
+    ['a v that is text', { ...message, v: '1' }],
+    ['a v of 0', { ...message, v: 0 }],
+    ['a v of 2', { ...message, v: 2 }],
+    ['a type that is not text', { ...message, type: 1 }],
+    ['a type in the wrong case', { ...message, type: String(message.type).toUpperCase() }],
+    ['a type of another version', { ...message, type: `${message.type}/v2` }],
+  ];
+};
+
+describe('parse: what is not a bridge message, both ways (EXT-03)', () => {
+  const ready = { v: 1, type: 'ratchet/ready', protocols: [1] };
+  const ack = { v: 1, type: 'ratchet/ack', id: 'h-1' };
+
+  it.each([...NOT_A_MESSAGE, ...WRONG_ENVELOPE(handoff), ...WRONG_ENVELOPE(shellFacts)])(
+    'the app ignores %s',
+    (_case, data) => {
+      expect(() => fromShell(data)).not.toThrow();
+      expect(fromShell(data)).toBeNull();
+    },
+  );
+
+  it.each([...NOT_A_MESSAGE, ...WRONG_ENVELOPE(ready), ...WRONG_ENVELOPE(ack)])(
+    'the panel page ignores %s',
+    (_case, data) => {
+      expect(() => fromApp(data)).not.toThrow();
+      expect(fromApp(data)).toBeNull();
+    },
+  );
+});
+
+// MAX_HANDOFF_TEXT counts UTF-16 code units, the unit String.length and slice use, so the cap the
+// shell applies and the limit the app enforces are one number even for text made of emoji.
+describe('the size limits, both ways (EXT-02, EXT-03)', () => {
+  it('accepts exactly 20,000 UTF-16 code units of text and refuses one more', () => {
+    const atLimit = '😀'.repeat(10_000);
+    expect(atLimit).toHaveLength(20_000);
+    expect(fromShell({ ...handoff, text: atLimit })).toEqual({ ...handoff, text: atLimit });
+    expect(fromShell({ ...handoff, text: `${atLimit}x` })).toBeNull();
+    expect(fromShell({ ...handoff, text: 'x'.repeat(20_000) })).not.toBeNull();
+    expect(fromShell({ ...handoff, text: 'x'.repeat(20_001) })).toBeNull();
+  });
+
+  it('keeps every line break exactly as the page sent it, within the limit', () => {
+    const text = 'a\r\nb\rc\nd\n\n  e\t';
+    expect(fromShell({ ...handoff, text })).toEqual({ ...handoff, text });
+    expect(MAX_HANDOFF_TEXT).toBe(20_000);
+    expect(MAX_ID_LENGTH).toBe(64);
+  });
+
+  it('accepts an id of 64 characters in both directions and refuses one more or none', () => {
+    const id = 'i'.repeat(64);
+    expect(fromShell({ ...handoff, id })).toEqual({ ...handoff, id });
+    expect(fromApp({ v: 1, type: 'ratchet/ack', id })).toEqual({ v: 1, type: 'ratchet/ack', id });
+    for (const bad of ['i'.repeat(65), '']) {
+      expect(fromShell({ ...handoff, id: bad })).toBeNull();
+      expect(fromApp({ v: 1, type: 'ratchet/ack', id: bad })).toBeNull();
+    }
+  });
+});
+
 describe('isAllowedOrigin', () => {
   it('accepts only the hosted origin and the extension origin', () => {
     expect(isAllowedOrigin(HOSTED_ORIGIN)).toBe(true);
@@ -258,6 +397,8 @@ describe('isAllowedOrigin', () => {
       `${HOSTED_ORIGIN}/`,
       'http://ratchet-hybrid-ai.web.app',
       HOSTED_MATCH_PATTERN,
+      `${HOSTED_ORIGIN}.evil.example`,
+      `${EXTENSION_ORIGIN}.evil.example`,
     ];
     for (const origin of others) {
       expect(isAllowedOrigin(origin)).toBe(false);
