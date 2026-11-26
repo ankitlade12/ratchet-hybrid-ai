@@ -28,3 +28,10 @@
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
+
+/* 05-UI-SPEC §25.6: a secondary button's outline grey reads 2.97:1 (light) and 2.96:1 (dark) on the
+   rubric field, under the 3:1 a control's edge needs. Inside a critical notice ("Reload Ratchet" in
+   E1 and E7 to E9) its edge is the rubric mark, which reads 4.28:1 and 5.81:1 there. */
+.notice-critical .button-secondary {
+  border-color: var(--color-critical-mark);
+}

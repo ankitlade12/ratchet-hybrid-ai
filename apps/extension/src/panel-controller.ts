@@ -116,15 +116,54 @@ export function createCollectFacts(
 export const READY_TIMEOUT_MS = 45_000;
 
 export type ReadyWatchDeps = {
+  // How long the app has to report ready, from the page's load and again from each "Try again".
   timeoutMs: number;
   setTimer(callback: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;
+  // The failure note: shown when the time runs out, hidden when the app reports ready or the agent
+  // asks to try again.
   show(): void;
   hide(): void;
+  // Loads the app's frame again.
   reloadFrame(): void;
 };
 
-// RED stub (05-03 Task 2): replaced by the real watch in the next commit.
-export function createReadyWatch(_deps: ReadyWatchDeps) {
-  return { ready(): void {}, retry(): void {} };
+// The page's watch on the app's ready, armed as it is created (the page loads, and the frame with
+// it). With no ready in time it shows the note; a ready, early or late, hides the note and stops the
+// timer; "Try again" hides the note, reloads the frame and gives the app the whole time once more.
+// One timer at most is ever waiting.
+export function createReadyWatch({
+  timeoutMs,
+  setTimer,
+  clearTimer,
+  show,
+  hide,
+  reloadFrame,
+}: ReadyWatchDeps) {
+  let timer: unknown = null;
+  const disarm = () => {
+    if (timer === null) return;
+    clearTimer(timer);
+    timer = null;
+  };
+  const arm = () => {
+    disarm();
+    timer = setTimer(() => {
+      timer = null;
+      show();
+    }, timeoutMs);
+  };
+  arm();
+  return {
+    ready(): void {
+      disarm();
+      hide();
+    },
+    retry(): void {
+      disarm();
+      hide();
+      reloadFrame();
+      arm();
+    },
+  };
 }
