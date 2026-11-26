@@ -1,9 +1,10 @@
 // The re-proving notices (TRUST-03, D-17, UI-SPEC W18): every reset of trust is kept in meta under
 // notice:<id> until the agent dismisses it, so the notice stack can say in plain words why trust
-// restarted at n=0. Two things reset trust: clearing the example bank, and a change of version key
-// (Chrome's major version, the browser, the cloud model or Ratchet's instructions), found at boot
-// by comparing versionKeys:lastSeen with this build's keys. The notice records hold what changed
-// and when, never ticket text; workspace/notices.ts turns them into sentences.
+// restarted at n=0. Three things reset trust: clearing the example bank, importing an example bank
+// whose trust doesn't apply here (05-UI-SPEC §12.3), and a change of version key (Chrome's major
+// version, the browser, the cloud model or Ratchet's instructions), found at boot by comparing
+// versionKeys:lastSeen with this build's keys. The notice records hold what changed and when,
+// never ticket text; workspace/notices.ts turns them into sentences.
 import { signal } from '@preact/signals';
 import {
   type FieldGroup,
@@ -27,7 +28,7 @@ export type TrustNotice = {
   // Its meta key, notice:<id>.
   id: string;
   at: number;
-  cause: 'bank-cleared' | 'version';
+  cause: 'bank-cleared' | 'bank-imported' | 'version';
   groups: FieldGroup[];
   changed: ResetPart[];
   values: ResetNotice['values'];
@@ -38,15 +39,31 @@ export const trustNotices = signal<readonly TrustNotice[]>([]);
 
 const GROUPS = ['triage', 'urgency', 'draft'] as const satisfies readonly FieldGroup[];
 
+// What the agent's own bank action records: all three groups restart, and nothing changed in the
+// version key, so there are no parts to name.
+function bankNotice(
+  cause: 'bank-cleared' | 'bank-imported',
+  at: number,
+  id: string,
+): { key: string; value: TrustNotice } {
+  return { key: id, value: { id, at, cause, groups: [...GROUPS], changed: [], values: {} } };
+}
+
 // The notice clearing the bank writes in its own transaction (D-18).
 export function bankClearedNotice(
   at: number,
   id = `${NOTICE_PREFIX}${at}-${crypto.randomUUID()}`,
 ): { key: string; value: TrustNotice } {
-  return {
-    key: id,
-    value: { id, at, cause: 'bank-cleared', groups: [...GROUPS], changed: [], values: {} },
-  };
+  return bankNotice('bank-cleared', at, id);
+}
+
+// The notice an import writes in its own transaction when its trust restarts at n=0: the file held
+// none, or held trust measured under another version key (05-UI-SPEC §12.3, D-22).
+export function bankImportedNotice(
+  at: number,
+  id = `${NOTICE_PREFIX}${at}-${crypto.randomUUID()}`,
+): { key: string; value: TrustNotice } {
+  return bankNotice('bank-imported', at, id);
 }
 
 // Clears the example bank and records why trust restarted, in the one transaction the store runs
@@ -221,7 +238,7 @@ export function parseNotice(value: unknown): TrustNotice | null {
   const { id, at, cause, groups, changed } = fields;
   if (typeof id !== 'string' || !id.startsWith(NOTICE_PREFIX)) return null;
   if (typeof at !== 'number' || !Number.isFinite(at)) return null;
-  if (cause !== 'bank-cleared' && cause !== 'version') return null;
+  if (cause !== 'bank-cleared' && cause !== 'bank-imported' && cause !== 'version') return null;
   if (!Array.isArray(groups) || groups.length === 0 || !groups.every(isGroup)) return null;
   if (!Array.isArray(changed) || !changed.every(isPart)) return null;
   const values = parseValues(fields.values);

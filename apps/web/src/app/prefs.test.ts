@@ -1,7 +1,13 @@
 import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
-import { PREF_HIDE_CONSENT, PREF_LOCAL_ONLY, readPref, writePref } from './prefs.ts';
+import {
+  PREF_HIDE_CONSENT,
+  PREF_HIDE_SITE_ACCESS,
+  PREF_LOCAL_ONLY,
+  readPref,
+  writePref,
+} from './prefs.ts';
 
 // This device's preferences in IndexedDB meta (D-23, T-03-46): on only for the stored boolean
 // true, so nothing else a store could hold ever turns Local only on.
@@ -78,5 +84,39 @@ describe('pref:hideConsent (UI-SPEC §12 O4)', () => {
     expect(await readPref(db, PREF_LOCAL_ONLY)).toBe(false);
     await db.put('meta', { key: PREF_HIDE_CONSENT, value: 'true' });
     expect(await readPref(db, PREF_HIDE_CONSENT)).toBe(false);
+  });
+});
+
+// The side panel's site-access notice (05-UI-SPEC §14, D-32): "Dismiss notice" is a preference like
+// the others, kept in the panel's own database, and on only for the stored boolean true.
+describe('pref:hideSiteAccess (§14)', () => {
+  test('its key is the one the panel notice names', () => {
+    expect(PREF_HIDE_SITE_ACCESS).toBe('pref:hideSiteAccess');
+  });
+
+  test('an absent key reads as not dismissed, and only the stored true reads as dismissed', async () => {
+    const db = await database();
+    expect(await readPref(db, PREF_HIDE_SITE_ACCESS)).toBe(false);
+    await writePref(db, PREF_HIDE_SITE_ACCESS, true);
+    expect(await db.get('meta', PREF_HIDE_SITE_ACCESS)).toEqual({
+      key: PREF_HIDE_SITE_ACCESS,
+      value: true,
+    });
+    expect(await readPref(db, PREF_HIDE_SITE_ACCESS)).toBe(true);
+    for (const value of ['true', 1, null, { hidden: true }, false]) {
+      await db.put('meta', { key: PREF_HIDE_SITE_ACCESS, value });
+      expect(await readPref(db, PREF_HIDE_SITE_ACCESS)).toBe(false);
+    }
+  });
+
+  test('stands alone: it changes no other preference, and none changes it', async () => {
+    const db = await database();
+    await writePref(db, PREF_HIDE_SITE_ACCESS, true);
+    expect(await readPref(db, PREF_LOCAL_ONLY)).toBe(false);
+    expect(await readPref(db, PREF_HIDE_CONSENT)).toBe(false);
+    await writePref(db, PREF_LOCAL_ONLY, true);
+    await writePref(db, PREF_HIDE_SITE_ACCESS, false);
+    expect(await readPref(db, PREF_LOCAL_ONLY)).toBe(true);
+    expect(await readPref(db, PREF_HIDE_SITE_ACCESS)).toBe(false);
   });
 });

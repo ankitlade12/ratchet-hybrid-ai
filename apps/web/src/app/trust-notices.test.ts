@@ -3,10 +3,13 @@ import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
 import {
+  bankClearedNotice,
+  bankImportedNotice,
   dismissTrustNotice,
   LAST_SEEN_KEY,
   loadTrustNotices,
   NOTICE_PREFIX,
+  parseNotice,
   recordVersionChange,
   trustNotices,
 } from './trust-notices.ts';
@@ -146,5 +149,55 @@ describe('a notice until dismissed (W18)', () => {
     });
     await loadTrustNotices(db);
     expect(trustNotices.value).toEqual([]);
+  });
+});
+
+// 05-UI-SPEC §12.3: an import whose trust restarts leaves a notice of its own, with the groups a clear
+// restarts, so the stack and the practice meter can say "You imported an example bank".
+describe('the notice an import records (§12.3, D-22)', () => {
+  test('names all three groups, no changed part and no value, under its own cause', () => {
+    expect(bankImportedNotice(7, 'notice:7-x')).toEqual({
+      key: 'notice:7-x',
+      value: {
+        id: 'notice:7-x',
+        at: 7,
+        cause: 'bank-imported',
+        groups: ['triage', 'urgency', 'draft'],
+        changed: [],
+        values: {},
+      },
+    });
+  });
+
+  test('is a clear’s notice but for its cause', () => {
+    const cleared = bankClearedNotice(7, 'notice:7-x');
+    const imported = bankImportedNotice(7, 'notice:7-x');
+    expect(imported.value).toEqual({ ...cleared.value, cause: 'bank-imported' });
+    expect(cleared.value.cause).toBe('bank-cleared');
+  });
+
+  test('takes a meta key of its own each time', () => {
+    const [first, second] = [bankImportedNotice(7), bankImportedNotice(7)];
+    expect(first.key.startsWith(NOTICE_PREFIX)).toBe(true);
+    expect(first.key).toBe(first.value.id);
+    expect(first.key).not.toBe(second.key);
+  });
+
+  test('is read back from meta like any other notice, and is dismissed for good', async () => {
+    const db = await database();
+    const { key, value } = bankImportedNotice(7);
+    await db.put('meta', { key, value });
+    await loadTrustNotices(db);
+    expect(trustNotices.value).toEqual([value]);
+    await dismissTrustNotice(db, key);
+    expect(trustNotices.value).toEqual([]);
+    await loadTrustNotices(db);
+    expect(trustNotices.value).toEqual([]);
+  });
+
+  test('parseNotice keeps its cause and still refuses one this build does not know', () => {
+    const { value } = bankImportedNotice(7, 'notice:7-x');
+    expect(parseNotice(value)).toEqual(value);
+    expect(parseNotice({ ...value, cause: 'bank-merged' })).toBeNull();
   });
 });

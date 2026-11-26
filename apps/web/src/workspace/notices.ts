@@ -1,10 +1,10 @@
 // The notice stack's notices (UI-SPEC W2, §9.7, §14 E1 to E3 and E6 to E9; D-25, D-28, D-44), pure:
 // critical first (App Check, then storage), then caution (the cloud busy or paused), then neutral
-// (an update, then the Workspace's own notices), then the transient handoff notice. Each says what
-// happened, what still works and what to do next, in fixed words keyed by state: nothing comes
-// from an error's body or message (T-03-23), and the judge token arrives as a boolean (T-03-21).
-// The re-proving notices (W18) follow the update, newest first, two at most. Fixture-safe: only
-// types from app/.
+// (an update, then the side panel's withheld site access, then the Workspace's own notices), then
+// the transient handoff notice. Each says what happened, what still works and what to do next, in
+// fixed words keyed by state: nothing comes from an error's body or message (T-03-23), and the
+// judge token arrives as a boolean (T-03-21). The re-proving notices (W18) follow the site-access
+// notice, newest first, two at most. Fixture-safe: only types from app/.
 import type { FieldGroup } from '@ratchet/router';
 import type { ShellView, TeamShell } from '../app/shell-state.ts';
 import type { TrustNotice } from '../app/trust-notices.ts';
@@ -34,6 +34,8 @@ export type NoticeId =
   | 'cloud-busy'
   | 'cloud-paused'
   | 'update'
+  // The side panel's withheld site access (05-UI-SPEC §14, D-32).
+  | 'site-access'
   // A re-proving notice, by its meta key (W18).
   | `notice:${string}`
   // "{n} more notices", the re-proving notices past the first two.
@@ -104,6 +106,12 @@ export type NoticeState = ShellView & {
   teamData?: 'denied' | 'unreachable' | null;
   // This device dropped counts too old to send that the Dashboard hasn't shown yet (E20).
   countsDropped?: boolean;
+  // The side panel's site access: 'withheld' when the shell's facts say Chrome didn't give it
+  // Ratchet's site, so this panel keeps its own tickets, example bank and trust (§14, D-32). A page
+  // passes it only in the panel, on the Workspace and Settings; anywhere else it is left out.
+  siteAccess?: 'withheld' | null;
+  // The agent dismissed that notice, a choice kept in this panel's own storage.
+  siteAccessDismissed?: boolean;
 };
 
 // The second sentence of every re-proving notice (W18).
@@ -112,7 +120,18 @@ export const REPROVING_REST = 'Until trust is back, the cloud answers and Nano p
 // W18: the notices past the first two collapse into "{n} more notices".
 export const REPROVING_SHOWN = 2;
 
-const CLEARED = 'You cleared the example bank, so Ratchet is re-proving Nano on this device (n=0).';
+// What the agent's own bank actions say when trust restarts after them: W18's first sentence, and
+// W10's short {cause} (05-UI-SPEC §12.3 for the import).
+const BANK_ACTION = {
+  'bank-cleared': {
+    sentence: 'You cleared the example bank, so Ratchet is re-proving Nano on this device (n=0).',
+    cause: 'the example bank was cleared',
+  },
+  'bank-imported': {
+    sentence: 'You imported an example bank, so Ratchet is re-proving Nano on this device (n=0).',
+    cause: 'the example bank was imported',
+  },
+} as const;
 const UNKNOWN = 'unknown';
 
 // "a", "a and b", "a, b and c".
@@ -165,7 +184,7 @@ function causes(notice: TrustNotice, group?: FieldGroup): string[] {
 
 // W18's first sentence for one reset: each cause in its own words, or several joined.
 export function reprovingSentence(notice: TrustNotice): string {
-  if (notice.cause === 'bank-cleared') return CLEARED;
+  if (notice.cause !== 'version') return BANK_ACTION[notice.cause].sentence;
   const [only, ...others] = notice.changed;
   if (only === undefined || others.length > 0) {
     return `${capitalized(joined(causes(notice)))}, so Ratchet is re-proving Nano on this device (n=0).`;
@@ -230,11 +249,11 @@ function reprovingNotices(state: NoticeState): Notice[] {
 }
 
 // W10's {cause}: why the group's trust last restarted, in W18's short form ("the example bank was
-// cleared"), from the newest notice that names the group; null with none.
+// cleared" or "imported"), from the newest notice that names the group; null with none.
 export function resetCause(notices: readonly TrustNotice[], group: FieldGroup): string | null {
   const latest = newestFirst(notices).find((notice) => notice.groups.includes(group));
   if (latest === undefined) return null;
-  if (latest.cause === 'bank-cleared') return 'the example bank was cleared';
+  if (latest.cause !== 'version') return BANK_ACTION[latest.cause].cause;
   const said = causes(latest, group);
   return said.length === 0 ? null : joined(said);
 }
@@ -382,6 +401,31 @@ function updateNotice(state: NoticeState, ticketReviewed: boolean | null): Notic
   };
 }
 
+// The state a page passes from the shell bridge's hostPermission fact. Only the shell's own report
+// of false is the withheld state: null, before its facts arrive or outside the panel, says nothing,
+// and true is the normal, shared case (D-32).
+export function siteAccessOf(hostPermission: boolean | null): 'withheld' | null {
+  return hostPermission === false ? 'withheld' : null;
+}
+
+// §14, D-32: the shell measured Chrome's site access when this panel loaded, and Ratchet's site was
+// withheld, so the panel's tickets, example bank and trust are its own. Neutral, because it is a
+// setting, not a fault; one action, "Dismiss notice", which the page keeps in the panel's own
+// storage. The steps say to reopen the panel, because the shell measures only at load.
+function siteAccessNotice(state: NoticeState): Notice | null {
+  if (state.siteAccess !== 'withheld' || state.siteAccessDismissed === true) return null;
+  return {
+    id: 'site-access',
+    tone: 'neutral',
+    first: 'This panel keeps its own tickets, example bank and trust.',
+    rest: 'Chrome’s site access for Ratchet is off, so the panel is kept apart from Ratchet in your tabs. To share them, open Chrome’s extensions page, choose Details under Ratchet and allow its site access, then close and reopen this panel.',
+    note: null,
+    action: 'dismiss',
+    announce: null,
+    help: 'Site access',
+  };
+}
+
 function teamNotice(
   id: NoticeId,
   tone: NoticeTone,
@@ -476,7 +520,8 @@ function countsDroppedNotice(state: NoticeState): Notice | null {
 
 // `ticketReviewed` is null when no ticket is current, else whether it has been reviewed. On the
 // Dashboard the order is D2's: critical, then caution (E21 or E13, then the kill switch), then
-// neutral (E15, T12, then E20).
+// neutral (E15, T12, then E20). The neutral group goes on with the update, the panel's site access
+// (§14), then the re-proving notices.
 export function shellNotices(state: NoticeState, ticketReviewed: boolean | null): Notice[] {
   const withNano = state.onDevice.availability === 'available';
   const team = state.team;
@@ -489,6 +534,8 @@ export function shellNotices(state: NoticeState, ticketReviewed: boolean | null)
   if (dropped !== null) notices.push(dropped);
   const update = updateNotice(state, ticketReviewed);
   if (update !== null) notices.push(update);
+  const siteAccess = siteAccessNotice(state);
+  if (siteAccess !== null) notices.push(siteAccess);
   notices.push(...reprovingNotices(state));
   for (const id of ['unknown-sample', 'empty-handoff', 'handoff'] as const) {
     if (!state.start.includes(id)) continue;

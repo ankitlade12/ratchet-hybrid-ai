@@ -1,12 +1,18 @@
+import { signal } from '@preact/signals';
+import { EXTENSION_ID, EXTENSION_ORIGIN } from '@ratchet/bridge';
 import { describe, expect, test } from 'vitest';
+import { startShellBridge, type WorkspaceWindow } from '../app/shell-bridge.ts';
 import type { ShellView } from '../app/shell-state.ts';
 import type { TrustNotice } from '../app/trust-notices.ts';
+import type { ListeningWindow, MessageEventLike } from '../platform/embed.ts';
+import { GLOSSARY } from './glossary.ts';
 import {
   type Notice,
   type NoticeState,
   REPROVING_REST,
   resetCause,
   shellNotices,
+  siteAccessOf,
 } from './notices.ts';
 
 // The notice stack (UI-SPEC W2, §9.7, §14 E1 to E3 and E6 to E9; D-25, D-28, D-44): critical first,
@@ -369,6 +375,42 @@ describe('re-proving trust (W18, D-17)', () => {
 
   test('with none kept, there is none to show', () => {
     expect(shellNotices(state({ reproving: [] }), null)).toEqual([]);
+  });
+});
+
+// 05-UI-SPEC §12.3: an import whose trust doesn't apply restarts trust, and the stack says so in its
+// own words; like a clear, the import says its own status, so the notice asks for no announcement.
+function imported(at: number): TrustNotice {
+  return { ...cleared(at), cause: 'bank-imported' };
+}
+
+describe('re-proving after an import (05-UI-SPEC §12.3)', () => {
+  test('its sentence, the term help, the second sentence and Dismiss notice', () => {
+    expect(only(shellNotices(state({ reproving: [imported(5)] }), null))).toEqual({
+      id: 'notice:5',
+      tone: 'neutral',
+      first: 'You imported an example bank, so Ratchet is re-proving Nano on this device (n=0).',
+      rest: 'Until trust is back, the cloud answers and Nano practices.',
+      note: null,
+      action: 'dismiss',
+      // The import says "Imported {n} examples. Trust restarts at n=0." itself (§12.3).
+      announce: null,
+      help: 'Re-proving trust',
+    });
+  });
+
+  test('stands among the others newest first, a clear and an import alike', () => {
+    expect(ids(shellNotices(state({ reproving: [cleared(4), imported(9)] }), null))).toEqual([
+      'notice:9',
+      'notice:4',
+    ]);
+  });
+
+  test('the practice meter’s cause is the short form, from the newest notice that names the group', () => {
+    expect(resetCause([imported(2)], 'triage')).toBe('the example bank was imported');
+    expect(resetCause([imported(2)], 'draft')).toBe('the example bank was imported');
+    expect(resetCause([cleared(1), imported(2)], 'triage')).toBe('the example bank was imported');
+    expect(resetCause([imported(1), cleared(2)], 'triage')).toBe('the example bank was cleared');
   });
 });
 
@@ -748,5 +790,156 @@ describe('the Dashboard’s notices, in D2’s order (D-33, E13, E14, E20)', () 
       null,
     );
     expect(ids(failed)).toEqual(['sandbox-failed']);
+  });
+});
+
+// The side panel's site access (05-UI-SPEC §14, D-32): a neutral notice when the shell's facts say
+// Chrome withheld Ratchet's site, so the panel keeps its own tickets, example bank and trust.
+describe('the panel’s site access (§14, D-32)', () => {
+  const WITHHELD: Partial<NoticeState> = { siteAccess: 'withheld', siteAccessDismissed: false };
+
+  test('shows, neutral, in the words of §14: the fact, its help, what to do and Dismiss notice', () => {
+    expect(only(shellNotices(state(WITHHELD), null))).toEqual({
+      id: 'site-access',
+      tone: 'neutral',
+      first: 'This panel keeps its own tickets, example bank and trust.',
+      rest: 'Chrome’s site access for Ratchet is off, so the panel is kept apart from Ratchet in your tabs. To share them, open Chrome’s extensions page, choose Details under Ratchet and allow its site access, then close and reopen this panel.',
+      note: null,
+      action: 'dismiss',
+      announce: null,
+      help: 'Site access',
+    });
+  });
+
+  test('its steps end by saying to close and reopen the panel, which is when the shell measures', () => {
+    expect(
+      only(shellNotices(state(WITHHELD), null)).rest?.endsWith('then close and reopen this panel.'),
+    ).toBe(true);
+  });
+
+  test('never shows without the withheld state, or once dismissed', () => {
+    expect(shellNotices(state({}), null)).toEqual([]);
+    expect(shellNotices(state({ siteAccess: null }), null)).toEqual([]);
+    expect(shellNotices(state({ siteAccess: null, siteAccessDismissed: true }), null)).toEqual([]);
+    expect(
+      shellNotices(state({ siteAccess: 'withheld', siteAccessDismissed: true }), null),
+    ).toEqual([]);
+    // Dismissal is the page's own record: left out, it is not dismissed.
+    expect(ids(shellNotices(state({ siteAccess: 'withheld' }), null))).toEqual(['site-access']);
+  });
+
+  test('sits in the neutral group after the update and before the re-proving notices', () => {
+    const everything = state({
+      ...WITHHELD,
+      cloud: { appCheckBlocked: true, busy: true, paused: false },
+      updateReady: true,
+      start: ['unknown-sample'],
+      reproving: [cleared(9), imported(4)],
+    });
+    expect(ids(shellNotices(everything, null))).toEqual([
+      'app-check',
+      'cloud-busy',
+      'update',
+      'site-access',
+      'notice:9',
+      'notice:4',
+      'unknown-sample',
+    ]);
+  });
+
+  test('its term help is a glossary entry that answers “What is site access?”', () => {
+    const notice = only(shellNotices(state(WITHHELD), null));
+    expect(notice.help).toBe('Site access');
+    expect(GLOSSARY['Site access'].question).toBe('What is site access?');
+  });
+
+  test('only the shell’s own report of false is the withheld state', () => {
+    expect(siteAccessOf(false)).toBe('withheld');
+    expect(siteAccessOf(true)).toBeNull();
+    expect(siteAccessOf(null)).toBeNull();
+  });
+});
+
+// A page in the side panel, framed by the extension, and the shell's side of the bridge: a real
+// facts message from EXTENSION_ORIGIN goes through listenToShell's parse into the bridge's signal.
+function sidePanelPage() {
+  const listeners = new Set<(event: MessageEventLike) => void>();
+  const parent = { postMessage: () => undefined };
+  const self = {};
+  const win: ListeningWindow & WorkspaceWindow = {
+    self,
+    top: {},
+    parent,
+    location: { ancestorOrigins: [EXTENSION_ORIGIN], pathname: '/app', search: '?surface=panel' },
+    history: { pushState: () => undefined },
+    dispatchEvent: () => true,
+    addEventListener: (_type, listener) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type, listener) => {
+      listeners.delete(listener);
+    },
+  };
+  const deliver = (data: unknown, origin: string = EXTENSION_ORIGIN, source: unknown = parent) => {
+    for (const listener of listeners) listener({ origin, source, data });
+  };
+  return { win, deliver };
+}
+
+function shellFacts(hostPermission: boolean) {
+  return {
+    v: 1,
+    type: 'ratchet/shell-facts',
+    facts: {
+      extensionId: EXTENSION_ID,
+      hostPermission,
+      panelLoadedAt: 1_000,
+      shortcut: 'Ctrl+Shift+Y',
+      opens: [],
+      onOpenedCount: 0,
+      panelLoads: 1,
+    },
+  };
+}
+
+describe('from the shell’s facts to the notice (D-32)', () => {
+  const runtime = { view: signal(null), startTicket: async () => 'ticket' };
+
+  function stack(page: ReturnType<typeof sidePanelPage>) {
+    const bridge = startShellBridge(page.win, runtime, { newTicketLocalOnly: () => false });
+    return () =>
+      shellNotices(
+        state({
+          siteAccess: siteAccessOf(bridge.hostPermission.value),
+          siteAccessDismissed: false,
+        }),
+        null,
+      );
+  }
+
+  test('a facts message with hostPermission false puts the site-access notice in the stack', () => {
+    const page = sidePanelPage();
+    const notices = stack(page);
+    expect(notices()).toEqual([]);
+    page.deliver(shellFacts(false));
+    const notice = only(notices());
+    expect(notice.id).toBe('site-access');
+    expect(notice.first).toBe('This panel keeps its own tickets, example bank and trust.');
+    expect(notice.rest).toContain('then close and reopen this panel.');
+    expect(notice.help).toBe('Site access');
+  });
+
+  test('with hostPermission true, or from another origin or window, the stack stays quiet', () => {
+    const shared = sidePanelPage();
+    const sharedNotices = stack(shared);
+    shared.deliver(shellFacts(true));
+    expect(sharedNotices()).toEqual([]);
+
+    const other = sidePanelPage();
+    const otherNotices = stack(other);
+    other.deliver(shellFacts(false), 'https://ratchet-hybrid-ai.web.app');
+    other.deliver(shellFacts(false), `${EXTENSION_ORIGIN}.evil.example`);
+    other.deliver(shellFacts(false), EXTENSION_ORIGIN, {});
+    expect(otherNotices()).toEqual([]);
   });
 });

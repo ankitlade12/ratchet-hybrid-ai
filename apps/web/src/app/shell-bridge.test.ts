@@ -3,12 +3,18 @@ import {
   EXTENSION_ID,
   EXTENSION_ORIGIN,
   type HandoffMessage,
+  HOSTED_ORIGIN,
   type ShellFacts,
 } from '@ratchet/bridge';
 import { describe, expect, test, vi } from 'vitest';
 import type { ListeningWindow, MessageEventLike } from '../platform/embed.ts';
 import type { WorkspaceView } from '../workspace/view-model.ts';
-import { type ShellBridgeRuntime, startShellBridge, type WorkspaceWindow } from './shell-bridge.ts';
+import {
+  runningShellBridge,
+  type ShellBridgeRuntime,
+  startShellBridge,
+  type WorkspaceWindow,
+} from './shell-bridge.ts';
 
 // A stand-in for window (the embed.test.ts pattern): top-level or framed by the extension, with
 // its message listeners, a parent that records every postMessage, and the route it shows, which a
@@ -188,6 +194,78 @@ describe('the side panel handoff (W17, WORK-01)', () => {
     expect(bridge.shortcut.value).toBeNull();
     page.fromShell({ v: 1, type: 'ratchet/shell-facts', facts: FACTS });
     expect(bridge.shortcut.value).toBe('Ctrl+Shift+Y');
+  });
+
+  // D-32: the shell's own measure of Chrome's site access, kept beside the shortcut for the
+  // withheld-access notice. Bridge protocol version 1 is unchanged: the fact was always in the
+  // shell facts.
+  describe('the shell’s site access (D-32)', () => {
+    const facts = (hostPermission: boolean) => ({
+      v: 1,
+      type: 'ratchet/shell-facts',
+      facts: { ...FACTS, hostPermission },
+    });
+    const start = (page: ReturnType<typeof fakeWindow>) =>
+      startShellBridge(page.win, fakeRuntime().runtime, { newTicketLocalOnly: () => false });
+
+    test('is null until the shell’s facts arrive, then reads what they say', () => {
+      const page = panelWindow();
+      const bridge = start(page);
+      expect(bridge.hostPermission.value).toBeNull();
+      page.fromShell(facts(false));
+      expect(bridge.hostPermission.value).toBe(false);
+      page.fromShell(facts(true));
+      expect(bridge.hostPermission.value).toBe(true);
+    });
+
+    test('a facts message from another origin, or from another window, leaves it null', () => {
+      const page = panelWindow();
+      const bridge = start(page);
+      const message = facts(false);
+      for (const listener of page.listeners) {
+        listener({ origin: HOSTED_ORIGIN, source: page.win.parent, data: message });
+        listener({
+          origin: `${EXTENSION_ORIGIN}.evil.example`,
+          source: page.win.parent,
+          data: message,
+        });
+        listener({ origin: EXTENSION_ORIGIN, source: {}, data: message });
+      }
+      expect(bridge.hostPermission.value).toBeNull();
+      expect(bridge.shortcut.value).toBeNull();
+    });
+
+    test('facts the bridge refuses leave it null: a hostPermission that is not a boolean', () => {
+      const page = panelWindow();
+      const bridge = start(page);
+      page.fromShell({ ...facts(false), facts: { ...FACTS, hostPermission: 'false' } });
+      expect(bridge.hostPermission.value).toBeNull();
+    });
+
+    test.each([
+      { where: 'a top-level tab', isTop: true, ancestors: [] },
+      { where: 'a frame on another origin', isTop: false, ancestors: ['http://localhost:8788'] },
+    ])('stays null in $where, which has no shell to ask', ({ isTop, ancestors }) => {
+      const page = fakeWindow(isTop, ancestors);
+      const bridge = start(page);
+      page.fromShell(facts(false));
+      expect(bridge.hostPermission.value).toBeNull();
+    });
+
+    test('Settings reads the bridge the Workspace started, and finds none in a tab', () => {
+      const page = panelWindow();
+      expect(runningShellBridge(page.win)).toBeNull();
+      const bridge = start(page);
+      expect(runningShellBridge(page.win)).toBe(bridge);
+      page.fromShell(facts(false));
+      expect(runningShellBridge(page.win)?.hostPermission.value).toBe(false);
+      bridge.stop();
+      expect(runningShellBridge(page.win)).toBeNull();
+
+      const tab = fakeWindow(true, []);
+      start(tab);
+      expect(runningShellBridge(tab.win)).toBeNull();
+    });
   });
 
   test('in the side panel it listens, then says it is ready, once however often it starts', () => {

@@ -6,7 +6,9 @@
 // the page already asked for it. Only listenToShell's parse delivers a handoff (EXTENSION_ORIGIN,
 // the parent window, MAX_HANDOFF_TEXT), and each id becomes one ticket at most (T-03-14). A handoff
 // is the agent's own gesture on the page, so it brings the Workspace forward when the panel shows
-// Settings, where the bridge still listens (code review B WR-11).
+// Settings, where the bridge still listens (code review B WR-11). The two shell facts the app uses
+// are kept as signals: the shortcut for the hint line, and whether the shell has Ratchet's site
+// access, which the withheld-access notice reads (D-32).
 import { type Signal, signal } from '@preact/signals';
 import type { HandoffMessage } from '@ratchet/bridge';
 import {
@@ -48,10 +50,21 @@ export type ShellBridgeOptions = {
 export type ShellBridge = {
   // The shell's shortcut for the panel's hint line, once its facts arrive; '' when it has none.
   shortcut: Signal<string | null>;
+  // Whether Chrome gave the shell Ratchet's site access when this panel loaded (D-32): false is the
+  // withheld state, whose notice says the panel keeps its own data. Null until the facts arrive,
+  // and null outside the panel, where there is no shell to ask.
+  hostPermission: Signal<boolean | null>;
   stop(): void;
 };
 
 const started = new WeakMap<object, ShellBridge>();
+
+// The bridge this page already started, or null. The Workspace starts it, and Settings shares the
+// Workspace's document in the panel, so Settings reads the facts that bridge took instead of
+// starting a second listener (D-32).
+export function runningShellBridge(win: object): ShellBridge | null {
+  return started.get(win) ?? null;
+}
 
 export function startShellBridge(
   win: ListeningWindow & WorkspaceWindow,
@@ -61,7 +74,8 @@ export function startShellBridge(
   const running = started.get(win);
   if (running !== undefined) return running;
   const shortcut = signal<string | null>(null);
-  if (surfaceOf(win) !== 'panel') return { shortcut, stop() {} };
+  const hostPermission = signal<boolean | null>(null);
+  if (surfaceOf(win) !== 'panel') return { shortcut, hostPermission, stop() {} };
 
   function onHandoff(message: HandoffMessage): void {
     const current = runtime.view.value;
@@ -87,11 +101,13 @@ export function startShellBridge(
     onHandoff,
     onShellFacts: (facts) => {
       shortcut.value = facts.shortcut;
+      hostPermission.value = facts.hostPermission;
     },
   });
   announceReady(win);
   const bridge: ShellBridge = {
     shortcut,
+    hostPermission,
     stop() {
       unlisten();
       started.delete(win);

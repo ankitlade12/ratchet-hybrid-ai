@@ -793,7 +793,7 @@ describe('the glossary (UI-SPEC §9.13)', () => {
     expect(glossaryEntry('On-device AI').question).toBe('What is on-device AI?');
   });
 
-  test('every term of UI-SPEC §9.13 is there, with no placeholder left', () => {
+  test('every term of UI-SPEC §9.13, and the two of 05-UI-SPEC §19.3, is there, with no placeholder left', () => {
     expect(Object.keys(GLOSSARY).sort()).toEqual(
       [
         'Cloud double-check',
@@ -801,6 +801,8 @@ describe('the glossary (UI-SPEC §9.13)', () => {
         'Local only',
         'On-device AI',
         'Re-proving trust',
+        'Seeded trust',
+        'Site access',
         'Trust',
         'Trust basis',
         'Unverified',

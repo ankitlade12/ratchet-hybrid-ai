@@ -6,13 +6,16 @@
 // leads to the privacy page). S2 and S3 read the stores again whenever the bank or trust changes.
 // The page
 // boots the same runtime and shell as the Workspace, so a ticket open there is untouched, and the
-// strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18).
+// strip's link lands on #on-device-ai. Its notice stack shows the re-proving notices too (W18), and
+// in the side panel the site-access notice (§14), from the shell bridge the Workspace started: the
+// panel keeps one document for both pages, so Settings reads that bridge's facts.
 import { useEffect, useId, useState } from 'preact/hooks';
 import { useLocation } from 'preact-iso';
 import { readCategoryTime } from '../adapters/category-latency.ts';
 import { StorageUnavailable, startWorkspace } from '../app/live-root.ts';
 import { pageShell, updateOpened } from '../app/page-shell.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { runningShellBridge } from '../app/shell-bridge.ts';
 import { readShell } from '../app/shell-state.ts';
 import { dismissTrustNotice, NOTICE_PREFIX, trustNotices } from '../app/trust-notices.ts';
 import { errorCode, reportFailure } from '../platform/errors.ts';
@@ -28,6 +31,7 @@ import { StatusStrip } from '../workspace/status-strip.tsx';
 import { stripItems } from '../workspace/strip-items.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import { TestAdapterBand } from '../workspace/test-band.tsx';
+import { useSiteAccess } from '../workspace/use-site-access.ts';
 import { BANK_ANCHOR, BankSection } from './bank-section.tsx';
 import { JudgeAccess } from './judge-access.tsx';
 import { POLICY_ANCHOR, PolicySection } from './policy-section.tsx';
@@ -136,14 +140,21 @@ export function Settings() {
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const availability = runtime?.availability.value ?? 'checking';
   const [changes, changed] = useSettingsChanges(runtime);
+  // The side panel's withheld site access (§14, D-32). The Workspace starts the shell bridge; in a
+  // tab, or before the Workspace has started it, there is none, and the notice has nothing to say.
+  const { siteAccess, siteAccessDismissed, dismissSiteAccess } = useSiteAccess(
+    runtime,
+    runningShellBridge(window),
+  );
 
   // A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
   // waiting version, any other "Reload Ratchet" reloads the page, "Dismiss notice" forgets a
-  // re-proving notice, and "{n} more notices" shows them all.
+  // re-proving notice or the panel's site-access notice, and "{n} more notices" shows them all.
   function runNoticeAction(notice: Notice): void {
     if (notice.action === 'update') void swUpdate.reload();
     else if (notice.action === 'reload') location.reload();
     else if (notice.action === 'expand') setAllReproving(true);
+    else if (notice.id === 'site-access') dismissSiteAccess();
     else if (notice.id.startsWith(NOTICE_PREFIX) && runtime !== null) {
       void dismissTrustNotice(runtime.db, notice.id).catch((error: unknown) =>
         reportFailure('notice dismissal', error),
@@ -177,6 +188,8 @@ export function Settings() {
       start: [],
       reproving: trustNotices.value,
       allReproving,
+      siteAccess,
+      siteAccessDismissed,
     },
     null,
   );

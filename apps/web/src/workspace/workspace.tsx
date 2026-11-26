@@ -44,6 +44,7 @@ import { settingsHref, stripItems } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
 import { TestAdapterBand } from './test-band.tsx';
 import { TicketView } from './ticket-view.tsx';
+import { useSiteAccess } from './use-site-access.ts';
 import './workspace.css';
 
 // The Local only switch's stored value (pref:localOnly, D-23): null until it has loaded. No entry
@@ -126,13 +127,14 @@ function clearStartNotices(): void {
 
 // A notice's one action, only ever from a click (§9.7): the update's "Reload Ratchet" applies the
 // waiting version, another "Reload Ratchet" reloads the page, "Dismiss notice" dismisses (a
-// re-proving notice for good, W18; T12 for this page's plane), and "{n} more notices" shows every
-// re-proving notice.
+// re-proving notice for good, W18; T12 for this page's plane; the panel's site-access notice in the
+// panel's own storage, §14), and "{n} more notices" shows every re-proving notice.
 function runNoticeAction(
   notice: Notice,
   runtime: WorkspaceRuntime | null,
   plane: TeamPlane | null,
   showAllReproving: () => void,
+  dismissSiteAccess: () => void,
 ): void {
   if (notice.action === 'update') {
     void swUpdate.reload();
@@ -142,6 +144,8 @@ function runNoticeAction(
     showAllReproving();
   } else if (notice.id === 'membership-lost') {
     plane?.dismissNotice('membership-lost');
+  } else if (notice.id === 'site-access') {
+    dismissSiteAccess();
   } else if (notice.id === 'unknown-sample' || notice.id === 'empty-handoff') {
     dismissNotice(notice.id);
   } else if (notice.id.startsWith(NOTICE_PREFIX) && runtime !== null) {
@@ -250,6 +254,12 @@ export default function Workspace() {
   const runtime = boot.kind === 'ready' ? boot.runtime : null;
   const view = runtime?.view.value ?? null;
   const shellView = readShell(shell);
+  // The side panel's withheld site access (§14, D-32): the shell's fact, from the bridge the page
+  // started, and the agent's dismissal, from this panel's own storage.
+  const { siteAccess, siteAccessDismissed, dismissSiteAccess } = useSiteAccess(
+    runtime,
+    boot.kind === 'ready' ? boot.bridge : null,
+  );
   // The page's team plane, once started: T12's dismissal goes to it.
   const [plane, setPlane] = useState<TeamPlane | null>(null);
 
@@ -405,6 +415,8 @@ export default function Workspace() {
       reproving: trustNotices.value,
       allReproving,
       route: 'workspace',
+      siteAccess,
+      siteAccessDismissed,
     },
     view === null ? null : view.finalized !== null,
   );
@@ -429,7 +441,7 @@ export default function Workspace() {
         <NoticeStack
           notices={notices}
           onAction={(notice) =>
-            runNoticeAction(notice, runtime, plane, () => setAllReproving(true))
+            runNoticeAction(notice, runtime, plane, () => setAllReproving(true), dismissSiteAccess)
           }
           class="workspace-notices"
         />

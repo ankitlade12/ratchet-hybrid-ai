@@ -63,6 +63,18 @@ export const GLOSSARY = {
     title: 'Re-proving trust.',
     body: 'Something changed: the model, the prompts or Chrome. So Ratchet measures Nano again from zero.',
   },
+  // Phase 5 (05-UI-SPEC §19.3): the sample inbox's trust label (§13.5) and the side panel's
+  // site-access notice (§14).
+  'Seeded trust': {
+    question: 'What is seeded trust?',
+    title: 'Seeded trust.',
+    body: 'Part of this trust comes from Ratchet’s sample inbox: matches Gemini Nano earned on synthetic tickets in Ratchet’s recorded replay, not on this device. Trust counts only its last {window} outcomes, so after {window} reviewed tickets that count toward trust, none of the seeded ones remain. Trust is the low end of what Nano’s agreement could be, and n is how many tickets it’s based on.',
+  },
+  'Site access': {
+    question: 'What is site access?',
+    title: 'Site access.',
+    body: 'Chrome lets you choose which sites an extension may use. When Ratchet may use ratchet-hybrid-ai.web.app, this panel and Ratchet in your tabs share one set of tickets, one example bank and one trust record. When it may not, Chrome keeps the panel’s data apart.',
+  },
 } as const satisfies Record<string, Omit<GlossaryEntry, 'label'>>;
 
 export type GlossaryTerm = keyof typeof GLOSSARY;
