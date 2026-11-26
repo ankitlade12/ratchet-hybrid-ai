@@ -10,8 +10,13 @@
 //   re-exports the lab and MiniSearch;
 // - any file in <dist> contains the scripted-adapter marker, which only a test build may carry;
 //   with --expect-marker, when no file does;
+// - a file the lab's chunk reaches through static edges contains @firebase/ or FirebaseError (plan
+//   05-01, D-05): the replay lab's recorded mode loads no Firebase. The chunk is the entry's dynamic
+//   import of assets/lab-route-*.js; MiniSearch is expected in it. A build whose entry names no lab
+//   chunk fails too, because the guard could not vouch for it;
 // - an assets/*.js, *.css or *.woff2 file is not listed in sw.js (Workbox skips files over 2 MiB,
-//   so an oversized chunk would silently drop out of the offline precache);
+//   so an oversized chunk would silently drop out of the offline precache), or sw.js lists a
+//   lab-pack/ path (the replay data is fetched on demand and never precached, D-02);
 // - it cannot vouch for something: a missing index.html, sw.js or loaded file, code loaded from
 //   outside the folder, or a symbolic link.
 // It prints only file names and markers. A usage error exits 2.
@@ -21,6 +26,10 @@ import { join, posix } from 'node:path';
 export const SCRIPTED_MARKER = 'ratchet-scripted-adapter';
 export const ENTRY_MARKERS = ['@firebase/', 'FirebaseError', 'MiniSearch'] as const;
 const PRECACHED = /^assets\/[^/]+\.(?:js|css|woff2)$/;
+// The entry's lazy import of the replay lab's route chunk: the bundler names it after the lazily
+// imported module, lab/lab-route.tsx, and quotes its path with a backtick.
+export const LAB_CHUNK = /\bimport\(\s*(["'`])(\.{0,2}\/[^"'`\n]*lab-route-[^"'`\n/]*\.js)\1\s*\)/g;
+const LAB_MARKERS = ['@firebase/', 'FirebaseError'] as const;
 const USAGE = 'usage: node scripts/check-build-graph.ts <dist> [--expect-marker]';
 
 // Static module edges in built JavaScript. A dynamic import( never matches: its quote follows a
@@ -86,10 +95,10 @@ function resolve(from: string, ref: string, javascript: boolean): string | null 
 }
 
 // The files index.html reaches through static edges, each checked for the entry markers.
-function checkEntryGraph(root: string, files: Set<string>, failures: string[]): number {
+function checkEntryGraph(root: string, files: Set<string>, failures: string[]): string[] {
   if (!files.has('index.html')) {
     failures.push('entry graph: index.html is missing');
-    return 0;
+    return [];
   }
   const reached: string[] = [];
   const reach = (from: string, path: string, verb: string) => {
@@ -119,7 +128,50 @@ function checkEntryGraph(root: string, files: Set<string>, failures: string[]): 
       }
     }
   }
-  return reached.length;
+  return reached;
+}
+
+// The lab chunk's static graph, from the entry's dynamic import of it: no Firebase (plan 05-01, D-05).
+function checkLabChunk(
+  root: string,
+  files: Set<string>,
+  reached: readonly string[],
+  failures: string[],
+): number {
+  const chunks = new Set<string>();
+  for (const file of reached.filter((name) => /\.m?js$/.test(name))) {
+    for (const [, , specifier = ''] of readFileSync(join(root, file), 'utf8').matchAll(LAB_CHUNK)) {
+      const path = resolve(file, specifier, true);
+      if (path !== null && files.has(path)) chunks.add(path);
+      else failures.push(`lab chunk: ${file} names ${specifier}, which is missing`);
+    }
+  }
+  if (chunks.size === 0) {
+    failures.push('lab chunk: the entry chunk names no lab-route chunk');
+    return 0;
+  }
+  const seen = new Set<string>();
+  const queue = [...chunks];
+  while (queue.length > 0) {
+    const file = queue.pop() as string;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const code = readFileSync(join(root, file), 'utf8');
+    for (const marker of LAB_MARKERS) {
+      if (code.includes(marker)) failures.push(`lab chunk: ${file} contains ${marker}`);
+    }
+    for (const edge of STATIC_EDGES) {
+      for (const [, , specifier = ''] of code.matchAll(edge)) {
+        const path = resolve(file, specifier, true);
+        if (path === null)
+          failures.push(`lab chunk: ${file} imports a module from outside the folder`);
+        else if (!files.has(path))
+          failures.push(`lab chunk: ${file} imports ${path}, which is missing`);
+        else queue.push(path);
+      }
+    }
+  }
+  return seen.size;
 }
 
 function checkScriptedMarker(
@@ -154,6 +206,10 @@ function checkPrecache(root: string, files: string[], failures: string[]): numbe
   for (const file of assets) {
     if (!listed.has(file)) failures.push(`precache: ${file} is not in sw.js`);
   }
+  // The replay data is fetched on demand and never precached (D-02).
+  for (const path of listed) {
+    if (/(?:^|\/)lab-pack\//.test(path)) failures.push(`precache: sw.js lists ${path}`);
+  }
   return assets.length;
 }
 
@@ -172,7 +228,9 @@ export function main(args: readonly string[]): number {
   const expectMarker = flags.includes('--expect-marker');
   const failures: string[] = [];
   const files = walk(root, failures);
-  const reached = checkEntryGraph(root, new Set(files), failures);
+  const reachedFiles = checkEntryGraph(root, new Set(files), failures);
+  const reached = reachedFiles.length;
+  checkLabChunk(root, new Set(files), reachedFiles, failures);
   const marked = checkScriptedMarker(root, files, expectMarker, failures);
   const precached = checkPrecache(root, files, failures);
   if (failures.length > 0) {

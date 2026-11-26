@@ -157,3 +157,117 @@ export function summarySentence({
   const over = station === null ? ' Over' : ' over';
   return `${opening}${reached}${over} the last ${last.window} tickets its local share was ${recent}, with ${matched}.`;
 }
+
+// ---- The states the replay data can be in (UI-SPEC §11 L8, §16 E22 to E24) ----
+
+// The state cards' words. Not published, and a mismatch, are the same however the reader got there;
+// unreachable depends on whether the browser is online. "manifest" appears once, in E23's one sentence
+// (§19.2).
+export const STATE_COPY = {
+  'not-published': {
+    title: STATE_TITLES['not-published'],
+    body: 'The lab replays Ratchet’s recorded answers on 300 synthetic support tickets. That data isn’t on this site yet, so there’s nothing to replay here.',
+    meanwhile: 'Meanwhile, the Workspace’s sample tickets show Ratchet at work.',
+    action: 'Open the Workspace',
+  },
+  mismatch: {
+    title: STATE_TITLES.mismatch,
+    body: 'Ratchet checks every file before it replays anything, and one didn’t match, so nothing ran.',
+    action: 'Try again',
+  },
+} as const;
+
+export function unreachableCopy(online: boolean): {
+  title: string;
+  body: string;
+  action: string | null;
+} {
+  return online
+    ? {
+        title: STATE_TITLES.unreachable,
+        body: 'Check your connection, then try again.',
+        action: 'Try again',
+      }
+    : {
+        title: 'You’re offline',
+        body: 'The lab loads its replay data when you reconnect.',
+        action: null,
+      };
+}
+
+// ---- The method card (§11 L7) ----
+
+export const METHOD_TITLE = 'How this replay works';
+
+// "Gemini 3.8 Flash" from "gemini-3.8-flash": the display name of a cloud model.
+export function cloudModelName(modelId: string): string {
+  return modelId
+    .split('-')
+    .map((part) => (/^\d/.test(part) ? part : `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`))
+    .join(' ');
+}
+
+function clock(at: string): string | null {
+  const time = Date.parse(at);
+  if (Number.isNaN(time)) return null;
+  const date = new Date(time);
+  const hour = date.getUTCHours();
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${minutes} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+// The night with both ends, in UTC (§19.4 {span}'s full form): "Nov 21, 10:30 PM – Nov 22, 2:08 AM, 2026
+// (UTC)".
+export function spanLong(startAt: string | null, endAt: string | null): string | null {
+  const start = dayOf(startAt);
+  if (start === null || startAt === null) return null;
+  const end = endAt === null ? null : dayOf(endAt);
+  const from = `${start.month} ${start.day}, ${clock(startAt)}`;
+  if (end === null || endAt === null) return `${from}, ${start.year} (UTC)`;
+  const sameDay = end.year === start.year && end.month === start.month && end.day === start.day;
+  const to = sameDay ? `${clock(endAt)}` : `${end.month} ${end.day}, ${clock(endAt)}`;
+  if (end.year === start.year) return `${from} – ${to}, ${start.year} (UTC)`;
+  return `${from}, ${start.year} – ${to}, ${end.year} (UTC)`;
+}
+
+// The method card's provenance, as label and value rows, each from the verified stamps and the cloud
+// policy, leaving out a row they cannot fill.
+export function provenanceRows(
+  { start, end }: RecordingStamps,
+  cloudModelId: string,
+): [string, string][] {
+  const device = start?.device ?? null;
+  const span = spanLong(start?.at ?? null, end?.at ?? start?.at ?? null);
+  const nano =
+    start?.nanoVersion == null
+      ? null
+      : `Gemini Nano ${start.nanoVersion}${start.nanoBase === null ? '' : ` (base ${start.nanoBase})`}`;
+  const rows: [string, string | null][] = [
+    [
+      'Recorded on',
+      device === null
+        ? null
+        : `${device.cpu} (${device.model}), ${Math.round(device.memBytes / 2 ** 30)} GB, macOS ${device.macos}`,
+    ],
+    ['Browser', start?.chrome ?? null],
+    ['On-device model', nano],
+    ['Cloud model', cloudModelName(cloudModelId)],
+    ['Recorded', span],
+    ['Tickets', 'ratchet-tickets-300 and 30 held-out tickets, synthetic'],
+    ['Checked', 'every file matches the published list'],
+  ];
+  return rows.filter((row): row is [string, string] => row[1] !== null);
+}
+
+// The sentences of the bases paragraph this plan's data can fill: what the savings are priced at (the
+// recording night's date) and what the lead arm's trust test scores. The comparison's own numbers
+// arrive with the other arms.
+export function basesSentences(pricedAt: string | null): string[] {
+  const day = dayOf(pricedAt);
+  return [
+    ...(day === null
+      ? []
+      : [`Savings are estimated at list price on ${day.month} ${day.day}, ${day.year}.`]),
+    'Ratchet scores Nano only on tickets whose similar past tickets agree on a category.',
+  ];
+}

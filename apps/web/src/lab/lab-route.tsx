@@ -8,8 +8,9 @@
 // the page: its stores live in memory and vanish on reload or when the reader leaves the route.
 import { answeredLocally, LAB_POLICY, type SeriesPoint } from '@ratchet/router';
 import { useEffect, useState } from 'preact/hooks';
+import { isOnline } from '../platform/connectivity.ts';
 import { StatusStrip } from '../workspace/status-strip.tsx';
-import { surfaceHint } from '../workspace/strip-items.ts';
+import { navLinks, type StripItem, surfaceHint } from '../workspace/strip-items.ts';
 import { failureOf, type PairRun, runPair } from './lab-run.ts';
 import {
   armState,
@@ -21,17 +22,18 @@ import {
   playingRest,
   type RecordingStamps,
   replayingStatus,
-  STATE_TITLES,
   STATUS_DONE,
   STATUS_LOADING,
 } from './lab-text.ts';
 import { LearningCurve } from './learning-curve.tsx';
+import { MethodCard } from './method-card.tsx';
 import { createPackReader, loadManifest } from './pack-loader.ts';
+import { StateCard, type StateKind } from './state-card.tsx';
 import './lab.css';
 
 type View =
   | { phase: 'loading' }
-  | { phase: 'unavailable'; title: string }
+  | { phase: 'unavailable'; kind: StateKind }
   | {
       phase: 'running';
       stamps: RecordingStamps;
@@ -52,16 +54,17 @@ const reducedMotion = (): boolean => matchMedia('(prefers-reduced-motion: reduce
 
 // One replay of the lead arm, started when the page opens and stopped when it closes or the reader
 // leaves, so a superseded replay never reaches the view.
-function useLeadReplay(): View {
+function useLeadReplay(attempt: number): View {
   const [view, setView] = useState<View>({ phase: 'loading' });
   useEffect(() => {
+    setView({ phase: 'loading' });
     const controller = new AbortController();
     const { signal } = controller;
     void (async () => {
       const pack = await loadManifest();
       if (signal.aborted) return;
       if (pack.kind !== 'ready') {
-        setView({ phase: 'unavailable', title: STATE_TITLES[pack.kind] });
+        setView({ phase: 'unavailable', kind: pack.kind });
         return;
       }
       let stamps: RecordingStamps | null = null;
@@ -96,13 +99,12 @@ function useLeadReplay(): View {
       } catch (error) {
         if (signal.aborted) return;
         const kind = failureOf(error);
-        if (kind === 'unreachable' || kind === 'mismatch')
-          setView({ phase: 'unavailable', title: STATE_TITLES[kind] });
+        if (kind === 'unreachable' || kind === 'mismatch') setView({ phase: 'unavailable', kind });
         else if (kind !== null) setView({ phase: 'failed', stamps, kind });
       }
     })();
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
   return view;
 }
 
@@ -121,16 +123,54 @@ function statusOf(view: View): string | null {
   }
 }
 
+// The browser's connectivity, kept current: offline the unreachable card waits for a connection.
+function useOnline(): boolean {
+  const [online, setOnline] = useState(isOnline);
+  useEffect(() => {
+    const update = () => setOnline(isOnline());
+    addEventListener('online', update);
+    addEventListener('offline', update);
+    return () => {
+      removeEventListener('online', update);
+      removeEventListener('offline', update);
+    };
+  }, []);
+  return online;
+}
+
+// "Offline" in the strip, marked as the strip marks it (UI-SPEC §7.2, A17).
+const OFFLINE_ITEM: StripItem = {
+  id: 'connectivity',
+  text: 'Offline',
+  tone: 'caution',
+  marked: true,
+  dot: false,
+  action: null,
+};
+
 export function Lab() {
   const surface = surfaceHint(location.search);
-  const view = useLeadReplay();
+  const [attempt, setAttempt] = useState(0);
+  const view = useLeadReplay(attempt);
+  const online = useOnline();
+  // Reconnecting after the replay data couldn't be reached fetches it once more, by itself.
+  const wasUnreachable = view.phase === 'unavailable' && view.kind === 'unreachable';
+  const [seenOffline, setSeenOffline] = useState(false);
+  useEffect(() => {
+    if (!online) setSeenOffline(true);
+    else if (seenOffline && wasUnreachable) {
+      setSeenOffline(false);
+      setAttempt((count) => count + 1);
+    }
+  }, [online, seenOffline, wasUnreachable]);
   // The recording night's stamps, once known; with none, the line says it is loading.
   const stamps = view.phase === 'running' || view.phase === 'done' ? view.stamps : null;
   const status = statusOf(view);
+  const workspaceHref = navLinks('lab', surface)[0]?.href ?? '/app';
   return (
     <>
       {/* The lab never probes Nano or attaches the runtime, so the strip has no on-device item. */}
-      <StatusStrip items={[]} page="lab" surface={surface} />
+      <StatusStrip items={online ? [] : [OFFLINE_ITEM]} page="lab" surface={surface} />
       <main class="lab" aria-busy={view.phase === 'loading' || view.phase === 'running'}>
         <header class="lab-head">
           <h1 class="lab-title">{LAB_TITLE}</h1>
@@ -161,9 +201,12 @@ export function Lab() {
           />
         ) : null}
         {view.phase === 'unavailable' ? (
-          <p class="lab-state" role="status">
-            {view.title}
-          </p>
+          <StateCard
+            kind={view.kind}
+            online={online}
+            workspaceHref={workspaceHref}
+            onRetry={() => setAttempt((count) => count + 1)}
+          />
         ) : (
           <section
             class="card lab-arm"
@@ -184,6 +227,12 @@ export function Lab() {
               )}
             </p>
           </section>
+        )}
+        {stamps !== null && (
+          <MethodCard
+            stamps={stamps}
+            pricedAt={view.phase === 'done' ? (view.run.report.cloud.pricedAt ?? null) : null}
+          />
         )}
       </main>
     </>

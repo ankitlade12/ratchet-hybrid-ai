@@ -15,10 +15,10 @@ import {
   FROZEN_FILE,
   isRunName,
   type LabTicket,
+  type MeasuredReport,
   type PolicyName,
   planPair,
   RecordingsRefusal,
-  type Report,
   type RunName,
   recordSetFor,
   replayPair,
@@ -69,7 +69,7 @@ const nextFrame: Frame = (callback) => {
 };
 
 export type PairRun = {
-  report: Report;
+  report: MeasuredReport;
   // sha256 of the canonical JSON of the replay's events: the value `npm run eval` publishes.
   digest: string;
   // The recording night's stamps, as the pair read them.

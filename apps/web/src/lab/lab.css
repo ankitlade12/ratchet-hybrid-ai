@@ -139,3 +139,58 @@
   flex: none;
   overflow: visible;
 }
+
+/* The state cards (§11 L8) and the method card (§11 L7). Bodies keep a reading measure in their own
+   text's size; the provenance is a label and value list, 13px, ranked by weight and hairlines. */
+.lab-state-body {
+  margin: 0;
+  max-width: 38em;
+}
+
+.lab-state-action {
+  justify-self: start;
+}
+
+.lab-method-note {
+  margin: 0;
+  max-width: 38em;
+}
+
+.lab-provenance {
+  display: grid;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.lab-provenance-row {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-top: var(--rule-hair);
+}
+
+@media (min-width: 640px) {
+  .lab-provenance-row {
+    grid-template-columns: 10em minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+}
+
+.lab-provenance dt {
+  font-weight: var(--weight-strong);
+  color: var(--color-ink-secondary);
+}
+
+.lab-provenance dd {
+  margin: 0;
+}
+
+.lab-bases {
+  margin: 0;
+  max-width: 38em;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}

@@ -2,18 +2,24 @@ import type { StampsFile } from '@ratchet/router';
 import { describe, expect, it } from 'vitest';
 import {
   armState,
+  basesSentences,
+  cloudModelName,
   curveSubline,
   deviceText,
   LAB_DESCRIPTION,
   legendStationLabel,
   neededText,
   playingRest,
+  provenanceRows,
   replayingStatus,
   SHIFT_LABEL,
+  STATE_COPY,
   STATE_TITLES,
+  spanLong,
   spanOf,
   stationLabel,
   summarySentence,
+  unreachableCopy,
 } from './lab-text.ts';
 
 const DEVICE = { cpu: 'Apple M4', model: 'Mac16,12', memBytes: 17179869184, macos: '26.5.2' };
@@ -154,5 +160,107 @@ describe('the learning curve card', () => {
     ).toBe(
       'Ratchet’s local share was observed 0 in 300. Over the last 50 tickets its local share was observed 0 in 50, with nothing scored.',
     );
+  });
+});
+
+describe('the states the replay data can be in (E22 to E24)', () => {
+  it('says the replay data is not published, what the lab does, and what to do meanwhile', () => {
+    expect(STATE_COPY['not-published']).toEqual({
+      title: 'The replay data isn’t published yet',
+      body: 'The lab replays Ratchet’s recorded answers on 300 synthetic support tickets. That data isn’t on this site yet, so there’s nothing to replay here.',
+      meanwhile: 'Meanwhile, the Workspace’s sample tickets show Ratchet at work.',
+      action: 'Open the Workspace',
+    });
+  });
+
+  it('says a file did not match, in the manifest’s one sentence, with Try again', () => {
+    expect(STATE_COPY.mismatch).toEqual({
+      title: 'The replay data on this site doesn’t match its manifest',
+      body: 'Ratchet checks every file before it replays anything, and one didn’t match, so nothing ran.',
+      action: 'Try again',
+    });
+  });
+
+  it('says the data could not be reached online, and that the lab waits for a connection offline', () => {
+    expect(unreachableCopy(true)).toEqual({
+      title: 'Ratchet couldn’t reach the replay data',
+      body: 'Check your connection, then try again.',
+      action: 'Try again',
+    });
+    expect(unreachableCopy(false)).toEqual({
+      title: 'You’re offline',
+      body: 'The lab loads its replay data when you reconnect.',
+      action: null,
+    });
+  });
+
+  it('holds no internal word in any card’s words, but the one manifest sentence', () => {
+    const words = [
+      STATE_COPY['not-published'],
+      STATE_COPY.mismatch,
+      unreachableCopy(true),
+      unreachableCopy(false),
+    ]
+      .map((card) => Object.values(card).join(' '))
+      .join(' ');
+    expect(words).not.toMatch(/\bpack\b|digest|fingerprint|seed|zeroshot|stream|frozen|policy ID/i);
+    expect(words.match(/manifest/g)).toHaveLength(1);
+  });
+});
+
+describe('the method card', () => {
+  const start = stamps();
+  const end = stamps({ at: '2026-11-22T02:08:12.796Z' });
+
+  it('lists where the replay was recorded, from the stamps and the cloud policy', () => {
+    expect(provenanceRows({ start, end }, 'gemini-3.8-flash')).toEqual([
+      ['Recorded on', 'Apple M4 (Mac16,12), 16 GB, macOS 26.5.2'],
+      ['Browser', 'Google Chrome 157.0.8103.79'],
+      ['On-device model', 'Gemini Nano 2025.8.8.1141 (base v3Nano 2025.06.30.1229)'],
+      ['Cloud model', 'Gemini 3.8 Flash'],
+      ['Recorded', 'Nov 21, 10:30 PM – Nov 22, 2:08 AM, 2026 (UTC)'],
+      ['Tickets', 'ratchet-tickets-300 and 30 held-out tickets, synthetic'],
+      ['Checked', 'every file matches the published list'],
+    ]);
+  });
+
+  it('leaves out a row the stamps cannot fill, and invents none', () => {
+    const rows = provenanceRows(
+      { start: stamps({ device: null, nanoBase: null, chrome: null }), end: null },
+      'gemini-3.8-flash',
+    );
+    expect(rows.map(([label]) => label)).toEqual([
+      'On-device model',
+      'Cloud model',
+      'Recorded',
+      'Tickets',
+      'Checked',
+    ]);
+    expect(rows[0]).toEqual(['On-device model', 'Gemini Nano 2025.8.8.1141']);
+  });
+
+  it('names a cloud model as the dashboard does', () => {
+    expect(cloudModelName('gemini-3.8-flash')).toBe('Gemini 3.8 Flash');
+    expect(cloudModelName('gemini-3.5-flash-lite')).toBe('Gemini 3.5 Flash Lite');
+  });
+
+  it('writes the full night with both ends, in UTC', () => {
+    expect(spanLong('2026-11-21T22:30:07.416Z', '2026-11-22T02:08:12.796Z')).toBe(
+      'Nov 21, 10:30 PM – Nov 22, 2:08 AM, 2026 (UTC)',
+    );
+    expect(spanLong('2026-11-21T22:30:07.416Z', '2026-11-21T23:45:00Z')).toBe(
+      'Nov 21, 10:30 PM – 11:45 PM, 2026 (UTC)',
+    );
+    expect(spanLong(null, null)).toBeNull();
+  });
+
+  it('says what the savings are priced at, and what the lead arm’s trust test scores', () => {
+    expect(basesSentences('2026-11-21T22:30:07.416Z')).toEqual([
+      'Savings are estimated at list price on Nov 21, 2026.',
+      'Ratchet scores Nano only on tickets whose similar past tickets agree on a category.',
+    ]);
+    expect(basesSentences(null)).toEqual([
+      'Ratchet scores Nano only on tickets whose similar past tickets agree on a category.',
+    ]);
   });
 });

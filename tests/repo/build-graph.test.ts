@@ -49,12 +49,13 @@ const BASE: Files = {
     '<link rel="stylesheet" crossorigin href="/assets/index-g7.css"></head>' +
     '<body><div id="app"></div></body></html>',
   'assets/index-a1.js':
-    'import{h as e}from"./named-c3.js";import"./effect-d4.js";const l=()=>import("./lazy-e5.js");e(l);',
+    'import{h as e}from"./named-c3.js";import"./effect-d4.js";const l=()=>import("./lazy-e5.js");const b=()=>import("./lab-route-j9.js");e(l,b);',
   'assets/preload-b2.js': 'export const p=1;',
   'assets/named-c3.js': 'export const h=(f)=>f;',
   'assets/effect-d4.js': 'export{d}from"./reexport-f6.js";',
   'assets/reexport-f6.js': 'export const d=1;',
   'assets/lazy-e5.js': 'export const lazy=1;',
+  'assets/lab-route-j9.js': 'import{h as e}from"./named-c3.js";export const lab=e;',
   'assets/index-g7.css': 'body{margin:0}',
   'assets/face-h8.woff2': 'wOF2',
   'favicon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
@@ -230,5 +231,83 @@ describe('wiring', () => {
     expect(steps[steps.indexOf('npm run build') + 1]).toBe(
       'node scripts/check-build-graph.ts apps/web/dist',
     );
+  });
+});
+
+describe('the lab chunk (plan 05-01, D-05)', () => {
+  const LAB = 'assets/lab-route-j9.js';
+
+  it('fails with the file’s name when the lab chunk statically imports a file holding @firebase/ or FirebaseError', () => {
+    for (const [marker, code] of [
+      ['@firebase/', 'registerVersion("@firebase/app","0.14.0")'],
+      ['FirebaseError', FIREBASE],
+    ] as const) {
+      const dir = folder(
+        build({ [LAB]: 'import"./fb-k1.js";export const lab=1;', 'assets/fb-k1.js': code }),
+      );
+      expect(check(dir)).toMatchObject(failing(`lab chunk: assets/fb-k1.js contains ${marker}`));
+    }
+  });
+
+  it('fails when the lab chunk itself holds Firebase', () => {
+    const dir = folder(build({ [LAB]: `${FIREBASE};export const lab=1;` }));
+    expect(check(dir)).toMatchObject(failing(`lab chunk: ${LAB} contains FirebaseError`));
+  });
+
+  it('passes when the lab chunk only lazy-imports the file that holds Firebase', () => {
+    const dir = folder(
+      build({
+        [LAB]: 'const live=()=>import("./fb-k1.js");export const lab=live;',
+        'assets/fb-k1.js': FIREBASE,
+      }),
+    );
+    expect(check(dir)).toMatchObject(ok);
+  });
+
+  it('expects MiniSearch in the lab chunk, so it is no failure there', () => {
+    const dir = folder(build({ [LAB]: 'class MiniSearch{};export const lab=MiniSearch;' }));
+    expect(check(dir)).toMatchObject(ok);
+  });
+
+  it('fails when the entry chunk names no lab chunk, because the guard cannot vouch for it', () => {
+    const dir = folder(build({ 'assets/index-a1.js': 'import{h as e}from"./named-c3.js";e(1);' }));
+    expect(check(dir)).toMatchObject(
+      failing('lab chunk: the entry chunk names no lab-route chunk'),
+    );
+  });
+
+  it('finds the lab chunk where the bundler quotes its path with a backtick', () => {
+    const dir = folder(
+      build({
+        'assets/index-a1.js':
+          'import{h as e}from"./named-c3.js";import"./effect-d4.js";const l=()=>import("./lazy-e5.js");const b=()=>import(`./lab-route-j9.js`);e(l,b);',
+        [LAB]: 'import"./fb-k1.js";export const lab=1;',
+        'assets/fb-k1.js': FIREBASE,
+      }),
+    );
+    expect(check(dir)).toMatchObject(failing(`lab chunk: assets/fb-k1.js contains FirebaseError`));
+  });
+
+  it('fails when the entry names a lab chunk the folder does not hold', () => {
+    const files = build();
+    delete files[LAB];
+    const dir = folder(files);
+    expect(check(dir)).toMatchObject(
+      failing('lab chunk: assets/index-a1.js names ./lab-route-j9.js, which is missing'),
+    );
+  });
+});
+
+describe('the replay data stays out of the precache (plan 05-01, D-02)', () => {
+  it('fails when sw.js lists a lab-pack path', () => {
+    const files = build();
+    const assets = Object.keys(files).filter((name) => ASSET.test(name));
+    const dir = folder({ ...files, 'sw.js': sw([...assets, 'lab-pack/manifest.json']) });
+    expect(check(dir)).toMatchObject(failing('precache: sw.js lists lab-pack/manifest.json'));
+  });
+
+  it('passes with the pack folder in the build but not in sw.js', () => {
+    const dir = folder(build({ 'lab-pack/manifest.json': '{}' }));
+    expect(check(dir)).toMatchObject(ok);
   });
 });

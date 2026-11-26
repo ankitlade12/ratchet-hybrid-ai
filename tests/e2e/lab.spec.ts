@@ -5,6 +5,7 @@ import { openRecordings } from '../../packages/router/scripts/replay.ts';
 import {
   createChannelTurn,
   eventDigest,
+  LAB_CONVENTION,
   planPair,
   replayPair,
 } from '../../packages/router/src/index.ts';
@@ -202,6 +203,38 @@ test.describe('the replay lab, recorded mode', () => {
     const matched = curve.locator('[data-series="matched"] path');
     await expect(matched).toHaveAttribute('data-points', String(scored.length));
     expect(Number(await matched.getAttribute('data-last'))).toBe(final?.triageAgree50.rate);
+    // The method card prints the report core's own method statement, and where it was recorded.
+    const method = page.locator('section.lab-method');
+    await expect(
+      method.getByRole('heading', { name: 'How this replay works', level: 2 }),
+    ).toBeVisible();
+    await expect(method.locator('.lab-method-note')).toHaveText(LAB_CONVENTION);
+    const start = stamps('start');
+    const memory = Math.round(Number(start.hardware['hw.memsize']) / 2 ** 30);
+    const rows = await method
+      .locator('.lab-provenance-row')
+      .evaluateAll((items) =>
+        items.map((item) => [
+          item.querySelector('dt')?.textContent,
+          item.querySelector('dd')?.textContent,
+        ]),
+      );
+    expect(rows).toEqual([
+      [
+        'Recorded on',
+        `${start.hardware['machdep.cpu.brand_string']} (${start.hardware['hw.model']}), ${memory} GB, macOS ${start.macos}`,
+      ],
+      ['Browser', `${start.brand} ${start.chrome}`],
+      ['On-device model', expect.stringContaining(`Gemini Nano ${start.nano[0]?.version} (base `)],
+      ['Cloud model', 'Gemini 3.8 Flash'],
+      ['Recorded', expect.stringMatching(/^Nov 21, 10:30 PM – Nov 22, 2:08 AM, 2026 \(UTC\)$/)],
+      ['Tickets', 'ratchet-tickets-300 and 30 held-out tickets, synthetic'],
+      ['Checked', 'every file matches the published list'],
+    ]);
+    await expect(method.locator('.lab-bases')).toHaveText(
+      'Savings are estimated at list price on Nov 21, 2026. Ratchet scores Nano only on tickets whose similar past tickets agree on a category.',
+    );
+
     // The shift sits between tickets 200 and 201: at x(200.5) of a plot whose last marker, ticket 300,
     // is at its right edge.
     const markers = curve.locator('[data-series="local-share"] .curve-marker');
@@ -321,5 +354,105 @@ test.describe('the replay lab chunk', () => {
     await expect(page.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
     await expect(page.locator('.lab-skeleton')).toHaveCount(0);
     expect(aborted).toBeGreaterThan(0);
+  });
+});
+
+// The honest states (§11 L8, §16 E22 to E24): the page's requests are answered or refused by the
+// spec, so the service worker is blocked and page.route sees each one.
+test.describe('the replay lab’s honest states', () => {
+  test.use({ serviceWorkers: 'block' });
+  const MANIFEST = '**/lab-pack/manifest.json';
+
+  test('says the replay data isn’t published when the manifest answers with the app shell, and plays nothing', async ({
+    page,
+  }) => {
+    await page.route(MANIFEST, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><title>Ratchet</title>',
+      }),
+    );
+    await page.goto(LAB);
+    const card = page
+      .getByRole('status')
+      .filter({ hasText: 'The replay data isn’t published yet' });
+    await expect(card.getByRole('heading', { level: 2 })).toHaveText(
+      'The replay data isn’t published yet',
+    );
+    await expect(card).toContainText(
+      'The lab replays Ratchet’s recorded answers on 300 synthetic support tickets. That data isn’t on this site yet, so there’s nothing to replay here.',
+    );
+    await expect(card).toContainText(
+      'Meanwhile, the Workspace’s sample tickets show Ratchet at work.',
+    );
+    await expect(card.getByRole('link', { name: 'Open the Workspace' })).toHaveAttribute(
+      'href',
+      '/app',
+    );
+    // No playing line, no status, no curve, no arm and no method card.
+    for (const gone of [
+      '.lab-playing',
+      '.lab-status',
+      'section.lab-curve',
+      '.lab-arm',
+      '.lab-method',
+    ])
+      await expect(page.locator(gone)).toHaveCount(0);
+    await page.goto(`${LAB}?surface=panel`);
+    await expect(page.getByRole('link', { name: 'Open the Workspace' })).toHaveAttribute(
+      'href',
+      '/app?surface=panel',
+    );
+  });
+
+  test('refuses a file that doesn’t match its manifest, runs nothing, and replays after Try again', async ({
+    page,
+  }) => {
+    let tampered = true;
+    await page.route('**/lab-pack/run-stream-progress.json', (route) =>
+      tampered
+        ? route.fulfill({ status: 200, contentType: 'application/json', body: '{"changed":true}' })
+        : route.continue(),
+    );
+    await page.goto(LAB);
+    const card = page.getByRole('alert').filter({ hasText: 'doesn’t match its manifest' });
+    await expect(card.getByRole('heading', { level: 2 })).toHaveText(
+      'The replay data on this site doesn’t match its manifest',
+    );
+    await expect(card).toContainText(
+      'Ratchet checks every file before it replays anything, and one didn’t match, so nothing ran.',
+    );
+    await expect(page.locator('section.lab-curve')).toHaveCount(0);
+    await expect(page.locator('.lab-playing')).toHaveCount(0);
+    tampered = false;
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(page.getByRole('alert').filter({ hasText: 'manifest' })).toHaveCount(0);
+  });
+
+  test('says it couldn’t reach the replay data, waits when offline, and fetches again on reconnecting', async ({
+    page,
+    context,
+  }) => {
+    const seen = watch(page);
+    await page.route(MANIFEST, (route) => route.abort('connectionrefused'));
+    await page.goto(LAB);
+    const online = page
+      .getByRole('status')
+      .filter({ hasText: 'Ratchet couldn’t reach the replay data' });
+    await expect(online).toContainText('Check your connection, then try again.');
+    await expect(online.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await context.setOffline(true);
+    const offline = page.getByRole('status').filter({ hasText: 'You’re offline' });
+    await expect(offline).toContainText('The lab loads its replay data when you reconnect.');
+    await expect(offline.getByRole('button')).toHaveCount(0);
+    const strip = page.locator('header.status-strip');
+    await expect(strip.getByText('Offline', { exact: true })).toBeVisible();
+    await page.unroute(MANIFEST);
+    await context.setOffline(false);
+    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(strip.getByText('Offline', { exact: true })).toHaveCount(0);
+    expect(seen.google).toEqual([]);
   });
 });

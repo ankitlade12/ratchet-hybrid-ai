@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import {
   isPackManifest,
+  isPackName,
   MANIFEST_FILE,
   type PackManifest,
   verifyPackEntry,
@@ -79,5 +80,70 @@ export function labPack(options: LabPackOptions): Plugin {
     async writeBundle() {
       if (carriesPack(build.mode, env)) await copyLabPack(options.packDir, build.outDir);
     },
+    // vite dev only (configureServer is never called in a build): the same pack at the same path, so
+    // the lab loads the same files locally as the published site would.
+    configureServer(server) {
+      server.middlewares.use('/lab-pack', createLabPackHandler(options.packDir));
+    },
+  };
+}
+
+// ---- The dev server's part (T-05-11) ----
+
+// The part of a dev request and response the middleware touches, so tests drive it with plain objects.
+export type LabPackRequest = { url?: string | undefined; method?: string | undefined };
+export type LabPackResponse = {
+  statusCode: number;
+  setHeader(name: string, value: string): unknown;
+  end(body?: string): unknown;
+};
+
+// The names the pack serves are the manifest's own: a request's name is only compared with that list
+// (through isPackName first), never joined into a path, so no URL can reach a file the manifest does
+// not list or one outside the folder. An absent or broken pack is "not published": 404 for all of it.
+export function createLabPackHandler(packDir: string) {
+  return async (
+    request: LabPackRequest,
+    response: LabPackResponse,
+    _next: () => void,
+  ): Promise<void> => {
+    const notFound = () => {
+      response.statusCode = 404;
+      response.end();
+    };
+    const method = request.method ?? 'GET';
+    if (method !== 'GET' && method !== 'HEAD') return notFound();
+    let name: string;
+    try {
+      name = decodeURIComponent((request.url ?? '').split('?')[0]?.slice(1) ?? '');
+    } catch {
+      return notFound();
+    }
+    if (!isPackName(name)) return notFound();
+    let listed: string | undefined;
+    try {
+      const manifest: unknown = JSON.parse(readFileSync(join(packDir, MANIFEST_FILE), 'utf8'));
+      if (!isPackManifest(manifest)) return notFound();
+      listed =
+        name === MANIFEST_FILE
+          ? MANIFEST_FILE
+          : manifest.files.find((entry) => entry.name === name)?.name;
+    } catch {
+      return notFound();
+    }
+    if (listed === undefined) return notFound();
+    let body: Buffer;
+    try {
+      body = readFileSync(join(packDir, listed));
+    } catch {
+      return notFound();
+    }
+    response.statusCode = 200;
+    response.setHeader(
+      'content-type',
+      listed.endsWith('.jsonl') ? 'application/x-ndjson' : 'application/json',
+    );
+    response.setHeader('cache-control', 'no-cache');
+    response.end(method === 'HEAD' ? undefined : body.toString('utf8'));
   };
 }
