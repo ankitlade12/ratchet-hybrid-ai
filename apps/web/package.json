@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "postbuild": "node ../../scripts/gate-debug-token.ts dist",
-    "build:test": "vite build --mode test --outDir ${RATCHET_UI_OUT:-dist-test} && node ../../scripts/gate-debug-token.ts ${RATCHET_UI_OUT:-dist-test}",
+    "build:test": "node ../../scripts/lab-pack.ts && vite build --mode test --outDir ${RATCHET_UI_OUT:-dist-test} && node ../../scripts/gate-debug-token.ts ${RATCHET_UI_OUT:-dist-test}",
     "preview": "vite preview",
     "preview:test": "vite preview --outDir ${RATCHET_UI_OUT:-dist-test} --port ${RATCHET_UI_PORT:-4179} --strictPort",
     "typecheck": "tsc -p ."

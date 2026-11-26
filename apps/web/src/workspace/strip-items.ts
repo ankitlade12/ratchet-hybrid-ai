@@ -74,7 +74,8 @@ export function settingsHref(surface: StripSurface, hash = ''): string {
 }
 
 // The pages a strip can be on (Phase 4 adds the dashboard, the team page and, with 04-07, privacy).
-export type StripPage = 'workspace' | 'dashboard' | 'team' | 'settings' | 'privacy';
+// 'lab' is the replay lab (plan 05-01): no nav link marks it until the lab has one (plan 05-05).
+export type StripPage = 'workspace' | 'dashboard' | 'team' | 'settings' | 'privacy' | 'lab';
 
 export type NavLink = { page: StripPage; text: string; href: string; current: boolean };
 

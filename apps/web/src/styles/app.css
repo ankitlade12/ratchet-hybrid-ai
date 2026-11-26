@@ -61,6 +61,39 @@
   font-weight: var(--weight-strong);
 }
 
+/* The lab's page box and h1 (UI-SPEC §7.1, §7.3): the skeleton in the entry chunk and the lazy page
+   share them, so the page does not jump when its chunk arrives. The rest of the lab's styles load
+   with its chunk (lab/lab.css). */
+.lab,
+.lab-skeleton {
+  display: grid;
+  gap: var(--space-5);
+  align-content: start;
+  max-width: var(--panel-max);
+  margin-inline: auto;
+  padding: var(--space-3);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+@media (min-width: 900px) {
+  .lab,
+  .lab-skeleton {
+    max-width: var(--content-max);
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+.lab-skeleton {
+  gap: var(--space-3);
+}
+
+.lab-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-strong);
+}
+
 .skeleton-line {
   display: block;
   height: 13px;

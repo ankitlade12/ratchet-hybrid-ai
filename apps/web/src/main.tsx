@@ -52,12 +52,36 @@ const PrivacyPage = lazy(() =>
     .then((m) => ({ default: m.PrivacyPage }))
     .catch(() => ({ default: ChunkFailed })),
 );
+// Plan 05-01 (D-05): the replay lab is its own lazy chunk, never loaded on /. Its recorded mode
+// imports no Firebase module (tests/repo/metrics-isolation.test.ts and the build-graph check hold
+// that), and it never starts the Workspace runtime, the team plane or the sign-in.
+const LabPage = lazy(() =>
+  import('./lab/lab-route.tsx')
+    .then((m) => ({ default: m.Lab }))
+    .catch(() => ({ default: ChunkFailed })),
+);
 
 // UI-SPEC §7's app-shell skeleton: what /app and /app/settings show while their chunk loads: the
 // strip with the lockup and "Checking on-device AI…" over one card of skeleton lines. No spinner,
-// and nothing here imports Firebase or the router.
+// and nothing here imports Firebase or the router. The lab's (§7.1) has no on-device item, because
+// the lab never probes it, and its h1 above the card.
 function AppShellSkeleton({ page }: { page: StripPage }) {
   const surface = new URLSearchParams(location.search).get('surface') === 'panel' ? 'panel' : 'tab';
+  if (page === 'lab') {
+    return (
+      <>
+        <StatusStrip items={[]} page={page} surface={surface} interactive={false} />
+        <main class="lab-skeleton" aria-busy="true">
+          <h1 class="lab-title">Replay lab</h1>
+          <div class="card" aria-hidden="true">
+            <span class="skeleton-line" />
+            <span class="skeleton-line" />
+            <span class="skeleton-line" />
+          </div>
+        </main>
+      </>
+    );
+  }
   return (
     <>
       <StatusStrip
@@ -82,7 +106,8 @@ type ShellChunk =
   | typeof Settings
   | typeof Dashboard
   | typeof TeamPage
-  | typeof PrivacyPage;
+  | typeof PrivacyPage
+  | typeof LabPage;
 // The chunks this page has loaded: moving between the Workspace and Settings shows no skeleton.
 const loadedChunks = new WeakSet<ShellChunk>();
 
@@ -154,6 +179,10 @@ function PrivacyRoute() {
   return <ShellRoute chunk={PrivacyPage} page="privacy" title="Privacy · Ratchet" />;
 }
 
+function LabRoute() {
+  return <ShellRoute chunk={LabPage} page="lab" title="Replay lab · Ratchet" />;
+}
+
 // Route-change focus (UI-SPEC §7.2): the router reports each in-app navigation (preact-iso's
 // onRouteChange never fires for the route a page opened with), so every report marks the document,
 // and a route that opens after it moves focus to its h1. A full page load leaves focus where the
@@ -178,6 +207,7 @@ function App() {
           <Route path="/app/dashboard" component={DashboardRoute} />
           <Route path="/app/team" component={TeamRoute} />
           <Route path="/app/privacy" component={PrivacyRoute} />
+          <Route path="/app/lab" component={LabRoute} />
           <Route path="/diagnostics" component={Diagnostics} />
           <Route default component={Home} />
         </Router>

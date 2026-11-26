@@ -1,0 +1,40 @@
+/* The replay lab (05-UI-SPEC §3, §4, §7.3, §11 L1), tokens only. The page box and the h1 live in
+   styles/app.css with the skeleton; this file is the lab chunk's own. The head sits on the ground,
+   not in a card: the h1 at the page step, the description and the two lines under it at 13px in
+   ink-secondary, each measured in its own text's size. Every number sets tabular lining figures. */
+
+.lab-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.lab-description,
+.lab-playing,
+.lab-status {
+  margin: 0;
+  max-width: 54em;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+/* What plays is said in its first words, at weight 600. */
+.lab-playing strong {
+  font-weight: var(--weight-strong);
+  color: var(--color-ink);
+}
+
+.lab-arm-state {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.lab-state {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+}

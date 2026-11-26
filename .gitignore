@@ -3,6 +3,8 @@ node_modules/
 dist/
 # Per-port UI test builds (dist-test-<port>) and per-plan production builds (dist-03-NN)
 dist-*/
+# The replay pack scripts/lab-pack.ts builds from the committed datasets (plan 05-01, D-01)
+apps/web/lab-pack/
 .vite/
 .firebase/
 *.log
