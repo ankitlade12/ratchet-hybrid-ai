@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { HOSTED_ORIGIN } from '../../packages/bridge/src/origins.ts';
+import { EXTENSION_ORIGIN, HOSTED_ORIGIN } from '../../packages/bridge/src/origins.ts';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SHELL_SRC = 'apps/extension/src';
@@ -628,9 +628,7 @@ describe('Hosting sends frame-ancestors on every path (EXT-03)', () => {
     const value = withCsp[0]?.headers.find(
       (header) => header.key.toLowerCase() === 'content-security-policy',
     )?.value;
-    expect(value).toBe(
-      "frame-ancestors 'self' chrome-extension://hgabgakdlmidjikncmfdemclbpfffcom",
-    );
+    expect(value).toBe(`frame-ancestors 'self' ${EXTENSION_ORIGIN}`);
   });
 
   it('the files this test reads exist', () => {
