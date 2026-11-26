@@ -10,10 +10,21 @@ import {
   cloudCalls,
   cloudCostMicro,
   createChannelTurn,
+  formatCount,
+  formatInterval,
+  formatPercent,
+  formatSeconds,
+  formatUsdMicro,
   LAB_POLICY,
+  outcomeRow,
+  POLICY_LABELS,
+  POLICY_NAMES,
+  POLICY_ORDER,
   type PolicyName,
   planPair,
+  plural,
   type Report,
+  RUN_LABELS,
   type RunName,
   replayPair,
   reportFor,
@@ -330,4 +341,157 @@ describe('categoryLatency', () => {
       cloud: { n: 0, p50: null, p90: null },
     });
   });
+});
+
+// ---- the shared formatter, the names and the outcome row (plan 05-01, D-10, D-15) ----
+
+describe('the shared formatter', () => {
+  it('prints a share with one decimal, and below ten it prints the count', () => {
+    expect(formatPercent(160, 167)).toBe('95.8%');
+    expect(formatPercent(4, 103)).toBe('3.9%');
+    expect(formatPercent(30, 30)).toBe('100.0%');
+    expect(formatPercent(4, 5)).toBe('4 of 5');
+    expect(formatPercent(9, 9)).toBe('9 of 9');
+  });
+
+  it('never prints 100.0% below a full share nor 0.0% above zero', () => {
+    expect(formatPercent(19_999, 20_000)).toBe('99.9%');
+    expect(formatPercent(1, 5_000)).toBe('0.1%');
+  });
+
+  it('reads a zero as observed 0 in n, and an empty count as no percentage', () => {
+    expect(formatPercent(0, 300)).toBe('observed 0 in 300');
+    expect(formatPercent(0, 1_204)).toBe('observed 0 in 1,204');
+    expect(formatPercent(0, 0)).toBe('observed 0 in 0');
+  });
+
+  it('prints an interval as the likely range, an end 0.0 or 100.0 only where the interval itself is', () => {
+    expect(formatInterval(wilson(160, 167))).toBe('likely 91.6–98.0%');
+    expect(formatInterval([0, 0.04])).toBe('likely 0.0–4.0%');
+    expect(formatInterval([0.00004, 0.99996])).toBe('likely 0.1–99.9%');
+    expect(formatInterval(wilson(30, 30))).toBe('likely 88.6–100.0%');
+  });
+
+  it('prints seconds from milliseconds to the digits asked for', () => {
+    expect(formatSeconds(6993.8, 2)).toBe('6.99 s');
+    expect(formatSeconds(8905.8, 2)).toBe('8.91 s');
+    expect(formatSeconds(3400, 1)).toBe('3.4 s');
+  });
+
+  it('prints counts with thousands separators and a count with its word', () => {
+    expect(formatCount(1_204)).toBe('1,204');
+    expect(formatCount(300)).toBe('300');
+    expect(plural(1, 'example', 'examples')).toBe('1 example');
+    expect(plural(300, 'example', 'examples')).toBe('300 examples');
+    expect(plural(1_204, 'ticket', 'tickets')).toBe('1,204 tickets');
+    expect(plural(0, 'urgency check', 'urgency checks')).toBe('0 urgency checks');
+  });
+
+  it('prints micro-USD as the dashboard does, rounding to cents only here', () => {
+    expect(formatUsdMicro(62_400)).toBe('$0.06');
+    expect(formatUsdMicro(210_676)).toBe('$0.21');
+    expect(formatUsdMicro(4_000)).toBe('less than $0.01');
+    expect(formatUsdMicro(0)).toBe('$0');
+    expect(formatUsdMicro(12_400_000)).toBe('$12.40');
+  });
+});
+
+describe('the shared names', () => {
+  it('lists the eight policies in the lab’s order, each with a plain name', () => {
+    expect(POLICY_ORDER).toEqual([
+      'ratchet',
+      'always-cloud',
+      'firebase-default',
+      'cascade-no-learning',
+      'bank-no-gates',
+      'vote-only',
+      'ratchet-no-shadow',
+      'inattentive',
+    ]);
+    expect(POLICY_LABELS).toEqual({
+      ratchet: 'Ratchet',
+      'always-cloud': 'Always cloud',
+      'firebase-default': 'Prefer on device',
+      'cascade-no-learning': 'Tests, no examples',
+      'bank-no-gates': 'Examples, no tests',
+      'vote-only': 'Similar tickets only',
+      'ratchet-no-shadow': 'Ratchet, no double-checks',
+      inattentive: 'Ratchet, inattentive agent',
+    });
+    expect([...POLICY_ORDER].sort()).toEqual([...POLICY_NAMES].sort());
+  });
+
+  it('names the runs in plain words', () => {
+    expect(RUN_LABELS).toEqual({
+      stream: 'Arrival order',
+      shuffled: 'Shuffled order',
+      'stream-repeat': 'Second recording',
+      frozen: 'On 30 held-out tickets',
+    });
+  });
+});
+
+describe('outcomeRow', () => {
+  it('gives Ratchet on the stream its row against Always cloud: 229 calls made, 77 fewer than 306', async () => {
+    const ratchet = (await replayed('ratchet', 'stream')).report;
+    const baseline = (await replayed('always-cloud', 'stream')).report;
+    const frozen = (await replayed('ratchet', 'frozen')).report;
+    const row = outcomeRow(ratchet, { baseline, frozen });
+    expect(row.local).toEqual({ count: 103, n: 300 });
+    expect(row.groups.triage).toMatchObject({ agree: 160, n: 167 });
+    expect(row.groups.urgency).toMatchObject({ agree: 116, n: 131 });
+    expect(row.silentWrong).toMatchObject({ agree: 4, n: 103 });
+    expect(row.calls).toMatchObject({ made: 229, baseline: 306, avoided: 77 });
+    expect(row.calls.avoidedMicro).toBe(
+      (baseline.cloud.costMicro ?? 0) - (ratchet.cloud.costMicro ?? 0),
+    );
+    expect(row.cue).toMatchObject({ unchecked: 0, checks: 11 });
+    expect(row.cue.fired).toBe(ratchet.cue.fired);
+    expect(row.categoryLatency.device.n).toBe(296);
+    expect(row.latency).toEqual(ratchet.latency);
+    expect(row.heldOut).toMatchObject({
+      triage: { agree: 30, n: 30 },
+      urgency: { agree: 28, n: 30 },
+      local: { count: 20, n: 30 },
+    });
+  }, 60_000);
+
+  it('puts each demotion at its 1-based ticket: Ratchet’s urgency marks at 24 and 298', async () => {
+    const ratchet = (await replayed('ratchet', 'stream')).report;
+    const baseline = (await replayed('always-cloud', 'stream')).report;
+    expect(outcomeRow(ratchet, { baseline }).demotions).toEqual([
+      { group: 'urgency', category: 'billing_charge', from: 24, to: null },
+      { group: 'urgency', category: 'warranty_claim', from: 298, to: null },
+    ]);
+  }, 60_000);
+
+  it('reads Prefer on device as no call made, 306 avoided and 22 downgrades left unchecked', async () => {
+    const prefer = (await replayed('firebase-default', 'zeroshot')).report;
+    const baseline = (await replayed('always-cloud', 'stream')).report;
+    const row = outcomeRow(prefer, { baseline });
+    expect(row.calls).toMatchObject({ made: 0, baseline: 306, avoided: 306 });
+    expect(row.cue.unchecked).toBe(22);
+    expect(row.silentWrong).toMatchObject({ agree: 28, n: 298 });
+    expect(row.heldOut).toBeNull();
+  }, 60_000);
+
+  it('can give calls avoided below zero, honestly', async () => {
+    const ratchet = (await replayed('ratchet', 'stream')).report;
+    const baseline = (await replayed('always-cloud', 'stream')).report;
+    const heavy = {
+      ...ratchet,
+      cloud: { ...ratchet.cloud, calls: { triage: 197, shadow: 150, cue: 20 } },
+    };
+    expect(outcomeRow(heavy, { baseline }).calls).toMatchObject({ made: 367, avoided: -61 });
+  }, 60_000);
+
+  it('compares a held-out pair with Always cloud on the same held-out tickets: 31 calls', async () => {
+    const frozen = (await replayed('ratchet', 'frozen')).report;
+    const baseline = (await replayed('always-cloud', 'frozen')).report;
+    expect(outcomeRow(frozen, { baseline }).calls).toMatchObject({
+      made: 12,
+      baseline: 31,
+      avoided: 19,
+    });
+  }, 60_000);
 });

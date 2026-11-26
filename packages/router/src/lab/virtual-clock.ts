@@ -10,12 +10,18 @@
 import type { Clock } from '../ports.ts';
 import { type Macrotask, timeoutTurn } from './macrotask.ts';
 
-export type VirtualClock = Clock & {
+// What the lab's composition needs of a clock (plan 05-01): the router's Clock plus a way to hold the
+// clock still while real work settles and to drive time until a promise does. The virtual clock is the
+// replay's; live mode passes the real clock, with hold doing nothing and runUntil returning the
+// promise itself.
+export type LabClock = Clock & {
   // Virtual time stays where it is until `promise` settles, whichever way it settles.
   hold(promise: Promise<unknown>): void;
   // Drives virtual time until `promise` settles, then resolves or rejects as it did.
   runUntil<T>(promise: Promise<T>): Promise<T>;
 };
+
+export type VirtualClock = LabClock;
 
 // How many consecutive macrotasks with no timer and no hold runUntil waits before it declares a
 // deadlock. Real work nobody held, such as a digest, settles within a few: measured with Node 24

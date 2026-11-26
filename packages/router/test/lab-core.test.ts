@@ -5,14 +5,21 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { openRecordings } from '../scripts/replay.ts';
+import { DEFAULT_RECORDINGS, openRecordings } from '../scripts/replay.ts';
 import {
+  AGENT_THINK_MS,
+  applyOutcome,
   createChannelTurn,
+  createLabRun,
+  createMemoryTrustStore,
   createVirtualClock,
   DIGESTS_FORMAT,
+  emptyTrustState,
   eventDigest,
   isPackManifest,
   isPackName,
+  LAB_POLICY,
+  type LabState,
   PACK_FORMAT,
   PACK_VERSION,
   type PolicyName,
@@ -27,6 +34,7 @@ import {
   sha256HexBytes,
   type TicketEvent,
   timeoutTurn,
+  trustSnapshot,
   verifyPackEntry,
 } from '../src/index.ts';
 import { writeRigRecordings } from './recordings-rig.ts';
@@ -132,6 +140,127 @@ describe('the series of a prefix', () => {
     30_000,
   );
 });
+
+// The lab's final-state accessor and live inputs (plan 05-01, research Q7): what a replay finished with,
+// and the means to start a run from it, with every default left as it was.
+describe('the lab’s state and inputs', () => {
+  let recordings: Recordings;
+  beforeAll(async () => {
+    recordings = await openRecordings(DEFAULT_RECORDINGS);
+  }, 60_000);
+
+  const ratchetOnTheStream = () => {
+    const plan = planPair(recordings, 'ratchet', 'stream', { kind: 'all' });
+    const options = {
+      tickets: plan.passes[0]?.tickets ?? [],
+      policy: 'ratchet' as const,
+      records: plan.records,
+      seed: plan.progress.seed,
+      versionKeys: plan.progress.versionKeys,
+    };
+    return { plan, options };
+  };
+
+  it('holds the bank and the trust a replay finished with: 300 examples, 6 excluded, triage trust 160 of 167', async () => {
+    const { options, plan } = ratchetOnTheStream();
+    const channel = createChannelTurn();
+    let state: LabState;
+    try {
+      const lab = createLabRun({ ...options, macrotask: channel.turn });
+      await lab.run();
+      state = await lab.state();
+    } finally {
+      channel.close();
+    }
+    expect(state.examples).toHaveLength(300);
+    expect(state.examples.filter((entry) => entry.excluded)).toHaveLength(6);
+    const triage = state.trust.find((entry) => entry.group === 'triage');
+    expect(triage?.versionKey).toBe(plan.progress.versionKeys.triage);
+    expect(triage?.state.ring).toHaveLength(167);
+    expect(triage?.state.ring.filter((outcome) => outcome.agree)).toHaveLength(160);
+  }, 60_000);
+
+  it('starts a run from the state it is given, and gives back the state it was given', async () => {
+    const { options } = ratchetOnTheStream();
+    const channel = createChannelTurn();
+    let finished: LabState;
+    try {
+      const lab = createLabRun({ ...options, macrotask: channel.turn });
+      await lab.run();
+      finished = await lab.state();
+    } finally {
+      channel.close();
+    }
+    const seeded = createLabRun({ ...options, tickets: [], initial: finished });
+    expect(await seeded.state()).toEqual(finished);
+    expect(await createLabRun({ ...options, tickets: [] }).state()).toEqual({
+      examples: [],
+      trust: [],
+    });
+  }, 60_000);
+
+  it('loads trust into the memory store so its snapshot reads as the run that learned it', async () => {
+    const store = createMemoryTrustStore({ window: LAB_POLICY.window });
+    let state = emptyTrustState();
+    for (let index = 0; index < 40; index += 1)
+      state = applyOutcome(state, {
+        agree: true,
+        category: 'shipping_delay',
+        ticketId: `T${index}`,
+        at: index,
+      });
+    store.load('triage', 'key', state);
+    expect(await store.snapshot('triage', 'key')).toEqual(trustSnapshot(state, LAB_POLICY.window));
+    expect(store.entries()).toEqual([{ group: 'triage', versionKey: 'key', state }]);
+    // The store keeps its own copy: changing the state it was given changes nothing in it.
+    state.ring.length = 0;
+    expect((await store.snapshot('triage', 'key')).n).toBeGreaterThan(0);
+  });
+
+  it('replays every default exactly as before: a clock of its own, the default think time, no initial state', async () => {
+    const rig = await mkdtempWithRig();
+    const plan = planPair(rig, 'ratchet', 'stream', { kind: 'all' });
+    const plain = await replayPair(plan);
+    const options = {
+      tickets: plan.passes[0]?.tickets ?? [],
+      policy: 'ratchet' as const,
+      records: plan.records,
+      seed: plan.progress.seed,
+      versionKeys: plan.progress.versionKeys,
+    };
+    const given = await createLabRun({
+      ...options,
+      clock: createVirtualClock(0),
+      thinkMs: AGENT_THINK_MS,
+    }).run();
+    expect(await eventDigest(given)).toBe(await eventDigest(plain.events));
+  }, 60_000);
+
+  it('moves the simulated agent’s decision with the think time it is given', async () => {
+    const rig = await mkdtempWithRig();
+    const plan = planPair(rig, 'ratchet', 'stream', { kind: 'all' });
+    const finalizedAt = async (thinkMs: number | undefined) => {
+      const events = await createLabRun({
+        tickets: (plan.passes[0]?.tickets ?? []).slice(0, 1),
+        policy: 'ratchet',
+        records: plan.records,
+        seed: plan.progress.seed,
+        versionKeys: plan.progress.versionKeys,
+        thinkMs,
+      }).run();
+      return events.find((event) => event.type === 'finalized')?.at ?? Number.NaN;
+    };
+    const slow = await finalizedAt(undefined);
+    const quick = await finalizedAt(0);
+    expect(slow - quick).toBe(AGENT_THINK_MS);
+  }, 60_000);
+});
+
+async function mkdtempWithRig(): Promise<Recordings> {
+  const base = mkdtempSync(join(tmpdir(), 'ratchet-lab-state-'));
+  await writeRigRecordings(base);
+  return openRecordings(base);
+}
 
 describe('eventDigest', () => {
   type Trust = Extract<TicketEvent, { type: 'trust.updated' }>;

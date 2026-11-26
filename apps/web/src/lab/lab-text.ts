@@ -1,7 +1,7 @@
 // The lab's words (05-UI-SPEC §11 L1, §19.4). Every phrasing function is pure and tested in Node;
 // the TSX only draws what these return. Every value in the playing line comes from the recording
 // night's verified stamps, never from a constant, so the line can't say what wasn't recorded.
-import type { StampsFile } from '@ratchet/router';
+import { POLICY_LABELS, RUN_LABELS, type StampsFile } from '@ratchet/router';
 
 export const LAB_TITLE = 'Replay lab';
 
@@ -12,9 +12,9 @@ export const LAB_DESCRIPTION =
 export const PLAYING_LEAD = 'Recorded outputs, replayed';
 export const PLAYING_LOADING = 'Loading the recorded replay…';
 
-// The lead arm and its order, as the head and the sheets name them (the shared names arrive with the
-// router's names module, which then owns them).
-export const LEAD_ARM = { name: 'Ratchet', run: 'Arrival order' } as const;
+// The lead arm and its order, as the head and the sheets name them: the router's shared names decide
+// them, so the lab, the README and the reports' method note call a policy one thing.
+export const LEAD_ARM = { name: POLICY_LABELS.ratchet, run: RUN_LABELS.stream } as const;
 
 export const STATUS_LOADING = 'Loading and checking the replay data…';
 export const STATUS_DONE = 'Done';

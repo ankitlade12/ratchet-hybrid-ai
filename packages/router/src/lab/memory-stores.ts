@@ -187,6 +187,11 @@ function copyEntry(entry: BankEntry): BankEntry {
 // lab never calls it.
 export type MemoryTrustStore = TrustStore & {
   reset(group: FieldGroup, versionKey: string): Promise<void>;
+  // Plan 05-01 (research Q7): the lab reads what a replay finished with, and starts a live batch from
+  // the trust a recorded one earned. load puts a group's whole state under a version key, as a copy;
+  // entries lists every state held, as copies.
+  load(group: FieldGroup, versionKey: string, state: TrustState): void;
+  entries(): { group: FieldGroup; versionKey: string; state: TrustState }[];
 };
 
 export function createMemoryTrustStore({ window }: { window: number }): MemoryTrustStore {
@@ -204,6 +209,15 @@ export function createMemoryTrustStore({ window }: { window: number }): MemoryTr
     },
     async reset(group, version) {
       states.delete(key(group, version));
+    },
+    load(group, version, state) {
+      states.set(key(group, version), structuredClone(state));
+    },
+    entries() {
+      return [...states].map(([id, state]) => {
+        const [group, versionKey] = JSON.parse(id) as [FieldGroup, string];
+        return { group, versionKey, state: structuredClone(state) };
+      });
     },
   };
 }

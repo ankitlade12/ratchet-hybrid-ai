@@ -2,9 +2,12 @@
 // the router for a replay. The real createRouter runs against the recorded adapter, the in-memory
 // stores, Phase 1's fixed policy defaults, a virtual clock and a seeded Rng. There is no Firestore
 // or metrics binding anywhere in this graph, so a replay can never write team metrics.
+
+import type { TrustState } from '../core/trust.ts';
 import type { EventSink, TicketEvent } from '../events.ts';
 import { POLICY } from '../policy.ts';
 import type {
+  BankEntry,
   EffectivePolicy,
   FieldGroup,
   Hasher,
@@ -28,7 +31,7 @@ import {
 } from './memory-stores.ts';
 import { createRecordedAdapter } from './recorded-adapter.ts';
 import { createSyncJobQueue } from './sync-queue.ts';
-import { createVirtualClock, type VirtualClock } from './virtual-clock.ts';
+import { createVirtualClock, type LabClock } from './virtual-clock.ts';
 
 // The simulated agent's time between a ticket's triage settling and its decision. It is above the
 // 5,000 ms Copy dwell (D-11), so a Copy always counts.
@@ -39,6 +42,13 @@ export type LabRecords = {
   cloud: ReadonlyMap<string, RecordingRecord>;
 };
 
+// What a lab run finished with, or starts from (plan 05-01, research Q7): the example bank, entries and
+// their exclusions, and each field group's trust under its version key.
+export type LabState = {
+  examples: BankEntry[];
+  trust: { group: FieldGroup; versionKey: string; state: TrustState }[];
+};
+
 export type LabRunOptions = {
   tickets: readonly LabTicket[];
   records: LabRecords;
@@ -46,7 +56,14 @@ export type LabRunOptions = {
   versionKeys: Record<FieldGroup, string>;
   // Replaces the recorded adapter, and may wrap it: make-selftest passes an answer oracle, and
   // plan 02-15's recording tee wraps it with a live fill.
-  makeAdapter?: (clock: VirtualClock, recorded: ModelAdapter) => ModelAdapter;
+  makeAdapter?: (clock: LabClock, recorded: ModelAdapter) => ModelAdapter;
+  // Plan 05-01 (research Q7): live mode drives the same composition on the real clock, and starts from
+  // the bank and trust a recorded replay finished with. Every default leaves a replay as it was: the
+  // virtual clock, the 6 s think time and an empty bank.
+  clock?: LabClock;
+  // The simulated agent's time between a ticket's triage settling and its decision.
+  thinkMs?: number;
+  initial?: LabState;
   onTicket?: (ticketId: string, events: TicketEvent[]) => void | Promise<void>;
   // The virtual clock's turn between steps (plan 05-01, D-08). The default, setTimeout(0), leaves
   // every Node replay and the golden digest as they were; the browser lab and the eval pass a
@@ -63,6 +80,8 @@ export type LabRun = {
     tickets: readonly LabTicket[],
     options?: { fixedBank?: boolean; sink?: EventSink },
   ): Promise<TicketEvent[]>;
+  // The bank and trust as the run stands now, as copies.
+  state(): Promise<LabState>;
 };
 
 // Phase 1's POLICY defaults: the harness and the replay never read Remote Config.
@@ -89,7 +108,8 @@ export function createLabRun(options: LabRunOptions): LabRun {
       : selected.agent === 'inattentive'
         ? inattentiveAgent(rngs.agent)
         : attentiveAgent;
-  const clock = createVirtualClock(0, { macrotask: options.macrotask });
+  const clock = options.clock ?? createVirtualClock(0, { macrotask: options.macrotask });
+  const thinkMs = options.thinkMs ?? AGENT_THINK_MS;
   const recorded = createRecordedAdapter({ ...options.records, clock });
   const examples = createMemoryExampleStore();
   const jobs = createSyncJobQueue();
@@ -99,13 +119,24 @@ export function createLabRun(options: LabRunOptions): LabRun {
     clock.hold(digest);
     return digest;
   };
+  const trust = createMemoryTrustStore({ window: LAB_POLICY.window });
+  // The starting state loads once, before the first ticket or the first read of the state.
+  let loaded: Promise<void> | null = null;
+  const ready = (): Promise<void> => {
+    loaded ??= (async () => {
+      for (const entry of options.initial?.examples ?? []) await examples.upsert(entry);
+      for (const entry of options.initial?.trust ?? [])
+        trust.load(entry.group, entry.versionKey, entry.state);
+    })();
+    return loaded;
+  };
   const router = createRouter({
     adapter: options.makeAdapter?.(clock, recorded) ?? recorded,
     retriever: examples.retriever(),
     examples,
     tickets: createMemoryTicketStore(),
     jobs,
-    trust: createMemoryTrustStore({ window: LAB_POLICY.window }),
+    trust,
     policy: { snapshot: () => LAB_POLICY },
     config,
     clock,
@@ -126,6 +157,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
         : ticketsOrSink;
     const sink = typeof ticketsOrSink === 'function' ? ticketsOrSink : runOptions.sink;
     const all: TicketEvent[] = [];
+    await ready();
     for (const ticket of tickets) {
       await clock.runUntil(router.laneIdle());
       const events: TicketEvent[] = [];
@@ -150,7 +182,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
       shown = await clock.runUntil(router.triage(triageInput(ticket), collect));
       for (const job of jobs.take()) await clock.runUntil(router.runJob(job, collect));
       if (!runOptions.fixedBank) {
-        await clock.runUntil(clock.sleep(AGENT_THINK_MS));
+        await clock.runUntil(clock.sleep(thinkMs));
         const decision = agent.decide(ticket, shown, [...events], clock.now());
         if (decision !== null) await clock.runUntil(router.finalize(ticket.id, decision, collect));
       }
@@ -162,7 +194,12 @@ export function createLabRun(options: LabRunOptions): LabRun {
     return all;
   }
 
-  return { run };
+  async function state(): Promise<LabState> {
+    await ready();
+    return { examples: await examples.all(), trust: trust.entries() };
+  }
+
+  return { run, state };
 }
 
 // The canonical mulberry32 generator: 32 bits of state, draws in [0, 1). The state wraps at 32
