@@ -16,7 +16,13 @@
 // write <out>/<policy>-<run>.json and .svg: the report.ts report and its learning-curve chart.
 // --limit replays only the first n tickets (of a run still recording, at most the n it has done);
 // for frozen it limits the frozen tickets, after the whole stream phase. Any miss, error.bug or
-// home-pair key-order difference exits 1, unless --allow-misses.
+// home-pair key-order difference exits 1, unless --allow-misses. --scheduler channel replays on a
+// MessageChannel turn instead of setTimeout(0): the same events and the same files, in about a
+// second (plan 05-01, D-08).
+//
+// The pure half of this file, the pairing, lives in src/lab/pairs.ts (plan 05-01, D-07), where the
+// browser lab shares it; this file keeps the Node file reads and the command line, and re-exports
+// every name it moved so the scripts and tests that import them from here are unchanged.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +30,6 @@ import { parseArgs } from 'node:util';
 // The index loads every router module, so the smoke step proves all of them run under plain Node.
 import {
   attentiveAgent,
-  canonicalJson,
   cleanTicket,
   cloudTriageRequest,
   cueCheckRequest,
@@ -34,27 +39,36 @@ import {
   type LabRecords,
   type LabRunOptions,
   type LabTicket,
-  POLICY_NAMES,
   type PolicyName,
   parseRecords,
-  RecordingMiss,
   type RecordingRecord,
   type RouterConfig,
   recordingKey,
   sha256Hex,
   type TicketEvent,
-  type Tier,
   ticketText,
 } from '../src/index.ts';
 import { createLabRun, type LabRun } from '../src/lab/lab-root.ts';
+import { createChannelTurn } from '../src/lab/macrotask.ts';
 import {
-  answeredLocally,
-  buildReport,
-  formatRate,
-  goldAccuracy,
-  type PassReport,
-  type Report,
-} from './report.ts';
+  bugsOf,
+  createRecordings,
+  driftOf,
+  isPolicyName,
+  isRunName,
+  type PairPlan,
+  type PairResult,
+  planPair,
+  progressSeed,
+  type Recordings,
+  RecordingsPending,
+  RecordingsRefusal,
+  type ReplayLimit,
+  type RunName,
+  replayPair,
+  reportFor,
+} from '../src/lab/pairs.ts';
+import { answeredLocally, formatRate, type PassReport, type Report } from './report.ts';
 import { lineChart } from './svg.ts';
 
 export const SELF_TEST_FIXTURE = new URL(
@@ -155,14 +169,6 @@ async function selfTest(): Promise<number> {
 
 function byKey(records: readonly RecordingRecord[]): Map<string, RecordingRecord> {
   return new Map(records.map((record) => [record.key, record]));
-}
-
-export function progressSeed(progress: unknown, run: string): number {
-  const seed =
-    typeof progress === 'object' && progress !== null ? Reflect.get(progress, 'seed') : undefined;
-  if (typeof seed !== 'number' || !Number.isInteger(seed))
-    throw new Error(`progress ${run}: seed missing or not an integer`);
-  return seed;
 }
 
 type SmokeProgress = {
@@ -267,517 +273,51 @@ export async function smokeReplay(root: string): Promise<number> {
   return events.length;
 }
 
-// The overnight runs in RUN_ORDER (apps/web/src/dev/run-plan.ts, read, never imported here).
-export const RUN_NAMES = [
-  'stream',
-  'cloud',
-  'frozen',
-  'zeroshot',
-  'shuffled',
-  'stream-repeat',
-  'inattentive',
-] as const;
-export type RunName = (typeof RUN_NAMES)[number];
-
 const DATASETS = new URL('../../../apps/web/public/datasets/', import.meta.url);
 export const DEFAULT_RECORDINGS = fileURLToPath(new URL('recordings/', DATASETS));
 export const DEFAULT_OUT = fileURLToPath(new URL('../reports/', import.meta.url));
 
-// Our own refusals, whose messages are safe to print. Parser and filesystem errors are not: a
-// JSON parse error can quote a ticket.
-export class RecordingsRefusal extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'RecordingsRefusal';
-  }
-}
+// Every name the pairing core took with it, still importable from here (check-recordings.ts, the
+// tests and make-selftest.ts read them from this file).
+export {
+  cueFiredIn,
+  driftOf,
+  firstDifference,
+  type Miss,
+  type PairPlan,
+  type PairResult,
+  planPair,
+  progressSeed,
+  type Recordings,
+  RecordingsPending,
+  RecordingsRefusal,
+  type RecordSet,
+  type ReplayLimit,
+  type ReplayPass,
+  RUN_NAMES,
+  type RunName,
+  type RunProgress,
+  recordSetFor,
+  replayPair,
+  reportFor,
+  type StampsFile,
+} from '../src/lab/pairs.ts';
 
-// A run the pair needs is not recorded yet. Only a limited replay (--limit, --partial) waits for one;
-// a full replay refuses.
-export class RecordingsPending extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'RecordingsPending';
-  }
-}
-
-// The record sets plan 02-16's policy-keys test proved before the night, on the router code the
-// night ran. Device runs pair with the cloud run (run 2). Always-cloud and vote-only ask nothing of
-// Nano, so they use the cloud run only. On frozen, the retrieval policies' stream phase rebuilds the
-// bank with 3-example prompts, which the stream run holds, while the zero-shot policies' stream
-// phase sends zero-shot prompts, which only the zeroshot run holds.
-export type RecordSet = { device: string[]; cloud: string | null };
-const CLOUD_ONLY: readonly PolicyName[] = ['always-cloud', 'vote-only'];
-const RETRIEVAL: readonly PolicyName[] = ['ratchet', 'ratchet-no-shadow', 'bank-no-gates'];
-const ZERO_SHOT: readonly PolicyName[] = ['firebase-default', 'cascade-no-learning'];
-// The runs recorded with ratchet and gold labels, so a retrieval policy's prompts match theirs.
-const GOLD_BANK_RUNS: readonly string[] = ['stream', 'shuffled', 'stream-repeat'];
-
-export function recordSetFor(policy: PolicyName, run: string): RecordSet {
-  const cloud = 'cloud';
-  if (run !== 'cloud' && isRunName(run)) {
-    if (CLOUD_ONLY.includes(policy)) return { device: [], cloud };
-    if (run === 'frozen' && RETRIEVAL.includes(policy))
-      return { device: ['stream', 'frozen'], cloud };
-    if (run === 'frozen' && ZERO_SHOT.includes(policy))
-      return { device: ['zeroshot', 'frozen'], cloud };
-    if (run === 'zeroshot' && ZERO_SHOT.includes(policy)) return { device: ['zeroshot'], cloud };
-    if (GOLD_BANK_RUNS.includes(run) && RETRIEVAL.includes(policy)) return { device: [run], cloud };
-    if (run === 'inattentive' && policy === 'inattentive')
-      return { device: ['inattentive'], cloud };
-  }
-  throw new RecordingsRefusal(`no record set for ${policy} x ${run}`);
-}
-
-function isRunName(run: string): run is RunName {
-  return (RUN_NAMES as readonly string[]).includes(run);
-}
-
-function isPolicyName(policy: unknown): policy is PolicyName {
-  return typeof policy === 'string' && (POLICY_NAMES as readonly string[]).includes(policy);
-}
-
-// A run's progress.json (plan 02-15's Progress), checked where it enters.
-export type RunProgress = {
-  run: string;
-  policy: PolicyName;
-  ticketIds: string[];
-  done: number;
-  total: number;
-  complete: boolean;
-  stopped: string | null;
-  seed: number;
-  shuffleSeed: number | null;
-  versionKeys: Record<FieldGroup, string>;
-};
-
-function parseProgress(text: string, run: string): RunProgress {
-  let value: Record<string, unknown>;
-  try {
-    value = JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    throw new RecordingsRefusal(`progress ${run}: not valid JSON`);
-  }
-  let seed: number;
-  try {
-    seed = progressSeed(value, run);
-  } catch (error) {
-    throw new RecordingsRefusal(error instanceof Error ? error.message : String(error));
-  }
-  const invalid = (what: string) => new RecordingsRefusal(`progress ${run}: ${what}`);
-  if (value?.run !== run) throw invalid('names a different run');
-  if (!isPolicyName(value.policy)) throw invalid('policy is not a known policy');
-  const ids = value.ticketIds;
-  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string'))
-    throw invalid('ticketIds is not a list of IDs');
-  const { done, total, complete, stopped, shuffleSeed } = value;
-  if (
-    !Number.isSafeInteger(done) ||
-    !Number.isSafeInteger(total) ||
-    (done as number) < 0 ||
-    (done as number) > (total as number) ||
-    total !== ids.length
-  )
-    throw invalid('done and total do not fit its ticketIds');
-  if (typeof complete !== 'boolean' || (stopped !== null && typeof stopped !== 'string'))
-    throw invalid('complete or stopped is malformed');
-  if (shuffleSeed !== undefined && !Number.isSafeInteger(shuffleSeed))
-    throw invalid('shuffleSeed is not an integer');
-  const keys = value.versionKeys as Record<string, unknown> | undefined;
-  if (!['triage', 'urgency', 'draft'].every((group) => typeof keys?.[group] === 'string'))
-    throw invalid('missing version keys');
-  return {
-    run,
-    policy: value.policy,
-    ticketIds: ids as string[],
-    done: done as number,
-    total: total as number,
-    complete,
-    stopped: stopped as string | null,
-    seed,
-    shuffleSeed: (shuffleSeed as number | undefined) ?? null,
-    versionKeys: keys as Record<FieldGroup, string>,
-  };
-}
-
-export type StampsFile = {
-  chrome: string | null;
-  nano: string | null;
-  lockHash: string | null;
-  datasetHash: string | null;
-};
-
-function parseStamps(text: string): StampsFile {
-  const value = JSON.parse(text) as Record<string, unknown> | null;
-  const nonEmpty = (field: unknown) => (typeof field === 'string' && field !== '' ? field : null);
-  const manifests = Array.isArray(value?.nano) ? (value.nano as unknown[]) : [];
-  const nano = manifests
-    .map((manifest) => {
-      const { version, baseModel } = (manifest ?? {}) as {
-        version?: unknown;
-        baseModel?: { name?: unknown; version?: unknown };
-      };
-      if (typeof version !== 'string') return null;
-      const base =
-        typeof baseModel?.name === 'string' && typeof baseModel.version === 'string'
-          ? ` (${baseModel.name} ${baseModel.version})`
-          : '';
-      return `${version}${base}`;
-    })
-    .filter((entry) => entry !== null);
-  const brand = nonEmpty(value?.brand);
-  const chrome = nonEmpty(value?.chrome);
-  return {
-    chrome: chrome === null ? null : brand === null ? chrome : `${brand} ${chrome}`,
-    nano: nano.length === 0 ? null : nano.join(', '),
-    lockHash: nonEmpty(value?.lockHash),
-    datasetHash: nonEmpty(value?.datasetHash),
-  };
-}
-
-// One recordings directory: each run's progress and records, read once, and both stamps.
-export type Recordings = {
-  root: string;
-  dataset: ReadonlyMap<string, LabTicket>;
-  datasetHash: string;
-  stamps(phase: 'start' | 'end'): StampsFile | null;
-  progress(run: string): RunProgress | null;
-  records(run: string, tier: Tier): ReadonlyMap<string, RecordingRecord>;
-  counts(): Record<string, number>;
-};
-
-function readStampsFile(root: string, phase: 'start' | 'end'): StampsFile | null {
-  const path = join(root, `stamps-${phase}.json`);
-  if (!existsSync(path)) return null;
-  try {
-    return parseStamps(readFileSync(path, 'utf8'));
-  } catch {
-    throw new RecordingsRefusal(`stamps-${phase}.json is not valid JSON`);
-  }
-}
-
-function readRecordsFile(root: string, run: string, tier: Tier): Map<string, RecordingRecord> {
-  const path = join(root, run, 'records.jsonl');
-  if (!existsSync(path)) throw new RecordingsRefusal(`records ${run}: missing`);
-  // Only whole lines: a run still recording may be halfway through appending its last one.
-  const text = readFileSync(path, 'utf8');
-  let records: Map<string, RecordingRecord>;
-  try {
-    records = parseRecords(text.slice(0, text.lastIndexOf('\n') + 1));
-  } catch (error) {
-    throw new RecordingsRefusal(
-      error instanceof SyntaxError
-        ? `records ${run}: a line is not valid JSON`
-        : `records ${run}: ${error instanceof Error ? error.message : 'unreadable'}`,
-    );
-  }
-  for (const record of records.values())
-    if (record.tier !== tier || record.run !== run)
-      throw new RecordingsRefusal(
-        `records ${run}: record ${record.key} has tier or run of another`,
-      );
-  return records;
-}
-
+// The Node adapter over the pure factory: the two release documents, and each run's files read when
+// their text is first asked for. A file that is not there is null, which the factory refuses or
+// skips as the plan needs.
 export async function openRecordings(root: string): Promise<Recordings> {
   const documents = ['ratchet-tickets-300.json', 'frozen-30.json'].map(
     (name) => JSON.parse(readFileSync(new URL(name, DATASETS), 'utf8')) as { tickets: LabTicket[] },
   );
-  const dataset = new Map(
-    documents.flatMap((document) => document.tickets).map((ticket) => [ticket.id, ticket]),
-  );
-  const stamps = new Map<'start' | 'end', StampsFile | null>();
-  const progress = new Map<string, RunProgress | null>();
-  const records = new Map<string, Map<string, RecordingRecord>>();
-  return {
-    root,
-    dataset,
-    // The stamps' datasetHash: sha256 of the canonical JSON of both release documents.
-    datasetHash: await sha256Hex(canonicalJson(documents)),
-    // Read on first use, so a malformed end stamp never stops a replay that needs only the start.
-    stamps(phase) {
-      if (!stamps.has(phase)) stamps.set(phase, readStampsFile(root, phase));
-      return stamps.get(phase) ?? null;
-    },
-    progress(run) {
-      if (!progress.has(run)) {
-        const path = join(root, run, 'progress.json');
-        progress.set(run, existsSync(path) ? parseProgress(readFileSync(path, 'utf8'), run) : null);
-      }
-      return progress.get(run) ?? null;
-    },
-    records(run, tier) {
-      let found = records.get(run);
-      if (found === undefined) {
-        found = readRecordsFile(root, run, tier);
-        records.set(run, found);
-      }
-      return found;
-    },
-    counts: () => Object.fromEntries([...records].map(([run, found]) => [run, found.size])),
-  };
-}
-
-// How much of a run to replay: all of it (every run it needs complete), its first n tickets, or
-// what its progress counts as done (check-recordings --partial).
-export type ReplayLimit = { kind: 'all' } | { kind: 'first'; count: number } | { kind: 'done' };
-
-// A run the pair replays or depends on, ready under the limit, or the reason it is not.
-function readyRun(
-  recordings: Recordings,
-  run: string,
-  limit: ReplayLimit,
-  own: boolean,
-): RunProgress {
-  const progress = recordings.progress(run);
-  if (progress === null) {
-    if (limit.kind === 'all') throw new RecordingsRefusal(`progress ${run}: missing`);
-    throw new RecordingsPending(`progress ${run}: not started`);
-  }
-  if (progress.stopped !== null)
-    throw new RecordingsRefusal(`progress ${run}: stopped (${progress.stopped.slice(0, 120)})`);
-  if (progress.complete) return progress;
-  const state = `${progress.done}/${progress.total} done`;
-  if (limit.kind === 'all') throw new RecordingsRefusal(`progress ${run}: incomplete (${state})`);
-  if (!own) throw new RecordingsPending(`progress ${run}: still recording (${state})`);
-  return progress;
-}
-
-function ticketsOf(recordings: Recordings, run: string, ids: readonly string[]): LabTicket[] {
-  if (new Set(ids).size !== ids.length)
-    throw new RecordingsRefusal(`progress ${run}: ticketIds repeat`);
-  return ids.map((id) => {
-    const ticket = recordings.dataset.get(id);
-    if (ticket === undefined)
-      throw new RecordingsRefusal(`progress ${run}: ticket ${id} is not in the release dataset`);
-    return ticket;
+  const textOf = (path: string): string | null =>
+    existsSync(path) ? readFileSync(path, 'utf8') : null;
+  return createRecordings({
+    documents,
+    stampsText: (phase) => textOf(join(root, `stamps-${phase}.json`)),
+    progressText: (run) => textOf(join(root, run, 'progress.json')),
+    recordsText: (run) => textOf(join(root, run, 'records.jsonl')),
   });
-}
-
-// How many of `total` tickets to replay: `available` have recordings (all of them once the run is
-// complete), and a --limit beyond what a run still recording has done is refused.
-function countFor(limit: ReplayLimit, total: number, available: number, run: string): number {
-  if (limit.kind === 'done') return available;
-  if (limit.kind === 'all') return total;
-  if (limit.count > available && available < total)
-    throw new RecordingsRefusal(
-      `--limit ${limit.count} is more than the ${available} tickets ${run} has done`,
-    );
-  return Math.min(limit.count, total);
-}
-
-export type ReplayPass = { run: string; tickets: LabTicket[]; fixedBank: boolean };
-
-export type PairPlan = {
-  policy: PolicyName;
-  run: RunName;
-  progress: RunProgress;
-  recordSet: RecordSet;
-  passes: ReplayPass[];
-  records: LabRecords;
-  // For a home pair, its run's device keys in file order, compared whole when the replay covers all
-  // its tickets and as a prefix otherwise.
-  home: { keys: string[]; whole: boolean } | null;
-  stamps: StampsFile | null;
-};
-
-export function planPair(
-  recordings: Recordings,
-  policy: PolicyName,
-  run: RunName,
-  limit: ReplayLimit,
-): PairPlan {
-  const recordSet = recordSetFor(policy, run);
-  const progress = readyRun(recordings, run, limit, true);
-  const stamps = recordings.stamps('start');
-  if (stamps?.datasetHash != null && stamps.datasetHash !== recordings.datasetHash)
-    throw new RecordingsRefusal(
-      "dataset: the release files differ from the recordings' datasetHash",
-    );
-  let passes: ReplayPass[];
-  let phaseRun: string | null = null;
-  if (run === 'frozen') {
-    // Frozen lists its fixed-bank ratchet pass and then its zero-shot pass: the same IDs twice.
-    const half = progress.ticketIds.slice(0, progress.ticketIds.length / 2);
-    if (
-      progress.ticketIds.length % 2 !== 0 ||
-      JSON.stringify(progress.ticketIds) !== JSON.stringify([...half, ...half])
-    )
-      throw new RecordingsRefusal('progress frozen: ticketIds are not two passes of one list');
-    // The stream phase rebuilds the bank, so it replays whole: its run must be complete.
-    phaseRun = ZERO_SHOT.includes(policy) ? 'zeroshot' : 'stream';
-    const phase = readyRun(recordings, phaseRun, limit, false);
-    const done = ZERO_SHOT.includes(policy) ? progress.done - half.length : progress.done;
-    const available = progress.complete ? half.length : Math.max(0, Math.min(half.length, done));
-    const count = countFor(limit, half.length, available, run);
-    passes = [
-      {
-        run: phaseRun,
-        tickets: ticketsOf(recordings, phaseRun, phase.ticketIds),
-        fixedBank: false,
-      },
-      { run, tickets: ticketsOf(recordings, run, half).slice(0, count), fixedBank: true },
-    ];
-  } else {
-    const tickets = ticketsOf(recordings, run, progress.ticketIds);
-    const available = progress.complete ? tickets.length : progress.done;
-    passes = [
-      {
-        run,
-        tickets: tickets.slice(0, countFor(limit, tickets.length, available, run)),
-        fixedBank: false,
-      },
-    ];
-  }
-  for (const dependency of [...recordSet.device, recordSet.cloud])
-    if (dependency !== null && dependency !== run && dependency !== phaseRun)
-      readyRun(recordings, dependency, limit, false);
-  const device = new Map(
-    recordSet.device.flatMap((name) => [...recordings.records(name, 'device')]),
-  );
-  const cloud =
-    recordSet.cloud === null ? new Map() : new Map(recordings.records(recordSet.cloud, 'cloud'));
-  const replayed = passes.reduce((sum, pass) => sum + pass.tickets.length, 0);
-  return {
-    policy,
-    run,
-    progress,
-    recordSet,
-    passes,
-    records: { device, cloud },
-    home:
-      run !== 'frozen' && policy === progress.policy
-        ? {
-            keys: [...recordings.records(run, 'device').keys()],
-            whole: replayed === progress.ticketIds.length,
-          }
-        : null,
-    stamps,
-  };
-}
-
-export type Miss = { tier: Tier; key: string; ticketId: string };
-export type PairResult = {
-  events: TicketEvent[];
-  // The same events, one list per pass of the plan.
-  passEvents: TicketEvent[][];
-  misses: Miss[];
-  // The first index where a home pair's device keys differ from its file, or null when they agree.
-  keyOrder: { checked: false } | { checked: true; differsAt: number | null; keys: number };
-};
-
-export function firstDifference(
-  requested: readonly string[],
-  file: readonly string[],
-  whole: boolean,
-): number | null {
-  const length = whole ? Math.max(requested.length, file.length) : requested.length;
-  for (let index = 0; index < length; index += 1)
-    if (requested[index] !== file[index]) return index;
-  return null;
-}
-
-// Replays a planned pair through createLabRun with its run's seed, so labRngs reproduces the
-// harness's shadow and inattentive-agent draws, and records every device key it asks for and every
-// recording it misses.
-export async function replayPair(plan: PairPlan): Promise<PairResult> {
-  const requested: string[] = [];
-  const misses: Miss[] = [];
-  const lab = createLabRun({
-    tickets: plan.passes[0]?.tickets ?? [],
-    policy: plan.policy,
-    records: plan.records,
-    seed: plan.progress.seed,
-    versionKeys: plan.progress.versionKeys,
-    makeAdapter: (clock, recorded) => ({
-      kind: 'recorded',
-      availability: () => recorded.availability(),
-      async generate(request, io) {
-        if (request.tier === 'device') {
-          const key = recordingKey(request);
-          clock.hold(key);
-          requested.push(await key);
-        }
-        try {
-          return await recorded.generate(request, io);
-        } catch (error) {
-          if (error instanceof RecordingMiss)
-            misses.push({ tier: error.tier, key: error.key, ticketId: error.ticketId });
-          throw error;
-        }
-      },
-    }),
-  });
-  const passEvents: TicketEvent[][] = [];
-  for (const pass of plan.passes)
-    passEvents.push(await lab.run(pass.tickets, { fixedBank: pass.fixedBank }));
-  const distinct = [...new Set(requested)];
-  return {
-    events: passEvents.flat(),
-    passEvents,
-    misses,
-    keyOrder:
-      plan.home === null
-        ? { checked: false }
-        : {
-            checked: true,
-            differsAt: firstDifference(distinct, plan.home.keys, plan.home.whole),
-            keys: distinct.length,
-          },
-  };
-}
-
-export function cueFiredIn(passes: readonly ReplayPass[]): Set<string> {
-  return new Set(
-    passes
-      .flatMap((pass) => pass.tickets)
-      .filter((ticket) => cueFires(cleanTicket(ticketText(ticket.subject, ticket.body))))
-      .map((ticket) => ticket.id),
-  );
-}
-
-export function reportFor(plan: PairPlan, result: PairResult): Report {
-  const meta = {
-    policy: plan.policy,
-    run: plan.run,
-    chrome: plan.stamps?.chrome ?? 'unreported',
-    nano: plan.stamps?.nano ?? 'unreported',
-    lockHash: plan.stamps?.lockHash ?? null,
-    datasetHash: plan.stamps?.datasetHash ?? null,
-    seed: plan.progress.seed,
-    shuffleSeed: plan.run === 'shuffled' ? plan.progress.shuffleSeed : null,
-    passes: plan.passes.map((pass) => ({
-      run: pass.run,
-      tickets: pass.tickets.length,
-      fixedBank: pass.fixedBank,
-    })),
-  };
-  const cueFired = cueFiredIn(plan.passes);
-  const evaluated = plan.passes.at(-1);
-  if (evaluated?.fixedBank !== true) return buildReport(result.events, meta, cueFired);
-  // A fixed-bank pass (frozen) learns nothing and finalizes nothing, so a report over both passes
-  // gave the stream phase's agreement as its own (WR-09). The headline is the evaluated pass
-  // alone, with its accuracy against gold, and the stream phase that built the bank is its own
-  // block.
-  const own = result.passEvents.at(-1) ?? [];
-  const { meta: _meta, ...phase } = buildReport(
-    result.passEvents.slice(0, -1).flat(),
-    meta,
-    cueFired,
-  );
-  return {
-    ...buildReport(own, meta, cueFired),
-    accuracy: goldAccuracy(
-      own,
-      new Map(evaluated.tickets.map((ticket) => [ticket.id, ticket.gold])),
-    ),
-    streamPhase: { run: plan.passes[0]?.run ?? 'none', ...phase },
-  };
-}
-
-// A frozen report's error.bug count covers its stream phase too, which its headline does not.
-function bugsOf(report: Report): number {
-  return report.bugs + (report.streamPhase?.bugs ?? 0);
 }
 
 // The learning curve (D-45): rolling-50 local share, and triage agreement with its Wilson band.
@@ -898,31 +438,11 @@ export function summaryLines(plan: PairPlan, result: PairResult, report: Report)
   return lines;
 }
 
-// What makes a replay fail: the ways it drifted from its recordings.
-export function driftOf(result: PairResult, report: Report, run: string): string[] {
-  const drift: string[] = [];
-  const { misses } = result;
-  if (misses.length > 0) {
-    const named = misses
-      .slice(0, 3)
-      .map((miss) => `${miss.tier} ${miss.key}, ticket ${miss.ticketId}`);
-    if (misses.length > 3) named.push(`${misses.length - 3} more`);
-    drift.push(`${misses.length} miss${misses.length === 1 ? '' : 'es'} (${named.join('; ')})`);
-  }
-  const bugs = bugsOf(report);
-  if (bugs > 0) drift.push(`${bugs} error.bug`);
-  if (result.keyOrder.checked && result.keyOrder.differsAt !== null)
-    drift.push(
-      `device key order differs from the ${run} records at index ${result.keyOrder.differsAt}`,
-    );
-  return drift;
-}
-
 const USAGE = [
   'usage: node packages/router/scripts/replay.ts --self-test',
   '       node packages/router/scripts/replay.ts --smoke-replay [--recordings <dir>]',
   '       node packages/router/scripts/replay.ts --policy <name> --run <run> [--recordings <dir>]',
-  '           [--out <dir>] [--limit <n>] [--allow-misses]',
+  '           [--out <dir>] [--limit <n>] [--allow-misses] [--scheduler timeout|channel]',
 ];
 
 type PairArgs = {
@@ -932,6 +452,9 @@ type PairArgs = {
   out: string;
   limit: ReplayLimit;
   allowMisses: boolean;
+  // How the virtual clock takes its turns: setTimeout(0), the default every committed report was
+  // made with, or a MessageChannel, which gives the same events much faster (plan 05-01, D-08).
+  scheduler: 'timeout' | 'channel';
 };
 
 function pairArgs(args: readonly string[]): PairArgs | null {
@@ -946,6 +469,7 @@ function pairArgs(args: readonly string[]): PairArgs | null {
         out: { type: 'string' },
         limit: { type: 'string' },
         'allow-misses': { type: 'boolean' },
+        scheduler: { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -953,10 +477,11 @@ function pairArgs(args: readonly string[]): PairArgs | null {
   } catch {
     return null;
   }
-  const { policy, run, recordings, out, limit } = values;
+  const { policy, run, recordings, out, limit, scheduler } = values;
   const count = typeof limit === 'string' ? Number(limit) : null;
   if (!isPolicyName(policy) || typeof run !== 'string' || !isRunName(run)) return null;
   if (count !== null && (!Number.isSafeInteger(count) || count < 1)) return null;
+  if (scheduler !== undefined && scheduler !== 'timeout' && scheduler !== 'channel') return null;
   return {
     policy,
     run,
@@ -964,6 +489,7 @@ function pairArgs(args: readonly string[]): PairArgs | null {
     out: typeof out === 'string' ? resolve(out) : DEFAULT_OUT,
     limit: count === null ? { kind: 'all' } : { kind: 'first', count },
     allowMisses: values['allow-misses'] === true,
+    scheduler: scheduler ?? 'timeout',
   };
 }
 
@@ -982,7 +508,14 @@ async function replayCommand(options: PairArgs, io: Output): Promise<number> {
     else io.error(`replay: FAILED: missing or invalid recordings files (${(error as Error).name})`);
     return 1;
   }
-  const result = await replayPair(plan);
+  // An open MessagePort keeps Node alive, so the turn is closed as soon as the replay ends.
+  const channel = options.scheduler === 'channel' ? createChannelTurn() : null;
+  let result: PairResult;
+  try {
+    result = await replayPair(plan, { macrotask: channel?.turn });
+  } finally {
+    channel?.close();
+  }
   const report = reportFor(plan, result);
   for (const line of summaryLines(plan, result, report)) io.log(line);
   mkdirSync(options.out, { recursive: true });

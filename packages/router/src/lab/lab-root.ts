@@ -20,6 +20,7 @@ import { sha256Hex } from '../recording.ts';
 import { POLICIES, type PolicyName } from '../runtime/policies.ts';
 import { createRouter } from '../runtime/router.ts';
 import { type Agent, attentiveAgent, inattentiveAgent, type LabTicket } from './agents.ts';
+import type { Macrotask } from './macrotask.ts';
 import {
   createMemoryExampleStore,
   createMemoryTicketStore,
@@ -47,6 +48,10 @@ export type LabRunOptions = {
   // plan 02-15's recording tee wraps it with a live fill.
   makeAdapter?: (clock: VirtualClock, recorded: ModelAdapter) => ModelAdapter;
   onTicket?: (ticketId: string, events: TicketEvent[]) => void | Promise<void>;
+  // The virtual clock's turn between steps (plan 05-01, D-08). The default, setTimeout(0), leaves
+  // every Node replay and the golden digest as they were; the browser lab and the eval pass a
+  // MessageChannel turn, which gives the same events without Chrome's 4 ms timer clamp.
+  macrotask?: Macrotask;
 } & (
   | { policy: PolicyName; config?: never; agent?: never }
   | { policy?: never; config: RouterConfig; agent: Agent }
@@ -84,7 +89,7 @@ export function createLabRun(options: LabRunOptions): LabRun {
       : selected.agent === 'inattentive'
         ? inattentiveAgent(rngs.agent)
         : attentiveAgent;
-  const clock = createVirtualClock();
+  const clock = createVirtualClock(0, { macrotask: options.macrotask });
   const recorded = createRecordedAdapter({ ...options.records, clock });
   const examples = createMemoryExampleStore();
   const jobs = createSyncJobQueue();

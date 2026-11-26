@@ -8,6 +8,7 @@
 // held must never overlap a pending timer, or the replay can reorder: so the router sends every
 // digest, its nonces included, through its injected hasher, which the lab holds.
 import type { Clock } from '../ports.ts';
+import { type Macrotask, timeoutTurn } from './macrotask.ts';
 
 export type VirtualClock = Clock & {
   // Virtual time stays where it is until `promise` settles, whichever way it settles.
@@ -25,10 +26,14 @@ const DEADLOCK_TURNS = 100;
 
 type Timer = { at: number; fire(): void };
 
-// One macrotask, in Node and in Chrome: the microtasks of everything that just happened run first.
-const macrotask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-export function createVirtualClock(start = 0): VirtualClock {
+// The turn between steps defaults to setTimeout(0), which keeps every Node replay, the golden digest
+// and the committed reports as they were. A browser passes a MessageChannel turn (lab/macrotask.ts),
+// because Chrome clamps a chain of nested zero-delay timers to 4 ms (plan 05-01, D-08).
+export function createVirtualClock(
+  start = 0,
+  options: { macrotask?: Macrotask } = {},
+): VirtualClock {
+  const macrotask = options.macrotask ?? timeoutTurn;
   let now = start;
   let running = false;
   // Ordered by time, then by arming order: a new timer goes after every timer due at or before it.
