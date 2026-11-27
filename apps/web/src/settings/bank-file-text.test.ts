@@ -1,5 +1,7 @@
+import type { VersionKeyParts } from '@ratchet/router';
 import type { RefusalCode } from '@ratchet/router/bank-file';
 import { describe, expect, test } from 'vitest';
+import type { ImportPreview } from '../app/bank-file-actions.ts';
 import {
   BANK_EMPTY_NOW,
   CHOOSE_ANOTHER,
@@ -17,6 +19,7 @@ import {
   exportFileLine,
   fileExamplesLine,
   fileTrustLine,
+  flaggedLine,
   IMPORT_BUTTON,
   IMPORT_FAILED,
   IMPORT_READING,
@@ -25,13 +28,17 @@ import {
   importedStatus,
   KEEP_BANK,
   OTHER_TABS_UPDATE,
+  previewLines,
   REPLACE_BANK,
   REPLACING_BANK,
   refusalNotice,
   refusalReason,
   replacesLine,
+  seedRefusalNotice,
   TRUST_NONE_LINE,
+  transferActions,
   trustAppliesLine,
+  trustDiffersLine,
   trustHelper,
 } from './bank-file-text.ts';
 
@@ -173,5 +180,167 @@ describe('the import preview (§12.3)', () => {
     expect(IMPORT_FAILED).toBe(
       'Ratchet couldn’t import the file. This device’s example bank is unchanged.',
     );
+  });
+});
+
+const PARTS_157: VersionKeyParts = {
+  teacherModelId: 'gemini-3.8-flash',
+  groupHash: 'a'.repeat(64),
+  chromeMajor: '157',
+  browserBrand: 'Google Chrome',
+};
+const PARTS_158: VersionKeyParts = { ...PARTS_157, chromeMajor: '158' };
+
+describe('a file whose trust doesn’t apply says what differs (§12.3)', () => {
+  test('names Chrome 157 against this device’s Chrome 158', () => {
+    expect(trustDiffersLine(PARTS_157, PARTS_158, ['chromeMajor'])).toBe(
+      'The file’s trust doesn’t apply here: it was measured on Chrome 157, and this device runs Chrome 158. Trust restarts at n=0, and the file’s examples still help Nano.',
+    );
+  });
+
+  test('joins only the differing parts, with this device’s matching values', () => {
+    const file = {
+      ...PARTS_157,
+      browserBrand: 'Brave',
+      teacherModelId: 'gemini-3.5-flash-lite',
+      groupHash: 'b'.repeat(64),
+    };
+    expect(trustDiffersLine(file, PARTS_157, ['browserBrand', 'teacherModelId', 'groupHash'])).toBe(
+      'The file’s trust doesn’t apply here: it was measured on another browser (Brave), the cloud model Gemini 3.5 Flash-Lite and another version of Ratchet’s instructions, and this device runs Google Chrome, Gemini 3.8 Flash and this version. Trust restarts at n=0, and the file’s examples still help Nano.',
+    );
+  });
+
+  test('falls back to the plain sentence when the parts can’t be named', () => {
+    expect(trustDiffersLine(null, PARTS_157, [])).toBe(
+      'The file’s trust doesn’t apply here. Trust restarts at n=0, and the file’s examples still help Nano.',
+    );
+  });
+});
+
+describe('the examples that look like instructions (§12.3, §19.5)', () => {
+  test('says so in the singular and the plural', () => {
+    expect(flaggedLine(1)).toBe('1 example looks like instructions to Nano, so it stays excluded.');
+    expect(flaggedLine(6)).toBe(
+      '6 examples look like instructions to Nano, so they stay excluded.',
+    );
+  });
+});
+
+// A preview as importPreview builds it, so previewLines is read on the data it will get.
+function previewOf(over: Partial<ImportPreview> = {}): ImportPreview {
+  const snapshot = (n: number, agree = n) => ({
+    bound: n === 0 ? 0.1 : 0.93,
+    n,
+    agree,
+    demoted: [],
+  });
+  return {
+    file: {
+      format: 'ratchet-example-bank',
+      version: 1,
+      exportedAt: '2026-11-25T12:00:00.000Z',
+      containsCustomerData: true,
+      warning: 'w',
+      source: 'export',
+      examples: new Array(300)
+        .fill(null)
+        .map((_, i) => ({ id: `R${i}`, ticketId: `R${i}` })) as never,
+    },
+    excludedInFile: 6,
+    flaggedNow: 0,
+    trust: [],
+    device: { examples: 12, triage: snapshot(13, 11), urgency: snapshot(0), parts: PARTS_158 },
+    refused: null,
+    ...over,
+  };
+}
+const POLICY = { tau: 0.9, window: 200 };
+
+describe('the preview, line by line (§12.3)', () => {
+  test('a file with no trust and a device with examples', () => {
+    const lines = previewLines(previewOf(), POLICY);
+    expect(lines.inFile).toEqual([
+      '300 examples, 6 of them excluded · exported Nov 25, 2026',
+      'No trust record',
+    ]);
+    expect(lines.onDevice).toMatch(/^12 examples · triage practicing: \d+% of 90% \(n=13\)$/);
+    expect(lines.outcome).toBe('Trust restarts at n=0, and Nano re-proves itself on your tickets.');
+    expect(lines.replaces).toBe('12 examples here are deleted and replaced.');
+  });
+
+  test('says nothing is replaced, and that the bank is empty, when this device has no examples', () => {
+    const empty = previewOf({ device: { ...previewOf().device, examples: 0 } });
+    const lines = previewLines(empty, POLICY);
+    expect(lines.replaces).toBeNull();
+    expect(lines.onDevice).toBe('The example bank is empty.');
+  });
+
+  test('a trust record that applies: the file’s trust, from the file', () => {
+    const preview = previewOf({
+      trust: [
+        {
+          group: 'triage',
+          versionKey: 'k',
+          snapshot: { bound: 0.93, n: 167, agree: 160, demoted: [] },
+          applies: true,
+          differs: [],
+        },
+      ],
+    });
+    const lines = previewLines(preview, POLICY);
+    expect(lines.inFile[1]).toBe('Trust record for triage (n=167)');
+    expect(lines.outcome).toBe('Trust comes from the file: triage trusted 93% (n=167).');
+  });
+
+  test('a trust record that doesn’t apply: what differs, and that the examples still help', () => {
+    const key = `triage|gemini-3.8-flash|${'a'.repeat(64)}|157|Google Chrome|modelVersion-unreported`;
+    const preview = previewOf({
+      trust: [
+        {
+          group: 'triage',
+          versionKey: key,
+          snapshot: { bound: 0.93, n: 167, agree: 160, demoted: [] },
+          applies: false,
+          differs: ['chromeMajor'],
+        },
+      ],
+    });
+    expect(previewLines(preview, POLICY).outcome).toBe(
+      'The file’s trust doesn’t apply here: it was measured on Chrome 157, and this device runs Chrome 158. Trust restarts at n=0, and the file’s examples still help Nano.',
+    );
+  });
+
+  test('says how many examples look like instructions, only when some do', () => {
+    expect(previewLines(previewOf({ flaggedNow: 0 }), POLICY).inFile).toHaveLength(2);
+    expect(previewLines(previewOf({ flaggedNow: 2 }), POLICY).inFile.at(-1)).toBe(
+      '2 examples look like instructions to Nano, so they stay excluded.',
+    );
+  });
+});
+
+describe('a sample inbox from another cloud model or other instructions (D-24)', () => {
+  test('is refused with its reason, and changes nothing', () => {
+    expect(seedRefusalNotice('teacher')).toBe(
+      'This file can’t be imported: it was made with a different cloud model than this one uses. Nothing changed.',
+    );
+    expect(seedRefusalNotice('prompt')).toBe(
+      'This file can’t be imported: it was made with another version of Ratchet’s instructions. Nothing changed.',
+    );
+  });
+});
+
+describe('where export and import work (§12.1, D-23)', () => {
+  test('in a tab, both buttons', () => {
+    expect(transferActions('tab')).toEqual({ kind: 'buttons' });
+  });
+
+  test('in the side panel, one line and a link to Settings in a tab, with no buttons', () => {
+    expect(transferActions('panel')).toEqual({
+      kind: 'panel',
+      line: 'To export or import the example bank, open Settings in a tab.',
+      link: 'Open Settings in a tab',
+      hiddenNote: ' (opens in a new tab)',
+      href: '/app/settings#example-bank',
+    });
   });
 });

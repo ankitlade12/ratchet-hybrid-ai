@@ -12,8 +12,10 @@ import {
   MAX_IMPORT_EXAMPLES,
   newestFirst,
   type RefusalCode,
+  rekeySeed,
   type SeedProvenance,
   serializeBankFile,
+  trustFit,
   validateBankFile,
 } from '../src/bank-file/index.ts';
 import { applyOutcome, emptyTrustState, RING_CAP } from '../src/core/trust.ts';
@@ -517,5 +519,122 @@ describe('what an export can carry (D-22)', () => {
     expect(kept.length * 20_000).toBeLessThanOrEqual(MAX_IMPORT_BYTES);
     expect(kept.length).toBeGreaterThan(500);
     expect(omitted).toBe(bank.length - kept.length);
+  });
+});
+
+// The keys of another browser, and of another teacher model and another set of instructions.
+const CHROME_158 = {
+  triage: versionKey('triage', { ...PARTS, chromeMajor: '158' }),
+  urgency: versionKey('urgency', { ...PARTS, chromeMajor: '158' }),
+};
+const OTHER_TEACHER = {
+  triage: versionKey('triage', { ...PARTS, teacherModelId: 'gemini-3.5-flash-lite' }),
+  urgency: versionKey('urgency', { ...PARTS, teacherModelId: 'gemini-3.5-flash-lite' }),
+};
+const OTHER_PROMPT = {
+  triage: versionKey('triage', { ...PARTS, groupHash: 'b'.repeat(64) }),
+  urgency: versionKey('urgency', { ...PARTS, groupHash: 'b'.repeat(64) }),
+};
+
+describe('what applies here and what differs (D-22, TRUST-03)', () => {
+  const here = { triage: TRIAGE_KEY, urgency: URGENCY_KEY };
+
+  it('applies a record under this device’s own key', () => {
+    const fit = trustFit({ trust: [trustRecord('triage', TRIAGE_KEY)] }, here);
+    expect(fit).toEqual([{ record: trustRecord('triage', TRIAGE_KEY), applies: true }]);
+  });
+
+  it('names the Chrome major when only it differs', () => {
+    const fit = trustFit({ trust: [trustRecord('triage', CHROME_158.triage)] }, here);
+    expect(fit).toEqual([
+      {
+        record: trustRecord('triage', CHROME_158.triage),
+        applies: false,
+        differs: ['chromeMajor'],
+      },
+    ]);
+  });
+
+  it('names the browser, the teacher model and the instructions, in the parts’ fixed order', () => {
+    const key = versionKey('triage', {
+      teacherModelId: 'gemini-3.5-flash-lite',
+      groupHash: 'b'.repeat(64),
+      chromeMajor: '158',
+      browserBrand: 'Brave',
+    });
+    const [fit] = trustFit({ trust: [trustRecord('triage', key)] }, here);
+    expect(fit).toMatchObject({
+      applies: false,
+      differs: ['chromeMajor', 'browserBrand', 'teacherModelId', 'groupHash'],
+    });
+  });
+
+  it('judges each group against its own key, and has nothing to say for a file with no trust', () => {
+    const fit = trustFit(
+      { trust: [trustRecord('triage', TRIAGE_KEY), trustRecord('urgency', CHROME_158.urgency)] },
+      here,
+    );
+    expect(fit.map((item) => item.applies)).toEqual([true, false]);
+    expect(trustFit({}, here)).toEqual([]);
+  });
+});
+
+describe('a seed re-keys in its browser parts only (D-24, LAB-06)', () => {
+  const seed = (over: Partial<BankFile> = {}) =>
+    file({
+      source: 'seed',
+      provenance: PROVENANCE,
+      trust: [trustRecord('triage', TRIAGE_KEY, 5), trustRecord('urgency', URGENCY_KEY, 4)],
+      ...over,
+    });
+
+  it('re-keys a seed recorded on Chrome 157 to Chrome 158’s triage and urgency keys', () => {
+    const result = rekeySeed(seed(), CHROME_158);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.file.trust?.map((record) => record.versionKey)).toEqual([
+      CHROME_158.triage,
+      CHROME_158.urgency,
+    ]);
+    // The teacher model and the instructions hash are the ones the recording was made with.
+    expect(result.file.trust?.[0]?.state).toEqual(trustRecord('triage', TRIAGE_KEY, 5).state);
+  });
+
+  it('keeps the recorded keys in the provenance, and rewrites nothing of an example but its version', () => {
+    const result = rekeySeed(seed(), CHROME_158);
+    expect(result.ok && result.file.provenance).toEqual(PROVENANCE);
+    expect(result.ok && result.file.examples.map((e) => e.version)).toEqual([
+      CHROME_158.triage,
+      CHROME_158.triage,
+      CHROME_158.triage,
+    ]);
+    expect(result.ok && result.file.examples.map(({ version, ...rest }) => rest)).toEqual(
+      seed().examples.map(({ version, ...rest }) => rest),
+    );
+  });
+
+  it('is a no-op on this browser’s own keys, and idempotent', () => {
+    const own = { triage: TRIAGE_KEY, urgency: URGENCY_KEY };
+    const once = rekeySeed(seed(), own);
+    expect(once).toEqual({ ok: true, file: seed() });
+    const moved = rekeySeed(seed(), CHROME_158);
+    expect(moved.ok && rekeySeed(moved.file, CHROME_158)).toEqual(moved);
+  });
+
+  it('refuses a seed from another teacher model with "teacher", and one from other instructions with "prompt"', () => {
+    expect(rekeySeed(seed(), OTHER_TEACHER)).toEqual({ ok: false, reason: 'teacher' });
+    expect(rekeySeed(seed(), OTHER_PROMPT)).toEqual({ ok: false, reason: 'prompt' });
+  });
+
+  it('names the teacher first when both differ, and judges a seed with no trust by its provenance', () => {
+    const both = {
+      triage: versionKey('triage', { ...PARTS, teacherModelId: 'x', groupHash: 'c'.repeat(64) }),
+      urgency: versionKey('urgency', { ...PARTS, teacherModelId: 'x', groupHash: 'c'.repeat(64) }),
+    };
+    expect(rekeySeed(seed(), both)).toEqual({ ok: false, reason: 'teacher' });
+    const bare = seed();
+    delete bare.trust;
+    expect(rekeySeed(bare, OTHER_PROMPT)).toEqual({ ok: false, reason: 'prompt' });
+    expect(rekeySeed(bare, CHROME_158).ok).toBe(true);
   });
 });

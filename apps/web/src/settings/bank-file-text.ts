@@ -2,12 +2,16 @@
 // two dialogs, the refusal notice and the statuses print, built from plain values so each reads one
 // way and the tests pin it. The limits come from the validator's constants, never typed into copy.
 // Pure: the Workspace's formats and the router's bank-file module.
+
+import type { ResetPart, VersionKeyParts } from '@ratchet/router';
 import {
   MAX_EXAMPLE_CHARS,
   MAX_IMPORT_BYTES,
   MAX_IMPORT_EXAMPLES,
   type RefusalCode,
 } from '@ratchet/router/bank-file';
+import type { ImportPreview } from '../app/bank-file-actions.ts';
+import type { Surface } from '../platform/embed.ts';
 import { formatCount, plural } from '../workspace/format.ts';
 
 // §12.1: the actions row, in order.
@@ -164,4 +168,44 @@ const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', y
 export function exportedOn(exportedAt: string): string {
   const when = new Date(exportedAt);
   return Number.isNaN(when.getTime()) ? 'on an unknown date' : DAY.format(when);
+}
+
+// RED stubs for plan 05-02 Task 2: deliberately wrong, so the tests fail on their assertions.
+export function trustDiffersLine(
+  _file: VersionKeyParts | null,
+  _device: VersionKeyParts | null,
+  _differs: readonly ResetPart[],
+): string {
+  return '';
+}
+
+export function flaggedLine(_count: number): string {
+  return '';
+}
+
+export const SEED_REFUSED_LINE = '';
+export function seedRefusalNotice(_reason: 'teacher' | 'prompt'): string {
+  return '';
+}
+
+export type PreviewLines = {
+  inFile: string[];
+  onDevice: string;
+  outcome: string;
+  replaces: string | null;
+};
+
+export function previewLines(
+  _preview: ImportPreview,
+  _policy: { tau: number; window: number },
+): PreviewLines {
+  return { inFile: [], onDevice: '', outcome: '', replaces: null };
+}
+
+export type TransferActions =
+  | { kind: 'buttons' }
+  | { kind: 'panel'; line: string; link: string; hiddenNote: string; href: string };
+
+export function transferActions(_surface: Surface): TransferActions {
+  return { kind: 'buttons' };
 }

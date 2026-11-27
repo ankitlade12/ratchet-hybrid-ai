@@ -15,7 +15,12 @@ import {
 import { deleteDB, type IDBPDatabase } from 'idb';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createBankIndex } from '../adapters/bank-index.ts';
-import { BANK_EXCLUDED_PREFIX, createIdbExampleStore } from '../adapters/examples-store.ts';
+import {
+  BANK_EXCLUDED_PREFIX,
+  createIdbExampleStore,
+  SEED_META_KEY,
+  type SeedRecord,
+} from '../adapters/examples-store.ts';
 import { openRatchetDb, type RatchetDB } from '../adapters/idb-schema.ts';
 import { createIdbTrustStore } from '../adapters/trust-store.ts';
 import { bundledPolicy } from '../platform/policy-source.ts';
@@ -345,5 +350,165 @@ describe('replacing the bank (D-22)', () => {
     const reopened = await openRatchetDb([...names][0]);
     connections.push(reopened);
     expect((await reopened.getAll('examples')).map((e) => e.ticketId).sort()).toEqual(['A', 'B']);
+  });
+});
+
+describe('naming what differs (D-22, TRUST-03)', () => {
+  const OTHER = bundledVersionKeys({
+    teacherModelId: 'gemini-3.8-flash',
+    chromeMajor: '158',
+    browserBrand: 'Google Chrome',
+  }).versionKeys;
+
+  async function previewOf(runtime: BankFileRuntime, key: string) {
+    const text = serializeBankFile({
+      format: 'ratchet-example-bank',
+      version: 1,
+      exportedAt: '2026-11-25T18:00:00.000Z',
+      containsCustomerData: true,
+      warning: 'w',
+      source: 'export',
+      examples: [entry('P')],
+      trust: [{ group: 'triage', versionKey: key, state: trustAfter(12) }],
+    });
+    const valid = validateBankFile(text);
+    if (!valid.ok) throw new Error('the file did not validate');
+    return importPreview(runtime, valid);
+  }
+
+  test('a record under another Chrome major names chromeMajor, against this device’s parts', async () => {
+    const { runtime } = await device([entry('A')]);
+    const preview = await previewOf(runtime, OTHER.triage);
+    expect(preview.trust.map((t) => [t.applies, t.differs])).toEqual([[false, ['chromeMajor']]]);
+    expect(preview.device.parts).toMatchObject({
+      teacherModelId: 'gemini-3.8-flash',
+      chromeMajor: '157',
+      browserBrand: 'Google Chrome',
+    });
+  });
+
+  test('a record under this device’s key names nothing', async () => {
+    const { runtime } = await device([entry('A')]);
+    const preview = await previewOf(runtime, KEYS.triage);
+    expect(preview.trust.map((t) => [t.applies, t.differs])).toEqual([[true, []]]);
+  });
+
+  test('trust that doesn’t apply restarts at n=0 with the re-proving notice, the examples still loading', async () => {
+    const { runtime, db } = await device([entry('A')]);
+    const outcome = await applyImport(runtime, await previewOf(runtime, OTHER.triage));
+    expect(outcome).toMatchObject({ kind: 'imported', count: 1, trust: 'restarted' });
+    expect((await runtime.stores.trust.snapshot('triage', KEYS.triage)).n).toBe(0);
+    expect(trustNotices.value.map((notice) => notice.cause)).toEqual(['bank-imported']);
+    expect(await db.count('examples')).toBe(1);
+  });
+});
+
+describe('the sample inbox through the same path (D-24, D-25, D-26)', () => {
+  const RECORDED = bundledVersionKeys({
+    teacherModelId: 'gemini-3.8-flash',
+    chromeMajor: '158',
+    browserBrand: 'Google Chrome',
+  }).versionKeys;
+  const PROVENANCE = {
+    device: 'Apple M4 Mac',
+    chrome: 'Google Chrome 158.0.8127.38',
+    nano: '2025.8.8.1141',
+    nanoBase: 'v3Nano 2025.06.30.1229',
+    recorded: { start: '2026-11-21T22:30:00.000Z', end: '2026-11-22T02:08:12.796Z' },
+    recordedVersionKeys: { triage: RECORDED.triage, urgency: RECORDED.urgency },
+  };
+
+  async function seedPreview(runtime: BankFileRuntime) {
+    const text = serializeBankFile({
+      format: 'ratchet-example-bank',
+      version: 1,
+      exportedAt: '2026-11-22T02:08:12.796Z',
+      containsCustomerData: true,
+      warning: 'w',
+      source: 'seed',
+      provenance: PROVENANCE,
+      examples: [
+        entry('R001', { version: RECORDED.triage }),
+        entry('R002', { version: RECORDED.triage }),
+      ],
+      trust: [
+        { group: 'triage', versionKey: RECORDED.triage, state: trustAfter(6) },
+        { group: 'urgency', versionKey: RECORDED.urgency, state: trustAfter(3) },
+      ],
+    });
+    const valid = validateBankFile(text);
+    if (!valid.ok) throw new Error('the seed did not validate');
+    return importPreview(runtime, valid);
+  }
+
+  test('re-keys the seed’s trust to this browser’s keys, so it applies', async () => {
+    const { runtime } = await device([]);
+    const preview = await seedPreview(runtime);
+    expect(preview.refused).toBeNull();
+    expect(preview.trust.map((t) => [t.group, t.applies])).toEqual([
+      ['triage', true],
+      ['urgency', true],
+    ]);
+    expect(preview.file.examples.map((e) => e.version)).toEqual([KEYS.triage, KEYS.triage]);
+  });
+
+  test('writes the seed record, the trust under this device’s keys, and no re-proving notice', async () => {
+    const { runtime, db } = await device([entry('A')]);
+    const outcome = await applyImport(runtime, await seedPreview(runtime));
+    expect(outcome).toMatchObject({ kind: 'imported', count: 2, trust: 'applied', triageN: 6 });
+    const record = (await db.get('meta', SEED_META_KEY))?.value as SeedRecord | undefined;
+    expect(record).toMatchObject({
+      loadedAt: NOW,
+      versionKeys: { triage: KEYS.triage, urgency: KEYS.urgency },
+      exampleIds: ['R001', 'R002'],
+      provenance: PROVENANCE,
+    });
+    expect([...(record?.outcomeTicketIds ?? [])].sort()).toEqual([
+      'T0',
+      'T1',
+      'T2',
+      'T3',
+      'T4',
+      'T5',
+    ]);
+    expect((await runtime.stores.trust.snapshot('triage', KEYS.triage)).n).toBe(6);
+    expect((await runtime.stores.trust.snapshot('urgency', KEYS.urgency)).n).toBe(3);
+    expect((await db.getAll('meta')).filter((row) => row.key.startsWith('notice:'))).toEqual([]);
+  });
+
+  test('a file that is not the sample inbox deletes any earlier sample inbox record', async () => {
+    const { runtime, db } = await device([]);
+    await applyImport(runtime, await seedPreview(runtime));
+    const plain = validateBankFile(
+      serializeBankFile({
+        format: 'ratchet-example-bank',
+        version: 1,
+        exportedAt: '2026-11-25T18:00:00.000Z',
+        containsCustomerData: true,
+        warning: 'w',
+        source: 'export',
+        examples: [entry('P')],
+      }),
+    );
+    if (!plain.ok) throw new Error('the file did not validate');
+    await applyImport(runtime, await importPreview(runtime, plain));
+    expect(await db.get('meta', SEED_META_KEY)).toBeUndefined();
+  });
+
+  test('refuses a sample inbox made with another cloud model, and writes nothing', async () => {
+    const { runtime, db } = await device([entry('A'), entry('B')]);
+    const other = {
+      ...runtime,
+      versionKeys: bundledVersionKeys({
+        teacherModelId: 'gemini-3.5-flash-lite',
+        chromeMajor: '157',
+        browserBrand: 'Google Chrome',
+      }).versionKeys,
+    };
+    const preview = await seedPreview(other);
+    expect(preview.refused).toBe('teacher');
+    expect(await applyImport(other, preview)).toEqual({ kind: 'failed' });
+    expect((await db.getAll('examples')).map((e) => e.ticketId).sort()).toEqual(['A', 'B']);
+    expect(await db.get('meta', SEED_META_KEY)).toBeUndefined();
   });
 });

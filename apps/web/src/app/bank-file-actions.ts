@@ -12,10 +12,12 @@ import {
   type BankEntry,
   detectInjection,
   type FieldGroup,
+  type ResetPart,
   shouldAutoExclude,
   type TrustSnapshot,
   type TrustState,
   trustSnapshot,
+  type VersionKeyParts,
 } from '@ratchet/router';
 import {
   BANK_FILE_FORMAT,
@@ -138,6 +140,9 @@ export type PreviewTrust = {
   versionKey: string;
   snapshot: TrustSnapshot;
   applies: boolean;
+  // When it doesn't apply: which parts of the version key differ from this device's, in the parts'
+  // fixed order (empty when it applies).
+  differs: ResetPart[];
 };
 
 export type ImportPreview = {
@@ -148,7 +153,16 @@ export type ImportPreview = {
   flaggedNow: number;
   trust: PreviewTrust[];
   // What this device holds now: its examples and its triage and urgency trust.
-  device: { examples: number; triage: TrustSnapshot; urgency: TrustSnapshot };
+  device: {
+    examples: number;
+    triage: TrustSnapshot;
+    urgency: TrustSnapshot;
+    // This device's version-key parts, which a differing record is named against.
+    parts: VersionKeyParts | null;
+  };
+  // A sample inbox whose teacher model or instructions differ from this build's (E33): none of it
+  // applies, and nothing may be written.
+  refused: 'teacher' | 'prompt' | null;
 };
 
 type Valid = Extract<ValidateResult, { ok: true }>;
@@ -166,6 +180,7 @@ export async function importPreview(
       versionKey,
       snapshot: trustSnapshot(state, window),
       applies: versionKey === runtime.versionKeys[group],
+      differs: [],
     }),
   );
   const [examples, triage, urgency] = await Promise.all([
@@ -178,7 +193,8 @@ export async function importPreview(
     excludedInFile: file.examples.filter((example) => example.excluded).length,
     flaggedNow,
     trust,
-    device: { examples, triage, urgency },
+    device: { examples, triage, urgency, parts: null },
+    refused: null,
   };
 }
 
