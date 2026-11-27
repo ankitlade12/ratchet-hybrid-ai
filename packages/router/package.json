@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./bank-file": "./src/bank-file/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

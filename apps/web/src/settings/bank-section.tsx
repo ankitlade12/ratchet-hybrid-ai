@@ -3,20 +3,42 @@
 // Nano made of it and "Exclude example", and "Clear the example bank" behind the one dialog in
 // Ratchet. The card follows the bank wherever it changes, here or in another Ratchet tab or panel
 // (the Settings change counter). After a clear it says so, and the polite live region says it too
-// (§15.4); a clear or an exclusion that fails says what did and didn't happen (E11). No export or
-// import appears: that is Phase 5 (BANK-04).
+// (§15.4); a clear or an exclusion that fails says what did and didn't happen (E11). The actions row
+// (UI-SPEC §12.1, BANK-04) holds "Export the example bank", "Import an example bank file" and "Clear
+// the example bank": export opens its dialog, which names the customer data; import checks the
+// chosen file before anything changes, then shows a preview of what it would replace, or a notice
+// that says why it was refused (§12.3).
 import type { BankEntry } from '@ratchet/router';
+import type { RefusalCode } from '@ratchet/router/bank-file';
 import { useId, useRef, useState } from 'preact/hooks';
 import { createIdbExampleStore, type IdbExampleStore } from '../adapters/examples-store.ts';
 import { bankActions, type ClearOutcome } from '../app/bank-actions.ts';
+import {
+  type ImportOutcome,
+  type ImportPreview,
+  importPreview,
+  readImportFile,
+} from '../app/bank-file-actions.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { InlineConfirm } from '../workspace/inline-confirm.tsx';
 import { CATEGORY_LABELS } from '../workspace/labels.ts';
 import { announce } from '../workspace/live-regions.tsx';
 import { EXCLUDE_COPY } from '../workspace/record-text.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
+import {
+  CHOOSE_ANOTHER,
+  EXPORT_BUTTON,
+  EXPORT_EMPTY,
+  exportedStatus,
+  IMPORT_BUTTON,
+  IMPORT_READING,
+  importedStatus,
+  refusalNotice,
+} from './bank-file-text.ts';
 import { ReadFailed, SkeletonRows } from './card-states.tsx';
 import { ClearBankDialog } from './clear-bank-dialog.tsx';
+import { ExportDialog, type ExportDone } from './export-dialog.tsx';
+import { ImportDialog } from './import-dialog.tsx';
 import {
   BANK_ALREADY_EMPTY,
   BANK_EXPLAINER,
@@ -137,10 +159,21 @@ function BankRow({
 export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
   const titleId = useId();
   const reasonId = useId();
+  const exportReasonId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const exportTrigger = useRef<HTMLButtonElement>(null);
+  const importTrigger = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [reading, setReading] = useState(false);
+  const [refusal, setRefusal] = useState<RefusalCode | null>(null);
   const [status, setStatus] = useState<ClearOutcome['kind'] | null>(null);
+  // The exported and imported statuses: a sentence, said in the polite region as it appears.
+  const [note, setNote] = useState<string | null>(null);
   const [pages, setPages] = useState(1);
   const bank = useStoreRead<Listing>(
     'example bank read',
@@ -158,11 +191,56 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
     trigger.current?.focus();
     if (outcome === null) return;
     setStatus(outcome.kind);
+    setNote(null);
     if (outcome.kind === 'cleared') {
       announce(CLEARED_STATUS);
       setPages(1);
       onChanged();
     }
+  }
+
+  function exported(done: ExportDone | null) {
+    setExportOpen(false);
+    exportTrigger.current?.focus();
+    if (done === null) return;
+    const text = exportedStatus(done);
+    setStatus(null);
+    setNote(text);
+    announce(text);
+  }
+
+  // A chosen file is checked in full before anything changes (D-22): a refusal says why and changes
+  // nothing; a valid file gets its preview. The input is reset so the same file can be chosen again.
+  async function chosen(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file === undefined || runtime === null || reading) return;
+    setReading(true);
+    setRefusal(null);
+    try {
+      const result = await readImportFile(file);
+      if (!result.ok) {
+        setRefusal(result.code);
+        return;
+      }
+      setPreview(await importPreview(runtime, result));
+      setImportOpen(true);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function imported(outcome: ImportOutcome | null) {
+    setImportOpen(false);
+    setPreview(null);
+    importTrigger.current?.focus();
+    if (outcome === null || outcome.kind === 'failed') return;
+    const text = importedStatus(outcome.count, outcome.trust, outcome.triageN);
+    setStatus(null);
+    setNote(text);
+    setPages(1);
+    announce(text);
+    onChanged();
   }
 
   return (
@@ -220,6 +298,7 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
         </>
       )}
       {status === 'cleared' && <p class="settings-line">{CLEARED_STATUS}</p>}
+      {note !== null && <p class="settings-line">{note}</p>}
       {status === 'failed' && (
         <div class="notice notice-caution" role="status">
           <p>{CLEAR_FAILED}</p>
@@ -229,25 +308,81 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
         </div>
       )}
       {listing !== null && runtime !== null && (
-        <div class="settings-actions">
-          <button
-            ref={trigger}
-            type="button"
-            class="button button-secondary"
-            aria-disabled={empty ? 'true' : undefined}
-            aria-describedby={empty ? reasonId : undefined}
-            onClick={() => {
-              if (empty) return;
-              setStatus(null);
-              setDialogOpen(true);
-            }}
-          >
-            Clear the example bank
-          </button>
+        <>
+          <div class="settings-actions bank-actions">
+            <button
+              ref={exportTrigger}
+              type="button"
+              class="button button-secondary"
+              aria-disabled={empty ? 'true' : undefined}
+              aria-describedby={empty ? exportReasonId : undefined}
+              onClick={() => {
+                if (empty) return;
+                setExportOpen(true);
+              }}
+            >
+              {EXPORT_BUTTON}
+            </button>
+            <button
+              ref={importTrigger}
+              type="button"
+              class="button button-secondary"
+              aria-busy={reading ? 'true' : undefined}
+              onClick={() => {
+                if (!reading) picker.current?.click();
+              }}
+            >
+              {reading ? IMPORT_READING : IMPORT_BUTTON}
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              class="visually-hidden"
+              accept=".json,application/json"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => void chosen(event.currentTarget)}
+            />
+            <button
+              ref={trigger}
+              type="button"
+              class="button button-secondary"
+              aria-disabled={empty ? 'true' : undefined}
+              aria-describedby={empty ? reasonId : undefined}
+              onClick={() => {
+                if (empty) return;
+                setStatus(null);
+                setNote(null);
+                setDialogOpen(true);
+              }}
+            >
+              Clear the example bank
+            </button>
+          </div>
+          {empty && (
+            <p id={exportReasonId} class="disabled-reason">
+              {EXPORT_EMPTY}
+            </p>
+          )}
           {empty && (
             <p id={reasonId} class="disabled-reason">
               {BANK_ALREADY_EMPTY}
             </p>
+          )}
+          {refusal !== null && (
+            <div class="notice notice-caution" role="status">
+              <p>{refusalNotice(refusal)}</p>
+              <button
+                type="button"
+                class="text-button"
+                onClick={() => {
+                  setRefusal(null);
+                  picker.current?.click();
+                }}
+              >
+                {CHOOSE_ANOTHER}
+              </button>
+            </div>
           )}
           <ClearBankDialog
             runtime={runtime}
@@ -255,7 +390,14 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
             open={dialogOpen}
             onClose={closed}
           />
-        </div>
+          <ExportDialog
+            runtime={runtime}
+            total={rows.length}
+            open={exportOpen}
+            onClose={exported}
+          />
+          <ImportDialog runtime={runtime} preview={preview} open={importOpen} onClose={imported} />
+        </>
       )}
     </section>
   );

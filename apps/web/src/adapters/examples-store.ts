@@ -5,7 +5,9 @@ import {
   type ExcludeResult,
   type FieldGroup,
   shouldAutoExclude,
+  type TrustState,
 } from '@ratchet/router';
+import type { SeedProvenance } from '@ratchet/router/bank-file';
 import type { IDBPDatabase } from 'idb';
 import type { RatchetDB } from './idb-schema.ts';
 
@@ -16,6 +18,20 @@ export const BANK_EXCLUDED_PREFIX = 'bank-excluded:';
 // meta: a number bumped inside every bank transaction (research P2), so a context that missed a
 // hint can tell its index is out of date (bank-index.ts syncRevision).
 export const BANK_REVISION_KEY = 'bankRevision';
+
+// meta: when Ratchet's sample inbox was loaded and what came with it (D-26): the example IDs that
+// carry the tag "Sample inbox", the IDs of the outcomes in its trust, the version keys the trust was
+// re-keyed to and the replay's provenance. A clear or an import that isn't the sample inbox deletes
+// it.
+export const SEED_META_KEY = 'seed:current';
+
+export type SeedRecord = {
+  loadedAt: number;
+  versionKeys: { triage: string; urgency: string };
+  exampleIds: string[];
+  outcomeTicketIds: string[];
+  provenance: SeedProvenance;
+};
 
 // What clearing the bank resets with it, in the same transaction (D-17, D-18): the trust records
 // under the current version keys, and the re-proving notice to write.
@@ -32,6 +48,11 @@ export type IdbExampleStore = ExampleStore & {
   // bankRevision and writes the notice, all in one transaction: a failure anywhere leaves
   // everything as it was. Resolves with how many examples there were.
   clear(reset: BankClear): Promise<number>;
+  // Import (D-22): replaces everything clear() deletes with the file's examples and the trust that
+  // applies, writes or deletes the sample inbox's record, bumps bankRevision and writes the notice,
+  // in one transaction: a failure anywhere, or a tab closed mid-import, leaves the previous bank and
+  // trust as they were. Resolves with how many examples it replaced.
+  replaceAll(replace: BankReplace): Promise<number>;
   // "Exclude example": the entry stays, sticky-excluded, and the agent's choice is kept beside it;
   // bankRevision moves on. An entry already excluded, or none, changes nothing.
   exclude(ticketId: string): Promise<ExcludeResult>;
@@ -39,6 +60,19 @@ export type IdbExampleStore = ExampleStore & {
   listing(): Promise<BankListing>;
   // bankRevision as stored; 0 before the first bank transaction.
   revision(): Promise<number>;
+};
+
+// What an import replaces the bank with (D-22), all in one transaction: the validated examples, the
+// trust records that apply under this device's current keys, the sample inbox's record (or none),
+// the examples the file excluded that the agent had excluded themselves, and the notice to write
+// when trust restarts.
+export type BankReplace = {
+  examples: readonly BankEntry[];
+  trust: readonly { group: FieldGroup; versionKey: string; state: TrustState }[];
+  seed: SeedRecord | null;
+  excludedByYou?: ReadonlySet<string>;
+  versionKeys: Record<FieldGroup, string>;
+  notice: { key: string; value: unknown } | null;
 };
 
 export type BankListing = { entries: BankEntry[]; excludedByYou: ReadonlySet<string> };
@@ -141,9 +175,51 @@ export function createIdbExampleStore(db: IDBPDatabase<RatchetDB>): IdbExampleSt
         await examples.clear();
         await meta.delete(prefixed(BANK_USE_PREFIX));
         await meta.delete(prefixed(BANK_EXCLUDED_PREFIX));
+        await meta.delete(SEED_META_KEY);
         for (const group of GROUPS) await trust.delete([group, versionKeys[group]]);
         await bump(meta);
         await meta.put(notice);
+        await tx.done;
+        return count;
+      } catch (error) {
+        try {
+          tx.abort();
+        } catch {
+          /* Already aborted or complete. */
+        }
+        throw error;
+      }
+    },
+    async replaceAll({
+      examples: entries,
+      trust: records,
+      seed,
+      excludedByYou,
+      versionKeys,
+      notice,
+    }) {
+      const tx = db.transaction(['examples', 'meta', 'trust'], 'readwrite');
+      void tx.done.catch(() => {});
+      try {
+        const examples = tx.objectStore('examples');
+        const meta = tx.objectStore('meta');
+        const trust = tx.objectStore('trust');
+        const count = await examples.count();
+        await examples.clear();
+        await meta.delete(prefixed(BANK_USE_PREFIX));
+        await meta.delete(prefixed(BANK_EXCLUDED_PREFIX));
+        for (const group of GROUPS) await trust.delete([group, versionKeys[group]]);
+        for (const entry of entries) await examples.put({ ...entry });
+        for (const { group, versionKey, state } of records) {
+          await trust.put({ fieldGroup: group, versionKey, state });
+        }
+        for (const ticketId of excludedByYou ?? []) {
+          await meta.put({ key: BANK_EXCLUDED_PREFIX + ticketId, value: true });
+        }
+        if (seed === null) await meta.delete(SEED_META_KEY);
+        else await meta.put({ key: SEED_META_KEY, value: seed });
+        await bump(meta);
+        if (notice !== null) await meta.put(notice);
         await tx.done;
         return count;
       } catch (error) {

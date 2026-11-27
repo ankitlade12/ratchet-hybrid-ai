@@ -116,6 +116,71 @@
   margin-top: var(--space-3);
 }
 
+/* §12.1: the actions row of secondary buttons, 8px apart, wrapping where the panel is narrow. */
+.bank-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* §12.2, §12.3: export and import dialogs share the clear dialog's frame. The import preview takes
+   480px, the width its two columns of facts need. */
+.bank-dialog-wide {
+  width: min(480px, 100vw - 2 * var(--space-3));
+}
+
+.bank-dialog-option {
+  margin-top: var(--space-3);
+}
+
+.bank-dialog-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.bank-dialog-note.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+/* An error keeps the dialog open: its sentence in the critical ink, above the buttons. */
+.bank-dialog-error {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-critical-ink);
+}
+
+/* §9 Dialogs: "In the file" and "On this device now" as label-value lines, side by side from 480px
+   and stacked below. */
+.dialog-facts {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+@media (min-width: 480px) {
+  .dialog-facts {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3) var(--space-4);
+  }
+}
+
+.dialog-facts-head {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.dialog-facts-group p {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
 /* §9.1 destructive: the dialog's "Clear the example bank" only. */
 .button-destructive {
   background: var(--color-critical-field);
