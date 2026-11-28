@@ -98,6 +98,21 @@ describe('Hosting cache headers', () => {
     expect(cacheControlOn('/assets/**')).toEqual([expect.arrayContaining(['immutable'])]);
   });
 
+  // The replay pack (plan 05-04, research Q6): fetched on demand and checked against its manifest, so
+  // a browser must never pair a cached manifest with a republished file, or keep a stale one.
+  it('the replay pack under /lab-pack/** is served no-cache, by its own rule', () => {
+    expect(cacheControlOn('/lab-pack/**')).toEqual([expect.arrayContaining(['no-cache'])]);
+    for (const path of ['/lab-pack/manifest.json', '/lab-pack/run-stream-records.jsonl']) {
+      const matching = hosting.headers
+        .filter((rule) => matchesGlob(path, rule.source))
+        .flatMap((rule) => rule.headers.filter(isCacheControl))
+        .map((header) =>
+          header.value.split(',').map((directive) => directive.trim().toLowerCase()),
+        );
+      expect(matching, path).toEqual([['no-cache']]);
+    }
+  });
+
   it('no catch-all rule sets a Cache-Control that would override the shell or the assets', () => {
     const catchAll = hosting.headers.filter(
       (rule) => CATCH_ALL_SOURCES.includes(rule.source) && rule.headers.some(isCacheControl),
