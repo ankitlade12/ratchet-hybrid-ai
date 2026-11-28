@@ -2,7 +2,9 @@
 // (plan 05-04, D-03, D-04 A): a build made with RATCHET_PUBLISH_LAB_PACK=1 serves every pack file
 // equal to its manifest, and a default build answers /lab-pack/manifest.json with the app shell,
 // both under firebase.json's real ignore list, rewrites and headers, and both with the shell
-// routes' header checks (scripts/check-hosting-headers.ts) passing.
+// routes' header checks (scripts/check-hosting-headers.ts) passing. The unpublished state is proven
+// here, not deployable here: scripts/gate-lab-pack.ts refuses a build with no pack while
+// lab-pack.approval.json is committed, so deploying it takes removing the record in a commit.
 //
 //   node scripts/check-hosting-emulator.ts <dist> --expect published|unpublished
 //

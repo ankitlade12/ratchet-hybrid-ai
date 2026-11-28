@@ -1,13 +1,14 @@
 // The replay pack's publish gate (plan 05-04, D-03, D-04, T-05-04): Hosting may upload a lab-pack/
 // file only when the committed approval record lists exactly the uploaded lab-pack/ files with the
-// same SHA-256, and the uploaded manifest's. The gate reads the real upload list, firebase-tools' own
-// listFiles over firebase.json's ignore list, so an ignored path never counts, and it refuses, with
-// or without a pack, any upload outside lab-pack/ that holds the bytes of the private replay data.
-// Every failure names paths only. Fixtures are temp folders; no approval record is ever written in
+// same SHA-256, and the uploaded manifest's. While that record is committed, a build with no pack is
+// refused too: deploying it would take the live replay data down with every other gate green. The
+// gate reads the real upload list, firebase-tools' own listFiles over firebase.json's ignore list,
+// so an ignored path never counts, and it refuses, with or without a pack, any upload outside
+// lab-pack/ that holds the bytes of the private replay data. Every failure names paths only. Fixtures are temp folders; no approval record is ever written in
 // the repo here (D-04: only the user's approval writes one).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,10 +90,43 @@ function checked(dist: string, approval: unknown) {
 }
 
 describe('checkLabPack', () => {
-  it('passes a build with no replay pack, though Vite copied the datasets into it: Hosting ignores them', () => {
+  it('passes a build with no replay pack and no approval record, though Vite copied the datasets into it: Hosting ignores them', () => {
     const result = checked(folder(APP), null);
     expect(result.ok).toBe(true);
     expect(result.lines).toContain('PASS gate-lab-pack: no replay pack in this build');
+  });
+
+  // A build made without RATCHET_PUBLISH_LAB_PACK=1 carries no pack. While the record says publish,
+  // Hosting would replace the live site with one that has none, and nothing else would object.
+  it('fails a build with no replay pack while the approval record is committed, and says how to go on', () => {
+    const approval = approvalFor(folder({ ...APP, ...pack() }), { ignore: IGNORE, approvedAt: AT });
+    const result = checked(folder(APP), approval);
+    expect(result.ok).toBe(false);
+    expect(failures(result.lines)).toEqual([
+      `FAIL ${APPROVAL_FILE} is committed but this build carries no replay pack, so deploying it would unpublish the lab’s replay data: build with RATCHET_PUBLISH_LAB_PACK=1, or remove ${APPROVAL_FILE} in a commit if unpublishing is intended`,
+    ]);
+    expect(result.lines.some((line) => line.startsWith('PASS'))).toBe(false);
+  });
+
+  // A file that is there but is no approval record (readApproval gives {} for one that isn't JSON)
+  // is still the committed file: it is fixed or removed, never read as a choice to unpublish.
+  it.each([
+    ['a file that is not JSON', {}],
+    ['a decision other than publish', { format: 'ratchet-lab-pack-approval', decision: 'not yet' }],
+  ])('fails a build with no replay pack while the committed file is %s', (_name, record) => {
+    const result = checked(folder(APP), record);
+    expect(result.ok).toBe(false);
+    expect(failures(result.lines)).toHaveLength(1);
+    expect(failures(result.lines)[0]).toContain(`${APPROVAL_FILE} is committed but this build`);
+  });
+
+  it('names the private data copied outside lab-pack/ and the committed record, in that order, for a build with no pack', () => {
+    const approval = approvalFor(folder({ ...APP, ...pack() }), { ignore: IGNORE, approvedAt: AT });
+    const result = checked(folder({ ...APP, 'assets/data-x1.json': PRIVATE }), approval);
+    expect(failures(result.lines)).toEqual([
+      'FAIL assets/data-x1.json holds the bytes of private replay data outside lab-pack/',
+      expect.stringContaining(`FAIL ${APPROVAL_FILE} is committed but this build`),
+    ]);
   });
 
   it('passes a pack the approval record lists file for file, with the same SHA-256 and the manifest’s', () => {
@@ -255,16 +289,25 @@ describe('the gate in the Hosting predeploy', () => {
     expect(gate).toBeGreaterThan(artifacts);
   });
 
-  it('its CLI passes a build without the pack and refuses one with it while no approval record exists', () => {
+  it('its CLI refuses a build with a pack the record doesn’t name, and follows the committed record for a build without one', () => {
     const run = (dist: string) =>
       spawnSync(process.execPath, [join(REPO, 'scripts/gate-lab-pack.ts'), dist], {
         cwd: REPO,
         env: { PATH: process.env.PATH, HOME: process.env.HOME },
         encoding: 'utf8',
       });
+    // The committed record decides a build with no pack: while it stands, the build would
+    // unpublish the lab's replay data and fails; once a commit removes it, the same build passes.
     const without = run(folder(APP));
-    expect(without.status).toBe(0);
-    expect(without.stdout).toContain('PASS gate-lab-pack: no replay pack in this build');
+    if (existsSync(join(REPO, APPROVAL_FILE))) {
+      expect(without.status).toBe(1);
+      expect(without.stderr).toContain(
+        `FAIL ${APPROVAL_FILE} is committed but this build carries no replay pack`,
+      );
+    } else {
+      expect(without.status).toBe(0);
+      expect(without.stdout).toContain('PASS gate-lab-pack: no replay pack in this build');
+    }
     const withPack = run(folder({ ...APP, ...pack() }));
     expect(withPack.status).toBe(1);
     expect(withPack.stderr).toMatch(/^FAIL /m);

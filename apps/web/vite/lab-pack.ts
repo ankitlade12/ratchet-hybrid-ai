@@ -14,9 +14,11 @@ import {
 //
 // A build copies it into <outDir>/lab-pack/ only when it is asked to: a test build always (never
 // deployed), a production build only with RATCHET_PUBLISH_LAB_PACK=1, which Phase 6's publish
-// approval sets. A plain production build copies nothing, so Hosting serves "not published". When a
-// build is asked to carry the pack and the folder, its manifest or one file's hash is wrong, the
-// build throws: it fails closed, never ships a pack nothing vouches for.
+// approval sets. A plain production build copies nothing, so Hosting would serve "not published";
+// while lab-pack.approval.json is committed, scripts/gate-lab-pack.ts refuses to deploy such a
+// build, so a deploy that keeps the lab's data sets the flag. When a build is asked to carry the
+// pack and the folder, its manifest or one file's hash is wrong, the build throws: it fails closed,
+// never ships a pack nothing vouches for.
 
 // What the plugin reads out of the build's resolved config.
 type ResolvedBuild = { mode: string; outDir: string };

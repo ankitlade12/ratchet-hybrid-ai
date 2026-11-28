@@ -2,7 +2,10 @@
 // gate-hosting-artifacts.ts. It reads what Hosting would really upload, firebase-tools' own listFiles
 // over firebase.json's ignore list, and then:
 //
-//   - with no file under lab-pack/ in the upload, it passes: there is no replay pack in this build;
+//   - with no file under lab-pack/ in the upload, it passes only while no approval record is
+//     committed: with lab-pack.approval.json in the repo, a build made without
+//     RATCHET_PUBLISH_LAB_PACK=1 would take the live replay data down, so it fails, and says to
+//     build with the flag or to remove the record in a commit if unpublishing is intended;
 //   - otherwise the committed approval record, lab-pack.approval.json, must list exactly the uploaded
 //     lab-pack/ files, path for path with the same SHA-256, and the uploaded manifest's SHA-256;
 //   - with or without a pack, it fails any upload outside lab-pack/ whose bytes are a file under
@@ -100,6 +103,12 @@ export function checkLabPack(input: {
       failures.push(`FAIL ${path} holds the bytes of private replay data outside lab-pack/`);
   const pack = [...uploaded].filter(([path]) => path.startsWith(PACK_DIR));
   if (pack.length === 0) {
+    // The record is the user's choice to publish, so a build without the pack is not a quiet
+    // unpublish. A file that is there but isn't a record is fixed or removed, never read as one.
+    if (input.approval !== null)
+      failures.push(
+        `FAIL ${APPROVAL_FILE} is committed but this build carries no replay pack, so deploying it would unpublish the lab’s replay data: build with RATCHET_PUBLISH_LAB_PACK=1, or remove ${APPROVAL_FILE} in a commit if unpublishing is intended`,
+      );
     if (failures.length > 0) return { ok: false, lines: failures };
     return { ok: true, lines: ['PASS gate-lab-pack: no replay pack in this build'] };
   }
