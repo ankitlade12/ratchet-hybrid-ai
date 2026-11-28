@@ -1,5 +1,17 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
+import { openRecordings } from '../../packages/router/scripts/replay.ts';
+import {
+  createChannelTurn,
+  eventDigest,
+  type PolicyName,
+  planPair,
+  type Recordings,
+  type RunName,
+  replayPair,
+} from '../../packages/router/src/index.ts';
 import { expect, test } from './fixtures.ts';
 
 // The replay lab's comparison in the test build (05-UI-SPEC §10, §11 L1 to L8; D-09, D-10, D-12;
@@ -218,5 +230,419 @@ test.describe('the default comparison', () => {
     release();
     await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
     await expect(page.locator('section.arm-sheet .sheet-skeleton')).toHaveCount(0);
+  });
+});
+
+// ---- The rest of the comparison (plan 05-05 Task 2) ----
+
+const DATASETS = fileURLToPath(
+  new URL('../../apps/web/public/datasets/recordings/', import.meta.url),
+);
+const statusText = (page: Page) => page.locator('.lab-status-text');
+const measures = (page: Page, name: string): Promise<number> =>
+  page.evaluate(
+    (entry) => performance.getEntriesByName(`ratchet-lab:${entry}`, 'measure').length,
+    name,
+  );
+const curveArms = (page: Page): Promise<string[]> =>
+  page
+    .locator('section.lab-curve [data-curve-arm]')
+    .evaluateAll((groups) => groups.map((group) => group.getAttribute('data-curve-arm') ?? ''));
+const sheetNames = (page: Page, scope = '.arm-sheets') =>
+  page
+    .locator(`${scope} > section.arm-sheet .arm-name`)
+    .evaluateAll((names) => names.map((name) => name.textContent?.trim() ?? ''));
+
+// Slows the page's own work (Chrome's CPU throttling), so a switch lands in the middle of a replay.
+async function slowDown(page: Page, rate: number): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate });
+}
+
+const OTHER_NAMES = [
+  'Tests, no examples',
+  'Examples, no tests',
+  'Similar tickets only',
+  'Ratchet, no double-checks',
+  'Ratchet, inattentive agent',
+];
+
+test.describe('the other five, the runs and the cache', () => {
+  test('shows the other five as compact sheets with small multiples, and serves them from the cache', async ({
+    page,
+  }) => {
+    const seen = watch(page);
+    await page.goto(LAB);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    const others = page.getByRole('checkbox', { name: 'Show the other 5 policies' });
+    await others.check();
+    await expect(page).toHaveURL(/\?all=1$/);
+    const section = page.getByRole('region', { name: 'The other 5 policies' });
+    await expect(section).toContainText(
+      'Each small chart shows the local share, each point covering the last 50 tickets. Thick line: the policy. Thin line: Ratchet, for reference.',
+    );
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await sheetNames(page, '.lab-others .arm-sheets')).toEqual(OTHER_NAMES);
+    await expect(section.locator('.small-multiple svg')).toHaveCount(5);
+    await expect(section.locator('.small-multiple-caption').first()).toContainText(
+      /^Local share at ticket 300: .+ · Ratchet 66\.0%$/,
+    );
+    const inattentive = sheet(page, 'Ratchet, inattentive agent');
+    await expect(row(inattentive, 'R9')).toHaveText('Not run on the held-out tickets.');
+    await expect(row(inattentive, 'R4')).toContainText('Copied wrong answers: 5 of 228 copies.');
+    await expect(row(sheet(page, 'Similar tickets only'), 'R4')).toContainText(
+      'by category alone: similar past tickets answer with every field empty.',
+    );
+    // The main curve keeps its three arms: eight lines never share one plot.
+    expect((await curveArms(page)).length).toBe(3);
+    const before = await row(sheet(page, 'Tests, no examples'), 'R2').textContent();
+    const requests = seen.pack.length;
+
+    // Off and on again: the same rows at once, from the cache, with no second replay or request.
+    await others.uncheck();
+    await expect(page.getByRole('region', { name: 'The other 5 policies' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/app\/lab$/);
+    await others.check();
+    await expect(status(page)).toHaveText('Done');
+    await expect(row(sheet(page, 'Tests, no examples'), 'R2')).toHaveText(before ?? '');
+    for (const pair of [
+      'cascade-no-learning:zeroshot',
+      'bank-no-gates:stream',
+      'vote-only:stream',
+      'ratchet-no-shadow:stream',
+      'inattentive:inattentive',
+      'ratchet:stream',
+    ])
+      expect(await measures(page, pair), pair).toBe(1);
+    expect(seen.pack.length).toBe(requests);
+    expect(seen.google).toEqual([]);
+  });
+
+  test('shows Ratchet on the shuffled order against arrival order, with no shift, from the selector', async ({
+    page,
+  }) => {
+    await page.goto(LAB);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await page.getByRole('radio', { name: 'Shuffled order' }).check();
+    await expect(page).toHaveURL(/\?run=shuffled$/);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await sheetNames(page)).toEqual(['Ratchet · shuffled order', 'Ratchet · arrival order']);
+    expect(await curveArms(page)).toEqual(['ratchet|stream', 'ratchet|shuffled']);
+    const curve = page.locator('section.lab-curve');
+    await expect(curve.locator('svg [data-shift]')).toHaveCount(0);
+    await expect(curve.locator('svg.curve-svg')).toContainText('Tickets, in shuffled order');
+    await expect(curve.locator('.lab-curve-summary')).toHaveText(
+      'In a shuffled order, Ratchet’s local share was 94 of 300 tickets (103 in arrival order). Its trust reached the 90% needed at ticket 140 (128 in arrival order).',
+    );
+    await expect(page.locator('.lab-controls')).toContainText(
+      'The same 300 tickets in a shuffled order, so the Volt tickets are spread through the run: Ratchet against Ratchet in arrival order.',
+    );
+    const others = page.getByRole('checkbox', { name: 'Show the other 5 policies' });
+    await expect(others).toBeDisabled();
+    await expect(page.locator('.lab-controls')).toContainText(
+      'Only Ratchet was recorded in this order.',
+    );
+    // The run views keep rows R1 to R8 and compare their calls with Always cloud.
+    const shuffled = sheet(page, 'Ratchet · shuffled order');
+    await expect(shuffled.locator('[data-row]')).toHaveCount(8);
+    await expect(row(shuffled, 'R6')).toContainText('Triage: none.');
+    await expect(row(shuffled, 'R7')).toContainText('fewer than Always cloud');
+  });
+
+  test('opens the second recording and the other five from the URL', async ({ page }) => {
+    await page.goto(`${LAB}?run=second`);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await sheetNames(page)).toEqual([
+      'Ratchet · second recording',
+      'Ratchet · first recording',
+    ]);
+    await expect(page.locator('.lab-curve-legend')).toContainText('Second recording');
+    await expect(page.locator('.lab-curve-legend')).toContainText('First recording');
+    await expect(page.getByRole('radio', { name: 'Second recording' })).toBeChecked();
+    await expect(page.locator('.lab-controls')).toContainText('Only Ratchet was recorded twice.');
+    await expect(page.locator('section.lab-curve .lab-curve-summary')).toHaveText(
+      'On a second recording, Ratchet’s local share was 103 of 300 tickets (103 on the first), with Nano matching 160 of 167 final answers (160 of 167).',
+    );
+    await page.goto(`${LAB}?all=1`);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await sheetNames(page, '.lab-others .arm-sheets')).toEqual(OTHER_NAMES);
+    await expect(page.getByRole('checkbox', { name: 'Show the other 5 policies' })).toBeChecked();
+    await page.goto(`${LAB}?run=elsewhere&all=1`);
+    await expect(page.getByRole('radio', { name: 'Arrival order' })).toBeChecked();
+  });
+
+  test('switching to the shuffled order mid-replay shows only the shuffled view’s arms', async ({
+    page,
+  }) => {
+    await slowDown(page, 20);
+    await page.goto(LAB);
+    await expect(status(page)).toContainText('Replaying Ratchet', { timeout: 60_000 });
+    await page.getByRole('radio', { name: 'Shuffled order' }).check();
+    // At once, and through the rest of the replay, only the shuffled view's two arms and sheets.
+    expect(await curveArms(page)).toEqual(['ratchet|stream', 'ratchet|shuffled']);
+    expect(await sheetNames(page)).toEqual(['Ratchet · shuffled order', 'Ratchet · arrival order']);
+    await expect(page.getByRole('region', { name: 'Always cloud', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Prefer on device', exact: true })).toHaveCount(
+      0,
+    );
+    await slowDown(page, 1);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await curveArms(page)).toEqual(['ratchet|stream', 'ratchet|shuffled']);
+    await expect(sheet(page, 'Ratchet · shuffled order').locator('.arm-state')).toHaveText(
+      'Recorded · Shuffled order',
+    );
+  });
+
+  test('replays the shown pairs again from scratch, waiting while it runs', async ({ page }) => {
+    await page.goto(LAB);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await measures(page, 'ratchet:stream')).toBe(1);
+    await slowDown(page, 10);
+    const again = page.getByRole('button', { name: 'Replay again' });
+    await again.click();
+    await expect(status(page)).toContainText('Replaying Ratchet');
+    await expect(again).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('.lab-controls')).toContainText('Wait for this replay to finish.');
+    await slowDown(page, 1);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await measures(page, 'ratchet:stream')).toBe(2);
+    await expect(again).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('gives the curve and the sheets as tables', async ({ page }) => {
+    await page.goto(LAB);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    const curve = page.locator('section.lab-curve');
+    await curve.getByRole('button', { name: 'Show as table' }).click();
+    const local = curve.getByRole('table', {
+      name: 'Local share, each point covering the last 50 tickets',
+    });
+    await expect(local.locator('tbody tr')).toHaveCount(12);
+    await expect(local.locator('thead th')).toHaveText([
+      'Ticket',
+      'Ratchet',
+      'Always cloud',
+      'Prefer on device',
+    ]);
+    await expect(local.locator('tbody tr').last()).toContainText('66.0%(33 of 50)');
+    const agree = curve.getByRole('table', {
+      name: 'Nano matched the final answer, each point covering the last 50 tickets',
+    });
+    await expect(agree.locator('tbody tr').last()).toContainText('no on-device answers');
+    await curve.getByRole('button', { name: 'Show every ticket' }).click();
+    await expect(local.locator('tbody tr')).toHaveCount(50);
+    await curve.getByRole('button', { name: 'Show 50 more' }).click();
+    await expect(local.locator('tbody tr')).toHaveCount(100);
+
+    await page.getByRole('button', { name: 'Show as tables' }).click();
+    const outcomes = page.getByRole('table', {
+      name: 'Outcomes by policy · recorded · Arrival order',
+    });
+    await expect(outcomes.locator('tbody tr')).toHaveCount(3);
+    await expect(outcomes.locator('tbody tr').first()).toContainText('34.3% · 103 of 300');
+    await expect(outcomes.locator('tbody tr').first()).toContainText(
+      'Triage: none · Urgency: Billing charge from ticket 24, Warranty claim from ticket 298',
+    );
+    const calls = page.getByRole('table', {
+      name: 'Cloud calls and times by policy · recorded · Arrival order',
+    });
+    await expect(calls.locator('tbody tr').first()).toContainText('77 fewer');
+    const held = page.getByRole('table', { name: 'On 30 held-out tickets' });
+    await expect(held.locator('tbody tr')).toHaveCount(3);
+  });
+});
+
+// A cloud record Always cloud asks for and no other pair of the default view does: removing it plants
+// a miss in Always cloud alone. Found by replaying each pair in Node over a Map that logs its reads.
+async function cloudKeys(recordings: Recordings, policy: PolicyName, run: RunName) {
+  const plan = planPair(recordings, policy, run, { kind: 'all' });
+  const used = new Set<string>();
+  const cloud = new Map(plan.records.cloud);
+  const logged = new Proxy(cloud, {
+    get(target, property) {
+      if (property === 'get')
+        return (key: string) => {
+          used.add(key);
+          return target.get(key);
+        };
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const channel = createChannelTurn();
+  try {
+    await replayPair(
+      { ...plan, records: { device: plan.records.device, cloud: logged } },
+      { macrotask: channel.turn },
+    );
+  } finally {
+    channel.close();
+  }
+  return used;
+}
+
+async function nodeDigest(recordings: Recordings, policy: PolicyName, run: RunName) {
+  const plan = planPair(recordings, policy, run, { kind: 'all' });
+  const channel = createChannelTurn();
+  try {
+    return await eventDigest((await replayPair(plan, { macrotask: channel.turn })).events);
+  } finally {
+    channel.close();
+  }
+}
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+type Manifest = { files: { name: string; bytes: number; sha256: string }[] };
+
+// Serves the manifest with one file's entry replaced or added, and that file's bytes, consistently.
+async function serveFile(page: Page, name: string, bytes: Uint8Array): Promise<void> {
+  const manifest = (await (await page.request.get('/lab-pack/manifest.json')).json()) as Manifest;
+  const entry = { name, bytes: bytes.byteLength, sha256: sha256(bytes) };
+  const files = manifest.files.some((file) => file.name === name)
+    ? manifest.files.map((file) => (file.name === name ? entry : file))
+    : [...manifest.files, entry];
+  await page.route('**/lab-pack/manifest.json', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ ...manifest, files }),
+    }),
+  );
+  await page.route(`**/lab-pack/${name}`, (route) =>
+    route.fulfill({ contentType: 'application/json', body: Buffer.from(bytes) }),
+  );
+}
+
+test.describe('the comparison’s honest states', () => {
+  test.use({ serviceWorkers: 'block' });
+  let recordings: Recordings;
+  test.beforeAll(async () => {
+    recordings = await openRecordings(DATASETS);
+  });
+
+  test('a missing recording shows E25 on Always cloud’s sheet only, and the other sheets keep their values', async ({
+    page,
+  }) => {
+    const theirs = await cloudKeys(recordings, 'always-cloud', 'stream');
+    const others = new Set([
+      ...(await cloudKeys(recordings, 'ratchet', 'stream')),
+      ...(await cloudKeys(recordings, 'ratchet', 'frozen')),
+      ...(await cloudKeys(recordings, 'firebase-default', 'zeroshot')),
+      ...(await cloudKeys(recordings, 'firebase-default', 'frozen')),
+    ]);
+    const planted = [...theirs].find((key) => !others.has(key));
+    expect(planted).toBeDefined();
+    const text = await (await page.request.get('/lab-pack/run-cloud-records.jsonl')).text();
+    const kept = text
+      .split('\n')
+      .filter((line) => line === '' || (JSON.parse(line) as { key: string }).key !== planted)
+      .join('\n');
+    expect(kept.length).toBeLessThan(text.length);
+    await serveFile(page, 'run-cloud-records.jsonl', new TextEncoder().encode(kept));
+    await page.goto(LAB);
+    await expect(statusText(page)).toHaveText('Done · Always cloud couldn’t be replayed', {
+      timeout: 90_000,
+    });
+    const cloud = sheet(page, 'Always cloud');
+    await expect(cloud.getByRole('status')).toContainText(
+      'Ratchet couldn’t replay this policy: a recorded answer was missing, so nothing was made up to fill it. The other policies are unaffected.',
+    );
+    await expect(cloud.getByRole('button', { name: 'Replay again' })).toHaveCount(0);
+    await expect(cloud.locator('[data-row]')).toHaveCount(0);
+    await expect(page.locator('.lab-curve-legend')).toContainText('Always cloud · not replayed');
+    expect(await curveArms(page)).toEqual(['firebase-default|zeroshot', 'ratchet|stream']);
+    // The other sheets keep their own numbers; Ratchet's calls are counted without the comparison.
+    await expect(row(sheet(page, 'Ratchet'), 'R2')).toContainText('34.3% · 103 of 300');
+    await expect(row(sheet(page, 'Ratchet'), 'R7')).toContainText('229 made');
+    await expect(row(sheet(page, 'Ratchet'), 'R7')).not.toContainText('Always cloud');
+    await expect(row(sheet(page, 'Prefer on device'), 'R5')).toContainText('22 of 85');
+  });
+
+  test('a replay that differs from the published evaluation shows E26 and keeps its numbers', async ({
+    page,
+  }) => {
+    const digests = {
+      format: 'ratchet-eval-digests',
+      version: 1,
+      sourceCommit: { head: 'test', dirty: false },
+      pairs: [
+        { policy: 'ratchet', run: 'stream', events: '0'.repeat(64), report: 'a'.repeat(64) },
+        {
+          policy: 'always-cloud',
+          run: 'stream',
+          events: await nodeDigest(recordings, 'always-cloud', 'stream'),
+          report: 'a'.repeat(64),
+        },
+        {
+          policy: 'firebase-default',
+          run: 'zeroshot',
+          events: await nodeDigest(recordings, 'firebase-default', 'zeroshot'),
+          report: 'a'.repeat(64),
+        },
+      ],
+      seed: { name: 'seed.json', sha256: 'b'.repeat(64) },
+    };
+    await serveFile(page, 'digests.json', new TextEncoder().encode(JSON.stringify(digests)));
+    await page.goto(LAB);
+    await expect(statusText(page)).toHaveText(
+      'Done · Ratchet differs from the published evaluation',
+      { timeout: 90_000 },
+    );
+    const notice = page.locator('.lab-notice');
+    await expect(notice).toContainText(
+      'This replay differs from Ratchet’s published evaluation for Ratchet. The numbers below come from this browser’s replay. Reload Ratchet to try again.',
+    );
+    await expect(notice.getByRole('button', { name: 'Reload Ratchet' })).toBeVisible();
+    await expect(row(sheet(page, 'Ratchet'), 'R2')).toContainText('34.3% · 103 of 300');
+  });
+
+  test('reads Done with the match count when every shown replay matches the published evaluation', async ({
+    page,
+  }) => {
+    const pairs = [
+      ['ratchet', 'stream'],
+      ['always-cloud', 'stream'],
+      ['firebase-default', 'zeroshot'],
+    ] as const;
+    const digests = {
+      format: 'ratchet-eval-digests',
+      version: 1,
+      sourceCommit: { head: 'test', dirty: false },
+      pairs: await Promise.all(
+        pairs.map(async ([policy, run]) => ({
+          policy,
+          run,
+          events: await nodeDigest(recordings, policy, run),
+          report: 'a'.repeat(64),
+        })),
+      ),
+      seed: { name: 'seed.json', sha256: 'b'.repeat(64) },
+    };
+    await serveFile(page, 'digests.json', new TextEncoder().encode(JSON.stringify(digests)));
+    await page.goto(LAB);
+    await expect(statusText(page)).toHaveText(
+      'Done · 3 of 3 replays match the published evaluation',
+      { timeout: 90_000 },
+    );
+    await expect(
+      page.getByRole('button', { name: 'What does matching the published evaluation mean?' }),
+    ).toBeVisible();
+    await expect(page.locator('.lab-provenance')).toContainText(
+      'every file matches the published list; 3 of 3 replays match the published evaluation',
+    );
+    await expect(page.locator('.lab-notice')).toHaveCount(0);
+  });
+
+  test('matches the published evaluation on the real pack', async ({ page }) => {
+    const manifest = (await (await page.request.get('/lab-pack/manifest.json')).json()) as Manifest;
+    test.skip(
+      !manifest.files.some((file) => file.name === 'digests.json'),
+      'no published digests in this build',
+    );
+    await page.goto(LAB);
+    await expect(statusText(page)).toHaveText(
+      'Done · 3 of 3 replays match the published evaluation',
+      { timeout: 90_000 },
+    );
   });
 });

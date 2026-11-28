@@ -484,7 +484,7 @@ describe('the small multiples, the tables and the tooltip', () => {
       shift: true,
     });
     expect(atStation.slice(1)).toEqual([
-      { text: '1 of 50 local share · 4 of 5 matched Ratchet' },
+      { text: '2.0% local share · 4 of 5 matched Ratchet' },
       { text: 'Ratchet’s trust reached 90% here.', secondary: true },
     ]);
     const atShift = curveTooltip({

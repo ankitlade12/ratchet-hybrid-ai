@@ -9,6 +9,8 @@
 // only draws them. No Firebase.
 import type { SeriesPoint } from '@ratchet/router';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { ChartTooltip } from '../dashboard/chart-tooltip.tsx';
+import { tooltipLeft } from '../dashboard/timeline-geometry.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import {
   estimateWidth,
@@ -18,6 +20,7 @@ import {
   type MarkerShape,
   markerPoints,
   markerTickets,
+  nearestTicket,
   pathOf,
   placeBandLabels,
   placeEndLabels,
@@ -33,6 +36,7 @@ import {
   AXIS_TITLES,
   CURVE_TITLE,
   curveSubline,
+  curveTooltip,
   hasShift,
   type LabView,
   legendStationLabel,
@@ -44,6 +48,7 @@ import {
   windowOf,
   windowShare,
 } from './lab-text.ts';
+import { CurveTables } from './table-view.tsx';
 
 const GRIDS = [0.25, 0.5, 0.75, 1];
 
@@ -312,6 +317,8 @@ export function LearningCurve({
   const layout = useLayout();
   useFontsLoaded();
   const [measure, width] = useWidth();
+  // The ticket under the pointer, for the crosshair and its tooltip (pointer only, §10.2).
+  const [hover, setHover] = useState<number | null>(null);
   const frame = frameFor(layout, width);
   const lead = arms[0];
   const shift = hasShift(view);
@@ -333,6 +340,8 @@ export function LearningCurve({
   const cloudShown = arms.some((arm) => arm.style === 'cloud');
   const classOf = (arm: CurveArm) =>
     `curve-arm is-${arm.style}${emphasis === arm.key ? ' is-raised' : ''}`;
+  const hoverX = hover === null ? null : ticketX(hover, frame.plotWidth, total);
+  const plotBottom = frame.topB + frame.heightB;
   return (
     <section class="card lab-curve" aria-labelledby="lab-curve-title">
       <div class="lab-card-head">
@@ -513,11 +522,59 @@ export function LearningCurve({
               <text class="curve-xtitle" x={0} y={frame.topB + frame.heightB + 32}>
                 {AXIS_TITLES[view]}
               </text>
+              {hoverX !== null && (
+                <line
+                  class="curve-crosshair"
+                  x1={hoverX}
+                  x2={hoverX}
+                  y1={frame.topA}
+                  y2={plotBottom}
+                />
+              )}
+              {/* Both panels are the pointer's target; it snaps to the nearest ticket by x. */}
+              <rect
+                class="curve-hit"
+                x={0}
+                y={frame.topA}
+                width={Math.max(0, frame.plotWidth)}
+                height={plotBottom - frame.topA}
+                onPointerMove={(event) => {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  setHover(nearestTicket(event.clientX - box.left, frame.plotWidth, total));
+                }}
+                onPointerLeave={() => setHover(null)}
+              />
             </g>
           </svg>
         )}
+        {hover !== null && hoverX !== null && (
+          <ChartTooltip
+            lines={curveTooltip({
+              ticket: hover,
+              arms: arms
+                .filter((arm) => !arm.failed)
+                .map((arm) => ({ name: arm.name, point: arm.series[hover - 1] })),
+              station,
+              needed: neededLabel,
+              shift,
+            })}
+            left={tooltipLeft(frame.yGutter + hoverX, width)}
+            top={frame.topA}
+          />
+        )}
       </div>
       {cloudShown && <p class="lab-curve-note">{NO_SCORE_NOTE}</p>}
+      <CurveTables
+        arms={arms
+          .filter((arm) => !arm.failed)
+          .map((arm) => ({
+            key: arm.key,
+            name: arm.name,
+            series: arm.series,
+            asksNano: arm.style !== 'cloud',
+          }))}
+        total={total}
+      />
     </section>
   );
 }

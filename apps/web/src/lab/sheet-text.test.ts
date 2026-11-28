@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   comparisonSentence,
   demotionLines,
+  heldOutCells,
   heldOutItems,
   lineText,
   priceDateOf,
@@ -17,6 +18,7 @@ import {
   type SheetRow,
   sheetName,
   sheetRows,
+  tableCells,
   whoAnswered,
   windowShare,
 } from './lab-text.ts';
@@ -242,6 +244,25 @@ describe('the other arms’ particular lines', () => {
     ]);
   });
 
+  it('says nothing was scored where answers ran on the device but no trust test scored them', () => {
+    const own = {
+      ...RATCHET,
+      groups: {
+        triage: { agree: 0, n: 0, rate: null, ci: [0, 1] as [number, number] },
+        urgency: { agree: 0, n: 0, rate: null, ci: [0, 1] as [number, number] },
+      },
+    };
+    const sheet = sheetRows({
+      policy: 'vote-only',
+      view: 'stream',
+      report: own,
+      row: outcomeRow(own, { baseline: CLOUD }),
+      compared: true,
+      priceDate: 'Nov 21, 2026',
+    });
+    expect(lines(sheet, 'R3')).toEqual(['Nothing scored.']);
+  });
+
   it('says similar tickets where a policy has no model', () => {
     expect(rowHeads('vote-only', 'stream').map((head) => head.label)).toContain(
       'Similar tickets matched the final answer',
@@ -327,5 +348,61 @@ describe('names and windows', () => {
     expect(windowShare(0, 50)).toBe('observed 0 in 50');
     expect(windowShare(0, 0)).toBe('nothing scored');
     expect(windowShare(4, 5)).toBe('4 of 5');
+  });
+});
+
+describe('the outcome tables (§11 L6)', () => {
+  it('print the sheets’ strings in one row per policy', () => {
+    const row = outcomeRow(RATCHET, { baseline: CLOUD, frozen: RATCHET_FROZEN });
+    const cells = tableCells({
+      policy: 'ratchet',
+      view: 'stream',
+      report: RATCHET,
+      row,
+      compared: true,
+      priceDate: 'Nov 21, 2026',
+    });
+    expect(cells.outcomes).toEqual({
+      local: ['34.3% · 103 of 300'],
+      triage: ['Triage 95.8% · 160 of 167', 'likely 91.6–98.0%'],
+      urgency: ['Urgency 88.5% · 116 of 131', 'likely 82.0–92.9%'],
+      wrong: ['3.9% · 4 of 103', 'likely 1.5–9.6%'],
+      unchecked: ['observed 0 in 85'],
+      missing: [
+        'Triage: none · Urgency: Billing charge from ticket 24, Warranty claim from ticket 298',
+      ],
+    });
+    expect(cells.calls).toEqual({
+      calls: ['229', '197 triage · 21 double-checks · 11 urgency checks'],
+      compared: ['77 fewer'],
+      savings: ['about $0.06 less, estimated at list price on Nov 21, 2026'],
+      deviceCategory: ['6.99 s median · 9 in 10 within 8.91 s (n=296)'],
+      cloudCategory: ['1.70 s median · 9 in 10 within 3.68 s (n=330)'],
+      routedDevice: ['9.58 s median · 9 in 10 within 11.57 s (n=103)'],
+      routedCloud: ['2.54 s median · 9 in 10 within 10.96 s (n=197)'],
+    });
+    expect(heldOutCells(row)).toEqual([
+      ['100.0% · 30 of 30', 'likely 88.6–100.0%'],
+      ['93.3% · 28 of 30', 'likely 78.7–98.2%'],
+      ['20 of 30'],
+    ]);
+  });
+
+  it('say Always cloud is the comparison and was never asked on the device', () => {
+    const cells = tableCells({
+      policy: 'always-cloud',
+      view: 'stream',
+      report: CLOUD,
+      row: outcomeRow(CLOUD, { baseline: CLOUD }),
+      compared: true,
+      priceDate: 'Nov 21, 2026',
+    });
+    expect(cells.outcomes.triage).toEqual(['No on-device answers to score.']);
+    expect(cells.outcomes.missing).toEqual([
+      'Triage: Nano isn’t asked · Urgency: Nano isn’t asked',
+    ]);
+    expect(cells.calls.compared).toEqual(['the comparison for the others']);
+    expect(cells.calls.savings).toEqual([]);
+    expect(cells.calls.deviceCategory).toEqual(['Nano isn’t asked.']);
   });
 });

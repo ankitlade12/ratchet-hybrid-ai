@@ -201,7 +201,6 @@
 .lab-card-head {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
 }
 
 .lab-curve-note {
@@ -296,7 +295,6 @@
 .arm-title {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
 }
 
 .arm-name {
@@ -336,10 +334,9 @@
   border-top: var(--rule-hair);
 }
 
+/* A label is text with its "?" 4px after its last word (the "?" carries its own margin), so a label
+   that wraps in a compact sheet keeps its "?" beside its words. */
 .arm-row dt {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-weight: var(--weight-strong);
@@ -401,9 +398,7 @@
 }
 
 .sheet-block-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+  display: block;
   margin-top: var(--space-1);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -463,5 +458,152 @@
 
   .arm-sheets .arm-failed {
     grid-row: 2 / -1;
+  }
+}
+
+/* The status line with its "?" once the replays match the published evaluation. */
+.lab-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* The control row (§9, §11 L2, §7.3): on the ground, not in a card. Stacked in the panel (the Select,
+   the checkbox, then "Replay again"); one wrapping row in the tab, "Replay again" at its end. */
+.lab-controls {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.lab-control-row {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.lab-run-select {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  max-width: 320px;
+}
+
+.lab-run-label {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.lab-run-description,
+.lab-replay-wait,
+.lab-others-legend {
+  margin: 0;
+  max-width: 38em;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+.lab-replay[aria-disabled="true"] {
+  color: var(--color-ink-secondary);
+  cursor: not-allowed;
+}
+
+@media (min-width: 640px) {
+  .lab-control-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .lab-replay {
+    margin-inline-start: auto;
+  }
+}
+
+/* The other five (§10.3, §11 L5): their heading on the ground, one legend, then compact sheets. */
+.lab-others {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.arm-multiple {
+  margin-top: var(--space-3);
+}
+
+.small-multiple {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.small-multiple-plot,
+.lab-curve-plot {
+  position: relative;
+  min-width: 0;
+}
+
+.small-multiple-svg {
+  display: block;
+  overflow: visible;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.small-multiple-caption {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+/* The crosshair and its target (§10.2): the whole plot snaps to the nearest ticket. */
+.curve-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.curve-crosshair {
+  stroke: var(--chart-axis);
+  stroke-width: 1px;
+  pointer-events: none;
+}
+
+/* The tables (§10.2, §11 L6): each cell's figure, then its count or likely range in pencil graphite. */
+.table-line {
+  display: block;
+}
+
+.table-line.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+.lab-table-wrap {
+  overflow-x: auto;
+}
+
+.lab-outcome-tables {
+  display: grid;
+  gap: var(--space-2);
+}
+
+@media (min-width: 900px) {
+  /* The other five: as many 216px sheets as fit, each row of sheets on its own shared rows (the head,
+     the small multiple and the nine rows). */
+  .arm-sheets.is-compact {
+    grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+  }
+
+  .arm-sheets.is-compact .arm-sheet {
+    grid-row: span 11;
+    display: grid;
+    grid-template-rows: subgrid;
+    margin-block-end: var(--space-3);
+  }
+
+  .arm-sheets.is-compact .arm-rows,
+  .arm-sheets.is-compact .arm-failed {
+    grid-row: 3 / -1;
   }
 }

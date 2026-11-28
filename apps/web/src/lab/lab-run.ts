@@ -276,12 +276,27 @@ export function viewPairs(view: LabView, all: boolean): PairName[] {
   });
 }
 
-// ---- Task 2 RED stubs (plan 05-05): the URL's run and other five ----
+// ---- The URL (05-UI-SPEC §7.1) ----
 
-export function viewFromSearch(_search: string): { view: LabView; all: boolean } {
-  return { view: 'stream', all: false };
+// The run and the other five a page was opened with: ?run=shuffled or ?run=second, and ?all=1 in
+// arrival order only. Any other value reads as arrival order, the default view.
+export function viewFromSearch(search: string): { view: LabView; all: boolean } {
+  const query = new URLSearchParams(search);
+  const run = query.get('run');
+  const view: LabView =
+    run === 'shuffled' ? 'shuffled' : run === 'second' ? 'stream-repeat' : 'stream';
+  return { view, all: view === 'stream' && query.get('all') === '1' };
 }
 
-export function searchFor(_search: string, _view: LabView, _all: boolean): string {
-  return '';
+// The query that keeps the URL in step with the controls, keeping every other parameter (the panel
+// hint among them).
+export function searchFor(search: string, view: LabView, all: boolean): string {
+  const query = new URLSearchParams(search);
+  query.delete('run');
+  query.delete('all');
+  if (view === 'shuffled') query.set('run', 'shuffled');
+  if (view === 'stream-repeat') query.set('run', 'second');
+  if (view === 'stream' && all) query.set('all', '1');
+  const text = query.toString();
+  return text === '' ? '' : `?${text}`;
 }

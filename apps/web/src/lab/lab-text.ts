@@ -560,10 +560,14 @@ function groupItems(name: string, group: Proportion, lead: boolean): SheetItem[]
   ];
 }
 
-function matchedItems(row: OutcomeRow): SheetItem[] {
+// With nothing scored, a policy that never answered on the device has nothing to score; one that did
+// (similar past tickets, which no trust test scores) had nothing scored.
+const unscored = (who: WhoAnswered): string =>
+  who.device === 0 ? 'No on-device answers to score.' : 'Nothing scored.';
+
+function matchedItems(row: OutcomeRow, who: WhoAnswered): SheetItem[] {
   const { triage, urgency } = row.groups;
-  if (triage.n === 0 && urgency.n === 0)
-    return [line('No on-device answers to score.', { size: 'md' })];
+  if (triage.n === 0 && urgency.n === 0) return [line(unscored(who), { size: 'md' })];
   return [...groupItems('Triage', triage, true), ...groupItems('Urgency', urgency, false)];
 }
 
@@ -784,7 +788,7 @@ export function sheetRows({
   return [
     of('R1', whoAnsweredItems(who)),
     of('R2', localItems(policy, row, who)),
-    of('R3', matchedItems(row)),
+    of('R3', matchedItems(row, who)),
     of('R4', wrongItems(policy, row)),
     of('R5', cueItems(policy, row)),
     of(
@@ -832,80 +836,349 @@ export function comparisonSentence(
 // pair replays the run first, to build the bank it answers them with).
 export const replayingHeldOut = (name: string): string => `${name} on the 30 held-out tickets`;
 
-// ---- Task 2 RED stubs (plan 05-05): deliberately wrong until the comparison's rest is built ----
+// ---- The controls, the runs and the status (05-UI-SPEC §9, §10.2, §11 L1, L2, §16 E25, E26) ----
 
 export type RunFacts = {
+  // Tickets answered locally, of the run's total.
   local: number;
   total: number;
+  // The first ticket whose trust reached the level needed, or null.
   station: number | null;
+  // Nano's triage agreement over the whole run.
   triage: { agree: number; n: number };
 };
 
-export function runDescription(_view: LabView): string {
-  return '';
+export const RUN_LEGEND = 'Run';
+
+export const RUN_OPTIONS: readonly { value: LabView; label: string }[] = [
+  { value: 'stream', label: RUN_LABELS.stream },
+  { value: 'shuffled', label: RUN_LABELS.shuffled },
+  { value: 'stream-repeat', label: RUN_LABELS['stream-repeat'] },
+];
+
+const RUN_DESCRIPTIONS: Readonly<Record<LabView, string>> = {
+  stream: '300 tickets in the order they arrived. From ticket 201, the Volt product line arrives.',
+  shuffled:
+    'The same 300 tickets in a shuffled order, so the Volt tickets are spread through the run: Ratchet against Ratchet in arrival order.',
+  'stream-repeat':
+    'Ratchet on a second recording of the same 300 tickets, against the first: how much Nano’s answers vary from one recording to the next.',
+};
+
+// The line under the control row that says what the chosen run is.
+export function runDescription(view: LabView): string {
+  return RUN_DESCRIPTIONS[view];
 }
 
-export function othersReason(_view: LabView): string | null {
+export const OTHERS_LABEL = 'Show the other 5 policies';
+export const OTHERS_HEADING = 'The other 5 policies';
+
+// Why the other five can't be shown on a run: only Ratchet was recorded in it (null where they can).
+export function othersReason(view: LabView): string | null {
+  if (view === 'shuffled') return 'Only Ratchet was recorded in this order.';
+  if (view === 'stream-repeat') return 'Only Ratchet was recorded twice.';
   return null;
 }
 
+export const REPLAY_AGAIN = 'Replay again';
+export const REPLAY_WAIT = 'Wait for this replay to finish.';
+
+// The curve's sentence for a run view (§10.2): the run shown against Ratchet in arrival order, once
+// both have finished.
 export function runSummary(
-  _view: Exclude<LabView, 'stream'>,
-  _lead: RunFacts,
-  _reference: RunFacts,
-  _needed: string,
+  view: Exclude<LabView, 'stream'>,
+  lead: RunFacts,
+  reference: RunFacts,
+  needed: string,
 ): string {
-  return '';
+  const name = POLICY_LABELS.ratchet;
+  if (view === 'shuffled') {
+    const opening = `In a shuffled order, ${name}’s local share was ${formatCount(lead.local)} of ${formatCount(lead.total)} tickets (${formatCount(reference.local)} in arrival order).`;
+    if (lead.station === null) return opening;
+    const before = reference.station === null ? '' : ` (${reference.station} in arrival order)`;
+    return `${opening} Its trust reached the ${needed} needed at ticket ${lead.station}${before}.`;
+  }
+  return `On a second recording, ${name}’s local share was ${formatCount(lead.local)} of ${formatCount(lead.total)} tickets (${formatCount(reference.local)} on the first), with Nano matching ${formatCount(lead.triage.agree)} of ${formatCount(lead.triage.n)} final answers (${formatCount(reference.triage.agree)} of ${formatCount(reference.triage.n)}).`;
 }
 
-export function doneStatus(_facts: {
-  failed: string[];
-  differs: string[];
+// "1 replay matches", "3 of 3 replays match" (§19.5).
+function matchCount(matched: number): string {
+  return matched === 1
+    ? '1 replay matches the published evaluation'
+    : `${formatCount(matched)} of ${formatCount(matched)} replays match the published evaluation`;
+}
+
+// The status line once every pair of the view has finished (§11 L1): a policy that couldn't be
+// replayed first (E25), then a replay that differs from the published evaluation (E26), then how many
+// match it, or "Done" alone when the replay data lists no published digests.
+export function doneStatus({
+  failed,
+  differs,
+  matched,
+}: {
+  failed: readonly string[];
+  differs: readonly string[];
   matched: number;
 }): string {
-  return '';
+  if (failed.length > 0) return `${STATUS_DONE} · ${joinAnd(failed)} couldn’t be replayed`;
+  if (differs.length > 0)
+    return `${STATUS_DONE} · ${joinAnd(differs)} ${differs.length === 1 ? 'differs' : 'differ'} from the published evaluation`;
+  if (matched > 0) return `${STATUS_DONE} · ${matchCount(matched)}`;
+  return STATUS_DONE;
 }
 
-export function failedCopy(_failure: 'miss' | 'error'): {
+// What the polite region says once a replay ends (§17).
+export function doneAnnouncement(local: number, total: number, matched: number): string {
+  const opening = `Replay done. ${POLICY_LABELS.ratchet}’s local share was ${formatCount(local)} of ${formatCount(total)} tickets.`;
+  return matched > 0 ? `${opening} ${matchCount(matched)}.` : opening;
+}
+
+// E25 (§16): a pair that hit a missing recording or an internal error shows this in its sheet, never
+// a substitute. A missing recording misses again on a retry, so it offers none.
+export function failedCopy(failure: 'miss' | 'error'): {
   first: string;
   rest: string;
   action: string | null;
 } {
-  return { first: '', rest: '', action: null };
+  const rest = 'The other policies are unaffected.';
+  return failure === 'miss'
+    ? {
+        first:
+          'Ratchet couldn’t replay this policy: a recorded answer was missing, so nothing was made up to fill it.',
+        rest,
+        action: null,
+      }
+    : {
+        first: 'Ratchet hit an internal error replaying this policy, so its numbers aren’t shown.',
+        rest,
+        action: REPLAY_AGAIN,
+      };
 }
 
-export function differsNotice(_names: readonly string[]): {
+// E26 (§16): a replay whose fingerprint differs from the published evaluation's. The numbers stay,
+// labeled as this browser's.
+export function differsNotice(names: readonly string[]): {
   first: string;
   rest: string;
   action: string;
 } {
-  return { first: '', rest: '', action: '' };
+  return {
+    first: `This replay differs from Ratchet’s published evaluation for ${joinAnd(names)}.`,
+    rest: 'The numbers below come from this browser’s replay. Reload Ratchet to try again.',
+    action: 'Reload Ratchet',
+  };
 }
 
-export function doneAnnouncement(_local: number, _total: number, _matched: number): string {
-  return '';
+// The method card's "Checked" value, with the match count once the replays are checked.
+export function checkedText(matched: number): string {
+  const files = 'every file matches the published list';
+  return matched > 0 ? `${files}; ${matchCount(matched)}` : files;
 }
 
+// ---- The small multiples, the tables and the tooltip (§10.2, §10.3, §11 L6) ----
+
+export const MULTIPLES_LEGEND =
+  'Each small chart shows the local share, each point covering the last 50 tickets. Thick line: the policy. Thin line: Ratchet, for reference.';
+
+// Under a small multiple: the policy's share at the last ticket beside Ratchet's.
 export function multipleCaption(
   _name: string,
-  _own: { k: number; n: number },
-  _reference: { k: number; n: number },
+  own: { k: number; n: number },
+  reference: { k: number; n: number },
 ): string {
-  return '';
+  return `Local share at ticket 300: ${windowShare(own.k, own.n)} · ${POLICY_LABELS.ratchet} ${windowShare(reference.k, reference.n)}`;
 }
 
-export function tableCell(_k: number, _n: number): string[] {
-  return [];
+// A small multiple's crosshair readout: "Ticket {i}: {pct} {Name} · {pct} Ratchet".
+export function multipleTip(
+  ticket: number,
+  name: string,
+  own: SeriesPoint | undefined,
+  reference: SeriesPoint | undefined,
+): string {
+  const share = (point: SeriesPoint | undefined) => {
+    if (point === undefined) return 'nothing yet';
+    const window = windowOf(point);
+    return windowShare(window.k, window.n);
+  };
+  return `Ticket ${ticket}: ${share(own)} ${name} · ${share(reference)} ${POLICY_LABELS.ratchet}`;
 }
+
+// A curve table's cell (§10.2): the share at one decimal over its count in brackets, a count alone
+// below ten, and "nothing scored" with nothing to score.
+export function tableCell(k: number, n: number): string[] {
+  if (n === 0) return ['nothing scored'];
+  if (n < 10) return [`${formatCount(k)} of ${formatCount(n)}`];
+  return [windowShare(k, n), `(${formatCount(k)} of ${formatCount(n)})`];
+}
+
+export const TABLE_TOGGLE = 'Show as table';
+export const TABLES_TOGGLE = 'Show as tables';
+export const EVERY_TICKET = 'Show every ticket';
+export const FIFTY_MORE = 'Show 50 more';
+export const OTHERS_TABLE_TOGGLE = 'Show the other 5 as a table';
+export const CURVE_CAPTIONS = {
+  local: 'Local share, each point covering the last 50 tickets',
+  agree: 'Nano matched the final answer, each point covering the last 50 tickets',
+} as const;
+export const NO_DEVICE_ANSWERS = 'no on-device answers';
+
+// The rows a curve table shows first: every 25th ticket, 25 to 300.
+export const TABLE_TICKETS: readonly number[] = Array.from({ length: 12 }, (_, i) => (i + 1) * 25);
 
 export type TipArm = { name: string; point: SeriesPoint | undefined };
 
-export function curveTooltip(_input: {
+// The curve's tooltip (§10.2): the ticket and its ID, then each shown arm's two values before its
+// name, then a note at the station and at the Volt line.
+export function curveTooltip({
+  ticket,
+  arms,
+  station,
+  needed,
+  shift,
+}: {
   ticket: number;
   arms: readonly TipArm[];
   station: number | null;
   needed: string;
   shift: boolean;
 }): { text: string; head?: boolean; secondary?: boolean }[] {
-  return [];
+  const id = arms.find((arm) => arm.point !== undefined)?.point?.ticketId;
+  const lines: { text: string; head?: boolean; secondary?: boolean }[] = [
+    { text: id === undefined ? `Ticket ${ticket}` : `Ticket ${ticket} · ${id}`, head: true },
+  ];
+  for (const arm of arms) {
+    if (arm.point === undefined) continue;
+    const window = windowOf(arm.point);
+    const { agree, n } = arm.point.triageAgree50;
+    const matched = n === 0 ? 'nothing scored' : `${windowShare(agree, n)} matched`;
+    lines.push({
+      text: `${windowShare(window.k, window.n)} local share · ${matched} ${arm.name}`,
+    });
+  }
+  if (station !== null && ticket === station)
+    lines.push({
+      text: `${POLICY_LABELS.ratchet}’s trust reached ${needed} here.`,
+      secondary: true,
+    });
+  if (shift && ticket === 201)
+    lines.push({ text: 'The Volt line arrives from here.', secondary: true });
+  return lines;
 }
+
+// The outcome tables' titles (§11 L6), for the run shown.
+export const outcomesCaption = (run: string): string => `Outcomes by policy · recorded · ${run}`;
+export const callsCaption = (run: string): string =>
+  `Cloud calls and times by policy · recorded · ${run}`;
+export const HELD_OUT_CAPTION = 'On 30 held-out tickets';
+
+// R6's short form for the outcomes table: "Triage: none · Urgency: Billing charge from ticket 24,
+// Warranty claim from ticket 298".
+export function demotionShort(policy: PolicyName, row: OutcomeRow): string {
+  if (!asksNano(policy)) return 'Triage: Nano isn’t asked · Urgency: Nano isn’t asked';
+  const list = (group: 'triage' | 'urgency') => {
+    const items = row.demotions.filter((item) => item.group === group);
+    return items.length === 0
+      ? 'none'
+      : items
+          .map(
+            (item) =>
+              `${CATEGORY_LABELS[item.category]} from ticket ${item.from}${item.to === null ? '' : ` to ${item.to}`}`,
+          )
+          .join(', ');
+  };
+  return `Triage: ${list('triage')} · Urgency: ${list('urgency')}`;
+}
+
+// The outcome tables' cells (§11 L6): the sheets' own strings, one row per policy shown, the figures
+// with their n, a likely range as a second line.
+export type OutcomeCells = {
+  local: string[];
+  triage: string[];
+  urgency: string[];
+  wrong: string[];
+  unchecked: string[];
+  missing: string[];
+};
+
+export type CallCells = {
+  calls: string[];
+  compared: string[];
+  savings: string[];
+  deviceCategory: string[];
+  cloudCategory: string[];
+  routedDevice: string[];
+  routedCloud: string[];
+};
+
+const textsOf = (items: readonly SheetItem[]): string[] =>
+  items.flatMap((item) => (item.kind === 'line' ? [lineText(item)] : []));
+
+export function tableCells({ policy, report, row, compared, priceDate }: SheetInput): {
+  outcomes: OutcomeCells;
+  calls: CallCells;
+} {
+  const who = whoAnswered(report.series);
+  const { triage, urgency } = row.groups;
+  const none = triage.n === 0 && urgency.n === 0;
+  const callLines = textsOf(callItems(policy, row, compared, priceDate));
+  const { avoided, made } = row.calls;
+  const { device, cloud } = row.categoryLatency;
+  const { local, cloud: routed } = row.latency;
+  return {
+    outcomes: {
+      local: textsOf(localItems(policy, row, who)).slice(0, 1),
+      triage: none ? [unscored(who)] : textsOf(groupItems('Triage', triage, false)),
+      urgency: none ? [unscored(who)] : textsOf(groupItems('Urgency', urgency, false)),
+      wrong: textsOf(wrongItems(policy, row)),
+      unchecked: textsOf(cueItems(policy, row)).slice(0, 1),
+      missing: [demotionShort(policy, row)],
+    },
+    calls: {
+      calls: [
+        formatCount(made),
+        ...callLines
+          .slice(1)
+          .filter((text) => !text.startsWith('about') && !text.startsWith('Estimated')),
+      ],
+      compared: [
+        policy === 'always-cloud'
+          ? 'the comparison for the others'
+          : !compared
+            ? 'not known'
+            : avoided > 0
+              ? `${formatCount(avoided)} fewer`
+              : avoided < 0
+                ? `${formatCount(-avoided)} more`
+                : 'as many',
+      ],
+      savings: callLines.filter((text) => text.startsWith('about') || text.startsWith('Estimated')),
+      deviceCategory: [device.n === 0 ? 'Nano isn’t asked.' : timing(device)],
+      cloudCategory: [made === 0 || cloud.n === 0 ? 'not asked in this run.' : timing(cloud)],
+      routedDevice: [local.n === 0 ? 'observed 0 tickets' : timing(local)],
+      routedCloud: [routed.n === 0 ? 'observed 0 tickets' : timing(routed)],
+    },
+  };
+}
+
+// The held-out table's cells: triage right, urgency right and the local share of the 30.
+export function heldOutCells(row: OutcomeRow): string[][] | null {
+  const held = row.heldOut;
+  if (held === null) return null;
+  const right = (group: Proportion): string[] => {
+    const share = shareWithCount(group.agree, group.n);
+    if (share === null) return [`observed 0 in ${formatCount(group.n)}`];
+    return [`${share.strong}${share.post}`, ...(group.n >= 10 ? [formatInterval(group.ci)] : [])];
+  };
+  return [
+    right(held.triage),
+    right(held.urgency),
+    [
+      held.local.count === 0
+        ? `observed 0 in ${formatCount(held.local.n)}`
+        : `${formatCount(held.local.count)} of ${formatCount(held.local.n)}`,
+    ],
+  ];
+}
+
+// The run a view's tables and sub-line name: "Arrival order", "Shuffled order", "Second recording".
+export const viewLabel = (view: LabView): string => orderLabel(view, 'lead');

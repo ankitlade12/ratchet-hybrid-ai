@@ -20,6 +20,8 @@ export type MethodCardProps = {
   preferShown?: boolean;
   // Always cloud's replay of the same tickets, once known: the bases' comparison sentence.
   baseline?: BasesInput['baseline'];
+  // The "Checked" value, with the replays' match count once they are checked.
+  checked?: string;
 };
 
 export function MethodCard({
@@ -27,6 +29,7 @@ export function MethodCard({
   pricedAt,
   preferShown = false,
   baseline = null,
+  checked,
 }: MethodCardProps) {
   return (
     <section class="card lab-method" aria-labelledby="lab-method-title">
@@ -39,7 +42,7 @@ export function MethodCard({
         {provenanceRows(stamps, LAB_POLICY.cloudModelId).map(([label, value]) => (
           <div key={label} class="lab-provenance-row">
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            <dd>{label === 'Checked' && checked !== undefined ? checked : value}</dd>
           </div>
         ))}
       </dl>
