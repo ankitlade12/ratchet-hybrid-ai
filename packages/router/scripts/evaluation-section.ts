@@ -10,6 +10,8 @@
 // and every figure goes through the lab's one formatter, so a judge reads the same words and digits
 // in both places.
 
+// The category names the Workspace and the lab print, so the README says them the same way.
+import { CATEGORY_LABELS } from '../../../apps/web/src/workspace/labels.ts';
 import {
   formatCount,
   formatInterval,
@@ -19,7 +21,7 @@ import {
   plural,
 } from '../src/lab/format.ts';
 import { LAB_POLICY } from '../src/lab/lab-root.ts';
-import { POLICY_LABELS, POLICY_ORDER } from '../src/lab/names.ts';
+import { POLICY_LABELS, POLICY_ORDER, RUN_LABELS } from '../src/lab/names.ts';
 import { type OutcomeRow, outcomeRow } from '../src/lab/outcome.ts';
 import type { EvalDigests } from '../src/lab/pack.ts';
 import { isCovered, type MeasuredReport, type RunName, type StampsFile } from '../src/lab/pairs.ts';
@@ -28,9 +30,10 @@ import {
   type Latency,
   type Proportion,
   SDK_BASELINE_CONVENTION,
+  WINDOW,
 } from '../src/lab/report.ts';
 import { wilson } from '../src/metrics/stats.ts';
-import type { PolicyName } from '../src/runtime/policies.ts';
+import { POLICIES, type PolicyName } from '../src/runtime/policies.ts';
 
 export const EVALUATION_START = '<!-- ratchet:evaluation:start -->';
 export const EVALUATION_END = '<!-- ratchet:evaluation:end -->';
@@ -73,7 +76,21 @@ const isTime = (value: unknown): value is string =>
 // A time, or '' where the disk held nothing to read (no on-device model).
 const isTimeOrNone = (value: unknown): value is string => value === '' || isTime(value);
 
-// The live figure file as a value, built field by field, or a refusal naming the file only.
+// Whether the versions read from disk are the ones the measurement ran on: only when Chrome's and the
+// on-device model's files are both older than it. No model on disk ('') says nothing.
+export function versionsKnownAt(
+  measuredAt: string,
+  chromeFileTime: string,
+  nanoFileTime: string,
+): boolean {
+  const at = Date.parse(measuredAt);
+  const before = (time: string): boolean => time !== '' && Date.parse(time) < at;
+  return before(chromeFileTime) && before(nanoFileTime);
+}
+
+// The live figure file as a value, built field by field, or a refusal naming the file only. A file
+// whose versionsKnown disagrees with its own file times is refused: it would claim versions the disk
+// can't vouch for.
 export function parseLiveFigure(text: string): LiveFigure {
   let value: unknown;
   try {
@@ -112,7 +129,12 @@ export function parseLiveFigure(text: string): LiveFigure {
     isTimeOrNone(stamps.nanoFileTime) &&
     filled(stamps.macos) &&
     filled(stamps.model);
-  if (!valid) throw new SectionRefusal('live-figure.json is not a live figure');
+  if (
+    !valid ||
+    versionsKnown !==
+      versionsKnownAt(measuredAt, stamps.chromeFileTime as string, stamps.nanoFileTime as string)
+  )
+    throw new SectionRefusal('live-figure.json is not a live figure');
   return {
     measure,
     route,
@@ -146,7 +168,7 @@ export type SectionInput = {
   liveFigure: LiveFigure | null;
 };
 
-// The run a policy answers the 300 tickets in, in arrival order: its own recording of them.
+// The run a policy answers the arrival order's tickets in: its own recording of them.
 const ARRIVAL_RUNS = ['stream', 'zeroshot', 'inattentive'] as const satisfies readonly RunName[];
 
 export function arrivalRun(policy: PolicyName): RunName {
@@ -166,6 +188,14 @@ function reportOf(input: SectionInput, policy: PolicyName, run: RunName): Measur
   const report = input.reports.get(reportKey(policy, run));
   if (report === undefined) throw new SectionRefusal(`no report for ${policy} x ${run}`);
   return report;
+}
+
+// How many tickets the arrival order and the held-out pass replay, from the reports themselves.
+function ticketCounts(input: SectionInput): { arrival: number; heldOut: number } {
+  return {
+    arrival: reportOf(input, 'ratchet', 'stream').series.length,
+    heldOut: reportOf(input, 'ratchet', 'frozen').series.length,
+  };
 }
 
 // ---- Labels ----
@@ -348,19 +378,20 @@ function policyRows(input: SectionInput): PolicyRow[] {
 }
 
 function caption(input: SectionInput, labels: Labels): string[] {
+  const { arrival, heldOut } = ticketCounts(input);
   const { head, dirty } = input.digests.sourceCommit;
   const commit = `\`${head.slice(0, 7)}\`${dirty ? ' (with changes not yet committed)' : ''}`;
   return [
-    `Every number in this section comes from Ratchet's recorded replay: the answers Gemini Nano and Gemini in the cloud gave on 300 synthetic support tickets and 30 held-out ones on the night of ${labels.span} (UTC), played back through Ratchet's router. They are recorded, not live.`,
+    `Every number in this section comes from Ratchet's recorded replay: the answers Gemini Nano and Gemini in the cloud gave on ${formatCount(arrival)} synthetic support tickets and ${formatCount(heldOut)} held-out ones on the night of ${labels.span} (UTC), played back through Ratchet's router. They are recorded, not live.`,
     `Recorded on an ${labels.device}, in ${labels.chrome}, with ${labels.nanoWithBase} on the device and \`${LAB_POLICY.cloudModelId}\` at thinking level ${LAB_POLICY.thinkingLevel} in the cloud. Regenerated by \`npm run eval\` at commit ${commit}.`,
     `How the replay works: ${LAB_CONVENTION} ${SDK_BASELINE_CONVENTION}`,
   ];
 }
 
-function outcomesTable(rows: readonly PolicyRow[], labels: Labels): string[] {
+function outcomesTable(rows: readonly PolicyRow[], labels: Labels, tickets: number): string[] {
   return [
     '### Outcomes by policy',
-    recordedOn(labels, '300 tickets in arrival order'),
+    recordedOn(labels, `${formatCount(tickets)} tickets in arrival order`),
     table(
       [
         'Policy',
@@ -382,10 +413,15 @@ function outcomesTable(rows: readonly PolicyRow[], labels: Labels): string[] {
   ];
 }
 
-function callsTable(rows: readonly PolicyRow[], labels: Labels, priceDate: string): string[] {
+function callsTable(
+  rows: readonly PolicyRow[],
+  labels: Labels,
+  priceDate: string,
+  tickets: number,
+): string[] {
   return [
     '### Cloud calls and time to first answer by policy',
-    recordedOn(labels, '300 tickets in arrival order'),
+    recordedOn(labels, `${formatCount(tickets)} tickets in arrival order`),
     table(
       [
         'Policy',
@@ -407,6 +443,306 @@ function callsTable(rows: readonly PolicyRow[], labels: Labels, priceDate: strin
   ];
 }
 
+// ---- The other runs, the held-out tickets, the shift and the recorded times (D-17) ----
+
+// "Ratchet · shuffled order": the lead policy with the run's own name.
+const runName = (run: keyof typeof RUN_LABELS): string =>
+  `${POLICY_LABELS.ratchet} · ${RUN_LABELS[run].charAt(0).toLowerCase()}${RUN_LABELS[run].slice(1)}`;
+
+const RUNS = ['stream', 'shuffled', 'stream-repeat'] as const satisfies readonly RunName[];
+
+// Ratchet on its three 300-ticket recordings, each its own row even where the numbers agree.
+function runsTable(input: SectionInput, labels: Labels): string[] {
+  const baseline = reportOf(input, 'always-cloud', 'stream');
+  return [
+    '### Ratchet in a shuffled order and on a second recording',
+    recordedOn(
+      labels,
+      `${formatCount(ticketCounts(input).arrival)} tickets each, every row its own replay of its own recording`,
+    ),
+    'The shuffled order is the same tickets in another order, and the second recording is the arrival order recorded a second time; all three were recorded the same night.',
+    table(
+      [
+        'Run',
+        'Local share',
+        'Triage matched',
+        'Urgency matched',
+        'Wrong on the device',
+        'Shown below high, unchecked',
+        'Cloud calls',
+        'Compared with Always cloud',
+      ],
+      RUNS.map((run) => {
+        const report = reportOf(input, 'ratchet', run);
+        const row = outcomeRow(report, { baseline });
+        return [
+          runName(run),
+          share(row.local.count, row.local.n, 'no tickets'),
+          proportionCell(row.groups.triage, unscored(report)),
+          proportionCell(row.groups.urgency, unscored(report)),
+          wrongCell(row),
+          outOf(row.cue.unchecked, row.cue.fired),
+          callsCell(row),
+          comparedCell('ratchet', row),
+        ];
+      }),
+    ),
+  ];
+}
+
+// The seven policies' answers on the 30 held-out tickets, against the dataset's correct answers.
+function heldOutTable(input: SectionInput, labels: Labels): string[] {
+  const { arrival, heldOut } = ticketCounts(input);
+  const baseline = reportOf(input, 'always-cloud', 'stream');
+  const shown = POLICY_ORDER.filter((policy) => isCovered(policy, 'frozen'));
+  const absent = POLICY_ORDER.filter((policy) => !isCovered(policy, 'frozen'));
+  const rows = shown.map((policy) => {
+    const held = outcomeRow(reportOf(input, policy, arrivalRun(policy)), {
+      baseline,
+      frozen: reportOf(input, policy, 'frozen'),
+    }).heldOut;
+    if (held === null) throw new SectionRefusal(`no held-out accuracy for ${policy}`);
+    return [
+      POLICY_LABELS[policy],
+      proportionCell(held.triage, 'no tickets'),
+      proportionCell(held.urgency, 'no tickets'),
+      share(held.local.count, held.local.n, 'no tickets'),
+    ];
+  });
+  const names = absent.map((policy) => POLICY_LABELS[policy]);
+  return [
+    `### On ${formatCount(heldOut)} held-out tickets`,
+    recordedOn(
+      labels,
+      `${formatCount(heldOut)} tickets the ${formatCount(arrival)}-ticket run never saw, each policy answering with the example bank it finished that run with`,
+    ),
+    'Nothing is reviewed on these tickets, so nothing is learned, and each answer is scored against the dataset’s correct answer.',
+    table(['Policy', 'Triage right', 'Urgency right', 'Local share'], rows),
+    ...(names.length === 0
+      ? []
+      : [
+          `${joinAnd(names)} ${names.length === 1 ? 'wasn’t' : 'weren’t'} run on the held-out tickets.`,
+        ]),
+  ];
+}
+
+function joinAnd(items: readonly string[]): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
+// The ticket the Volt product line arrives at in arrival order.
+export const SHIFT_TICKET = 201;
+
+type Demotion = OutcomeRow['demotions'][number];
+
+const demotionItem = (item: Demotion): string =>
+  `${CATEGORY_LABELS[item.category]} from ticket ${item.from}${item.to === null ? '' : ` to ${item.to}`}`;
+
+// "Billing charge from ticket 24 and Warranty claim from ticket 298; neither recovered", as the lab says it.
+function demotionList(items: readonly Demotion[]): string {
+  const open = items.filter((item) => item.to === null);
+  let clause = '';
+  if (open.length === items.length)
+    clause =
+      items.length === 1
+        ? '; it didn’t recover'
+        : items.length === 2
+          ? '; neither recovered'
+          : '; none recovered';
+  else if (open.length > 0)
+    clause = `; ${joinAnd(open.map((item) => CATEGORY_LABELS[item.category]))} didn’t recover`;
+  return `${joinAnd(items.map(demotionItem))}${clause}`;
+}
+
+const asksNano = (policy: PolicyName): boolean => POLICIES[policy].config.route !== 'cloud-only';
+
+// The categories a policy kept missing, in one cell: "Triage: none · Urgency: Billing charge from
+// ticket 24, Warranty claim from ticket 298".
+function missingCell(policy: PolicyName, row: OutcomeRow): string {
+  if (!asksNano(policy)) return 'Nano isn’t asked';
+  const list = (group: 'triage' | 'urgency') => {
+    const items = row.demotions.filter((item) => item.group === group);
+    return items.length === 0 ? 'none' : items.map(demotionItem).join(', ');
+  };
+  return `Triage: ${list('triage')} · Urgency: ${list('urgency')}`;
+}
+
+// The local share and Nano's agreement over the 50 tickets up to a ticket (1-based).
+function windowCells(report: MeasuredReport, ticket: number): { local: string; matched: string } {
+  const point = report.series[ticket - 1];
+  if (point === undefined) throw new SectionRefusal(`no ticket ${ticket} in ${report.meta.policy}`);
+  const size = Math.min(ticket, WINDOW);
+  const local = Math.round(point.localShare50 * size);
+  return {
+    local: share(local, size, 'no tickets'),
+    matched: proportionCell(point.triageAgree50, unscored(report)),
+  };
+}
+
+// Before and after the shift at ticket 201, for the 8 policies, with the measured note on Ratchet's
+// own marks.
+function shiftTable(input: SectionInput, rows: readonly PolicyRow[], labels: Labels): string[] {
+  const before = SHIFT_TICKET - 1;
+  const last = ticketCounts(input).arrival;
+  // A run that ends before the Volt line arrives has no shift to show.
+  if (last < SHIFT_TICKET) return [];
+  const span = (end: number) => `tickets ${end - WINDOW + 1}–${end}`;
+  const ratchet = rows.find((item) => item.policy === 'ratchet');
+  if (ratchet === undefined) throw new SectionRefusal('no Ratchet row');
+  const triage = ratchet.row.demotions.filter((item) => item.group === 'triage');
+  const urgency = ratchet.row.demotions.filter((item) => item.group === 'urgency');
+  const note = [
+    triage.length === 0
+      ? `${POLICY_LABELS.ratchet} marked no triage category, before or after ticket ${SHIFT_TICKET}.`
+      : `${POLICY_LABELS.ratchet} marked ${demotionList(triage)} in triage, and sent them to the cloud while marked.`,
+    ...(urgency.length === 0
+      ? []
+      : [
+          `Its only marks were in urgency: ${demotionList(urgency)}. An urgency mark changes nothing about who answers: urgency checks keep high urgency safe.`,
+        ]),
+  ].join(' ');
+  return [
+    `### Around the shift at ticket ${SHIFT_TICKET}`,
+    recordedOn(labels, `each figure over the ${WINDOW} tickets up to it, in arrival order`),
+    `From ticket ${SHIFT_TICKET} a new product line, Volt battery-powered gear, appears in 40 of the last 100 tickets, and a battery fault on it counts as a warranty claim, never a damaged item, so similar past tickets from before point the wrong way. A category is marked when its answers miss the final answer on 2 of its last 10 tickets, and stays marked until they match 10 in a row; ticket numbers count from 1 in the run’s order.`,
+    table(
+      [
+        'Policy',
+        `Local share, ${span(before)}`,
+        `Local share, ${span(last)}`,
+        `Nano matched, ${span(before)}`,
+        `Nano matched, ${span(last)}`,
+        'Categories kept missing',
+      ],
+      rows.map(({ policy, report, row }) => {
+        const early = windowCells(report, before);
+        const late = windowCells(report, last);
+        return [
+          POLICY_LABELS[policy],
+          early.local,
+          late.local,
+          early.matched,
+          late.matched,
+          missingCell(policy, row),
+        ];
+      }),
+    ),
+    note,
+  ];
+}
+
+// Each recording's own speed, by the model that answered: the device runs' Nano, then the cloud run
+// every policy replays.
+const RECORDINGS: readonly { name: string; policy: PolicyName; run: RunName }[] = [
+  { name: RUN_LABELS.stream, policy: 'ratchet', run: 'stream' },
+  { name: RUN_LABELS.shuffled, policy: 'ratchet', run: 'shuffled' },
+  { name: RUN_LABELS['stream-repeat'], policy: 'ratchet', run: 'stream-repeat' },
+  { name: 'The inattentive agent’s run', policy: 'inattentive', run: 'inattentive' },
+  {
+    name: `${POLICY_LABELS['firebase-default']}’s run, with no example tickets`,
+    policy: 'firebase-default',
+    run: 'zeroshot',
+  },
+];
+
+function categoryTable(input: SectionInput, labels: Labels): string[] {
+  const cloud = reportOf(input, 'always-cloud', 'stream').categoryLatency.cloud;
+  return [
+    '### Time to category, recorded',
+    recordedOn(
+      labels,
+      'from the start of each request to its category, as each model recorded it that night',
+    ),
+    'It is the model’s own speed, the same for every policy that replays that recording; time to first answer, above, is what each policy made of it.',
+    table(
+      ['Recording', 'Model', 'Time to category'],
+      [
+        ...RECORDINGS.map(({ name, policy, run }) => [
+          name,
+          'Gemini Nano, on the device',
+          timing(reportOf(input, policy, run).categoryLatency.device, 'observed 0 answers'),
+        ]),
+        [
+          'Every run’s cloud calls',
+          `Gemini in the cloud (\`${LAB_POLICY.cloudModelId}\`)`,
+          timing(cloud, 'observed 0 answers'),
+        ],
+      ],
+    ),
+  ];
+}
+
+// ---- The live figure (D-18), on its own row ----
+
+const after = (time: string, at: string): boolean =>
+  time === '' || !(Date.parse(time) < Date.parse(at));
+
+function liveVersions(figure: LiveFigure): string {
+  const { stamps } = figure;
+  if (figure.versionsKnown)
+    return `${stamps.chrome}, Gemini Nano ${stamps.nano}${stamps.nanoBase === '' ? '' : ` (base ${stamps.nanoBase})`}`;
+  const changed = [
+    ...(after(stamps.chromeFileTime, figure.measuredAt)
+      ? [`Chrome changed after it (now ${stamps.chrome})`]
+      : []),
+    ...(stamps.nano === ''
+      ? ['no on-device model is on this computer now']
+      : after(stamps.nanoFileTime, figure.measuredAt)
+        ? [`Gemini Nano changed after it (now ${stamps.nano})`]
+        : []),
+  ];
+  return `versions at the time of measurement unknown${changed.length === 0 ? '' : `: ${changed.join('; ')}`}`;
+}
+
+// What the disk shows, and nothing it can't: the computer's model, never that it was the same one.
+function liveTable(figure: LiveFigure): string[] {
+  const where = `${figure.where}, ${utcDay(figure.measuredAt)}, on a ${figure.stamps.model}`;
+  return [
+    '### Time to category, live',
+    'Measured once, live, and never merged with the recorded figures above.',
+    table(
+      ['Measure', 'Median', 'n', 'Where and when', 'Versions'],
+      [
+        [
+          `${figure.measure}, ${figure.route}`,
+          formatSeconds(figure.medianMs, 1),
+          formatCount(figure.n),
+          where,
+          liveVersions(figure),
+        ],
+      ],
+    ),
+    [
+      ...figure.caveats,
+      `The versions were read from this computer’s disk on ${utcDay(figure.stampsReadAt)}.`,
+    ].join(' '),
+  ];
+}
+
+// ---- The notes: what each figure is based on (D-15, Pitfall 8) ----
+
+function notes(input: SectionInput, rows: readonly PolicyRow[], priceDate: string): string[] {
+  const baseline = reportOf(input, 'always-cloud', 'stream');
+  const calls = rows.find((item) => item.policy === 'always-cloud')?.row.calls.made ?? 0;
+  const tickets = baseline.series.length;
+  const vote = reportOf(input, 'vote-only', arrivalRun('vote-only')).silentWrong;
+  const copied = reportOf(input, 'inattentive', arrivalRun('inattentive')).silentWrong.copiedWrong;
+  const cues = reportOf(input, 'ratchet', 'stream').cue.fired;
+  const prefer = POLICY_LABELS['firebase-default'];
+  return [
+    '### How to read these numbers',
+    [
+      `- Cloud calls are compared with ${POLICY_LABELS['always-cloud']}’s replay of the same tickets: ${formatCount(calls)} calls for ${formatCount(tickets)} tickets, ${formatCount(calls - tickets)} of them retries after the ${formatCount(LAB_POLICY.cloudDeadlineMs / 1000)} s deadline. Savings are estimated at list price on ${priceDate}, from typical token counts for each kind of call; they aren’t a bill.`,
+      `- Wrong on the device counts, among the answers in the local share, those whose category or key fields didn’t match the final answer: the rule Ratchet’s trust uses. ${POLICY_LABELS['vote-only']} answers with every field empty, so by category alone it was wrong on ${formatCount(vote.categoryOnly)} of ${formatCount(vote.n)}.${copied === null ? '' : ` ${POLICY_LABELS.inattentive}’s simulated agent copied ${formatCount(copied.copies)} answers it was shown, ${formatCount(copied.wrong)} of them wrong.`}`,
+      `- Ratchet scores Nano only on tickets whose similar past tickets agree on a category; ${prefer} is scored on every ticket Nano answered.`,
+      '- Local share counts the tickets whose shown answer came from the device and passed every test the policy runs; a policy with no tests counts every on-device answer.',
+      `- Shown below high, unchecked counts the tickets with words like “charged twice” or “by Friday” (${formatCount(cues)} of the ${formatCount(tickets)}) whose on-device answer showed urgency below high, with no cloud urgency check.`,
+      '- Every rate carries its n and its 95% Wilson interval, written “likely lo–hi%”; a zero reads “observed 0 in n”, and below 10 tickets only the count is given.',
+    ].join('\n'),
+  ];
+}
+
 // The night's price date, from the reports: every report is priced on the stamps' start.
 function priceDateOf(rows: readonly PolicyRow[]): string {
   const at = rows[0]?.report.cloud.pricedAt ?? null;
@@ -419,11 +755,18 @@ function priceDateOf(rows: readonly PolicyRow[]): string {
 export function evaluationSection(input: SectionInput): string {
   const labels = labelsOf(input.stamps);
   const rows = policyRows(input);
+  const priceDate = priceDateOf(rows);
   const blocks = [
     GENERATED,
     ...caption(input, labels),
-    ...outcomesTable(rows, labels),
-    ...callsTable(rows, labels, priceDateOf(rows)),
+    ...outcomesTable(rows, labels, ticketCounts(input).arrival),
+    ...callsTable(rows, labels, priceDate, ticketCounts(input).arrival),
+    ...runsTable(input, labels),
+    ...heldOutTable(input, labels),
+    ...shiftTable(input, rows, labels),
+    ...categoryTable(input, labels),
+    ...(input.liveFigure === null ? [] : liveTable(input.liveFigure)),
+    ...notes(input, rows, priceDate),
   ];
   return `${blocks.join('\n\n')}\n`;
 }

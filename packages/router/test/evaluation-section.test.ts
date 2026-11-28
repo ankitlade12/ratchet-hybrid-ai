@@ -146,7 +146,8 @@ describe('the policy tables', () => {
     const tables = evaluationSection(input)
       .split('\n\n')
       .filter((block) => block.startsWith('| '));
-    expect(tables).toHaveLength(2);
+    // The 8 policies in two tables, the other runs, the held-out tickets, the shift, the times.
+    expect(tables).toHaveLength(6);
     for (const block of tables) {
       const lines = block.trimEnd().split('\n');
       // Each line as long as the head, and its bars at the head's columns.

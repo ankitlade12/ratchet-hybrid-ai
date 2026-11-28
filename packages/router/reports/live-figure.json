@@ -1,0 +1,23 @@
+{
+  "measure": "Time to category",
+  "route": "on the device",
+  "medianMs": 3400,
+  "n": 14,
+  "measuredAt": "2026-11-23T18:25:00.000Z",
+  "where": "the deployed app, in Chrome with real Gemini Nano",
+  "caveats": [
+    "The 14 answers mix Nano’s practice samples on tickets the cloud answered, Local only answers and page handoffs.",
+    "The model was already loaded: the warm-up before them followed a page reopen, not a fresh Chrome start."
+  ],
+  "stampsReadAt": "2026-11-28T17:36:57.628Z",
+  "stamps": {
+    "chrome": "Google Chrome 158.0.8127.38",
+    "chromeFileTime": "2026-11-24T00:00:20.538Z",
+    "nano": "2025.8.8.1141",
+    "nanoBase": "v3Nano 2025.06.30.1229",
+    "nanoFileTime": "2026-06-01T18:57:30.674Z",
+    "macos": "26.5.2",
+    "model": "Mac16,12"
+  },
+  "versionsKnown": false
+}
