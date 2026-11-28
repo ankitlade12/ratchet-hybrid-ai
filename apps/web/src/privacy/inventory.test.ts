@@ -78,7 +78,9 @@ const IN_FIRESTORE: Expected[] = [
     how: "As long as the team exists. Ratchet can't delete a team yet.",
   },
   {
-    what: "Member records: each member's chosen name, role and joined date, and the invite code each agent joined with",
+    // Amendment A9 (plan 06-01): the code an agent joined with is in a document only that agent
+    // and the lead can read, so the member records no longer hold it.
+    what: "Member records: each member's chosen name, role and joined date",
     where: 'Firestore',
     // UI-SPEC §13 P2 reads "Your team's members"; the plan's truth says every member, agents
     // included, reads each record (§12 T8), so the row says so (listed for the copy review).
@@ -88,7 +90,7 @@ const IN_FIRESTORE: Expected[] = [
   {
     what: 'Invite codes, with the team name',
     where: 'Firestore',
-    who: "The lead; your team's members, because each agent's record shows the code they joined with; and anyone signed in with Google who has the code",
+    who: 'The lead; each agent, for the code they joined with; and anyone signed in with Google who has the code',
     how: "Until the lead deletes it. A code stops working 7 days after it's created.",
   },
   {

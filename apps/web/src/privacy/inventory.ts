@@ -9,9 +9,9 @@ import type { AuthKind } from '../team/auth-session.ts';
 import { formatCount, plural } from '../workspace/format.ts';
 import type { DeviceCounts } from './device-counts.ts';
 
-// {copyDate} (04-UI-SPEC §18.4): the day the copy was last reviewed, set in plan 04-06's sweep. Change
-// it when the page's words change.
-export const COPY_DATE = { iso: '2026-11-24', text: 'Nov 24, 2026' } as const;
+// {copyDate} (04-UI-SPEC §18.4): the day the copy was last reviewed, set in plan 04-06's sweep and
+// moved by plan 06-01 (who reads invite codes, A9). Change it when the page's words change.
+export const COPY_DATE = { iso: '2026-11-28', text: 'Nov 28, 2026' } as const;
 
 export type PlaceId = 'on-this-device' | 'firestore' | 'gemini' | 'account';
 
@@ -133,10 +133,7 @@ export const INVENTORY: readonly InventoryGroup[] = [
       },
       {
         id: 'member-records',
-        what: [
-          'Member records',
-          ': each member’s chosen name, role and joined date, and the invite code each agent joined with',
-        ],
+        what: ['Member records', ': each member’s chosen name, role and joined date'],
         where: FIRESTORE,
         who: 'Your team’s members, agents included',
         how: 'Until the member leaves or the lead removes them.',
@@ -145,7 +142,7 @@ export const INVENTORY: readonly InventoryGroup[] = [
         id: 'invite-codes',
         what: ['Invite codes', ', with the team name'],
         where: FIRESTORE,
-        who: 'The lead; your team’s members, because each agent’s record shows the code they joined with; and anyone signed in with Google who has the code',
+        who: 'The lead; each agent, for the code they joined with; and anyone signed in with Google who has the code',
         how: 'Until the lead deletes it. A code stops working 7 days after it’s created.',
       },
       {

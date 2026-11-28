@@ -111,7 +111,7 @@ test.describe('the tracer: a reader learns where Ratchet keeps data', () => {
     await expect(page.locator('.privacy-lede')).toHaveText(
       'Ratchet keeps ticket text in this browser. It goes to Google’s Gemini API only when an answer, a double-check, an urgency check or a draft runs in the cloud, and the answer’s receipt says when. Your team’s data in Firestore holds names, roles, invite codes, the team policy and counts, never ticket text or answers.',
     );
-    await expect(page.locator('.privacy-updated')).toHaveText('Updated Nov 24, 2026.');
+    await expect(page.locator('.privacy-updated')).toHaveText('Updated Nov 28, 2026.');
 
     // P2: the table and its places, in order from this device outward, each with its dot or none.
     await expect(table(page)).toBeVisible();
