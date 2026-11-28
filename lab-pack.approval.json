@@ -1,0 +1,93 @@
+{
+  "format": "ratchet-lab-pack-approval",
+  "version": 1,
+  "approvedAt": "2026-11-28T19:03:38.869Z",
+  "decision": "publish",
+  "manifestSha256": "223a69fd2110534a1e56b1f382197363e3e13d22237e0eef75605bd5652c6105",
+  "files": [
+    {
+      "path": "lab-pack/digests.json",
+      "sha256": "ca81171042a6357d79633ba35c9cb8f9092fbbde304d995e2c426058b9cfc5c0"
+    },
+    {
+      "path": "lab-pack/frozen-30.json",
+      "sha256": "076825ffc7d076e639c96bcda62ed579aae80f69b3b3a67950d51eb75d0cc688"
+    },
+    {
+      "path": "lab-pack/manifest.json",
+      "sha256": "223a69fd2110534a1e56b1f382197363e3e13d22237e0eef75605bd5652c6105"
+    },
+    {
+      "path": "lab-pack/ratchet-tickets-300.json",
+      "sha256": "237eddf7710db6071ebc3fc52b005f24e8686a4f3e7a2a8d32e98c08264c469a"
+    },
+    {
+      "path": "lab-pack/run-cloud-progress.json",
+      "sha256": "ed91fa82999a5667cfc7ef634d096e41f68e3e2238263e2ec361378a90222c75"
+    },
+    {
+      "path": "lab-pack/run-cloud-records.jsonl",
+      "sha256": "40231af90dc7f0571d5695b283642e6aae6072c4b3cde70d2198886eec1431b7"
+    },
+    {
+      "path": "lab-pack/run-frozen-progress.json",
+      "sha256": "295cbd1e28ecf9b147042db233d6e0aaf2ab7cc30960282fc67a2ffd90f663d8"
+    },
+    {
+      "path": "lab-pack/run-frozen-records.jsonl",
+      "sha256": "eeaa1871c8b0d54261a78f55449ad1e03e367ea17357fd1ca36661b5285426c2"
+    },
+    {
+      "path": "lab-pack/run-inattentive-progress.json",
+      "sha256": "e618f9c3b35ee8c8e9351e754e1e5d0846c9efabc61b508d17ba2d2c8877ecab"
+    },
+    {
+      "path": "lab-pack/run-inattentive-records.jsonl",
+      "sha256": "074a352825611ad7d3a57b814fdc22119d7648c4bf1358c69c426492840bc1ea"
+    },
+    {
+      "path": "lab-pack/run-shuffled-progress.json",
+      "sha256": "3411cfec25c35cb9eb585b2bc101c675ea39cdafcc5076e9b58fc7a6680936a6"
+    },
+    {
+      "path": "lab-pack/run-shuffled-records.jsonl",
+      "sha256": "8737b0e8ba5726c2c60546d8063d0fa05f135cab429287afe22d247adf627d1f"
+    },
+    {
+      "path": "lab-pack/run-stream-progress.json",
+      "sha256": "72d0950042e2b459313a09d7fbdfc3a5855f6a3522b8254724fe655abfed555d"
+    },
+    {
+      "path": "lab-pack/run-stream-records.jsonl",
+      "sha256": "bc4b140dae7d3d681c5a2db8242736494568fcde8907d7197908c403d3db88e3"
+    },
+    {
+      "path": "lab-pack/run-stream-repeat-progress.json",
+      "sha256": "50a509f82e1bf5f876096677754908bd5bb85aff886cb83dbd057393e8004262"
+    },
+    {
+      "path": "lab-pack/run-stream-repeat-records.jsonl",
+      "sha256": "eff522299da9baf5d0d83a2844e84c7e991a256f5b48de60c13cfa39e6b2d331"
+    },
+    {
+      "path": "lab-pack/run-zeroshot-progress.json",
+      "sha256": "286bab26ea1439a4f01bf2c9a3d65cb5ef3701ba2a6e797cba85cf3c5be855ec"
+    },
+    {
+      "path": "lab-pack/run-zeroshot-records.jsonl",
+      "sha256": "8da539c09e6cb3a3175638e63145c93163994852a7b56e4786509422dbf64e71"
+    },
+    {
+      "path": "lab-pack/seed.json",
+      "sha256": "e0019a8763fe87d736f9b0d2dec5891892dddf21dc322d60156591d4a0271bfa"
+    },
+    {
+      "path": "lab-pack/stamps-end.json",
+      "sha256": "3d4a49da5fa8e1f966a9aaa4505dcb455b2c3720369b45403f079e272d9ea9dc"
+    },
+    {
+      "path": "lab-pack/stamps-start.json",
+      "sha256": "7fc3705c781afd9057cea9cf05155bcd9eff03b7b0c720fb9b9a20db14aa667b"
+    }
+  ]
+}
