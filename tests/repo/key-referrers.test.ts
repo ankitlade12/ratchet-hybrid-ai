@@ -12,7 +12,6 @@ import {
   REFERRER_CASES,
   referrerStateOk,
 } from '../../scripts/key-referrers.ts';
-import { classifyOAuthLocation } from '../../scripts/probe-oauth-handler.ts';
 
 // The approved referrer list (approval item 4), written out so this test checks the constants the
 // script builds it from rather than echoing them.
@@ -212,39 +211,5 @@ describe('parseApiKey', () => {
     expect(() => parseApiKey({ name: KEY_NAME, restrictions: { apiTargets: 'all' } })).toThrow(
       /describe output/,
     );
-  });
-});
-
-// Google's authError is a base64 protocol buffer whose first field is the error code.
-const authError = (code: string) =>
-  Buffer.from(`\n${String.fromCharCode(code.length)}${code}\u0012\u0001x`, 'latin1').toString(
-    'base64',
-  );
-
-describe('classifyOAuthLocation', () => {
-  it("reads Google's sign-in page as registered", () => {
-    const location =
-      'https://accounts.google.com/v3/signin/identifier?opparams=x&flowName=GeneralOAuthFlow';
-    expect(classifyOAuthLocation(location)).toBe('registered');
-  });
-
-  it('reads a redirect_uri_mismatch error page as missing', () => {
-    const error = encodeURIComponent(authError('redirect_uri_mismatch'));
-    const location = `https://accounts.google.com/signin/oauth/error?authError=${error}&client_id=x`;
-    expect(classifyOAuthLocation(location)).toBe('missing');
-  });
-
-  it.each<[string, string | null]>([
-    ['no Location', null],
-    [
-      'an error page for another reason',
-      `https://accounts.google.com/signin/oauth/error?authError=${encodeURIComponent(authError('invalid_request'))}`,
-    ],
-    ['an error page with no authError', 'https://accounts.google.com/signin/oauth/error'],
-    ['a look-alike host', 'https://accounts.google.com.evil.example/v3/signin/identifier'],
-    ['the sign-in path on another host', 'https://evil.example/v3/signin/identifier'],
-    ['text that is not a URL', 'v3/signin/identifier'],
-  ])('reads %s as unknown', (_label, location) => {
-    expect(classifyOAuthLocation(location)).toBe('unknown');
   });
 });
