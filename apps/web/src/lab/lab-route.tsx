@@ -9,7 +9,8 @@
 // Each replayed pair is kept in a result cache for the page's life, so a switch renders cached pairs
 // at once and replays only the rest; a switch or "Replay again" supersedes the replays in flight,
 // whose results never reach the view. When the replay data lists the published evaluation's digests,
-// each shown replay's fingerprint is compared with its own (E26 when one differs).
+// every replay the view shows, the held-out pairs and Always cloud's comparison included, has its
+// fingerprint compared with its own (E26 when one differs).
 //
 // Recorded mode imports no Firebase module. The lab never starts the Workspace runtime, the team
 // plane or the sign-in, never opens the agent's `ratchet` database, and writes nothing that outlasts
@@ -37,6 +38,7 @@ import { navLinks, type StripItem, surfaceHint } from '../workspace/strip-items.
 import { TermHelp } from '../workspace/term-help.tsx';
 import { ArmSheet } from './arm-sheet.tsx';
 import { createLabCache, type LabCache } from './lab-cache.ts';
+import { checkReplays } from './lab-check.ts';
 import { LabControls } from './lab-controls.tsx';
 import {
   type Arm,
@@ -415,27 +417,6 @@ function summaryOf(view: LabView, views: readonly ArmView[]): string | null {
   return [opening, ...rest].join(' ');
 }
 
-// Each shown arm's fingerprint against the published evaluation's (D-06): how many match and which
-// differ. An arm the digests don't list is not counted.
-function compareDigests(
-  digests: EvalDigests | null,
-  views: readonly ArmView[],
-): { matched: number; differs: string[] } {
-  if (digests === null) return { matched: 0, differs: [] };
-  let matched = 0;
-  const differs: string[] = [];
-  for (const item of views) {
-    if (item.pair.kind !== 'done') continue;
-    const published = digests.pairs.find(
-      (entry) => entry.policy === item.arm.policy && entry.run === item.arm.run,
-    );
-    if (published === undefined) continue;
-    if (published.events === item.pair.run.digest) matched += 1;
-    else differs.push(item.name);
-  }
-  return { matched, differs };
-}
-
 // The rows a finished arm prints, by id; R7 holds its skeleton until Always cloud's replay is known,
 // and R9 until the held-out pair is. A held-out pair that failed says so in R9 (E25).
 function rowsOf(view: LabView, item: ArmView, pairs: Readonly<Record<string, PairState>>) {
@@ -552,8 +533,7 @@ export function Lab() {
         return at === undefined || at.kind === 'waiting' || at.kind === 'running';
       }));
   const digests = pack.phase === 'ready' ? pack.digests : null;
-  const { matched, differs } = compareDigests(digests, views);
-  const failed = views.filter((item) => item.pair.kind === 'failed').map((item) => item.name);
+  const { matched, shown, differs, failed } = checkReplays({ digests, view, all, pairs });
   const runningPair = list.find((pair) => pairs[pairKey(pair)]?.kind === 'running');
   const runningState = runningPair === undefined ? undefined : pairs[pairKey(runningPair)];
   const status =
@@ -562,7 +542,7 @@ export function Lab() {
       : pack.phase === 'loading' || runningPair === undefined
         ? running
           ? STATUS_LOADING
-          : doneStatus({ failed, differs, matched })
+          : doneStatus({ failed, differs, matched, shown })
         : replayingStatus(
             runningPair.run === 'frozen'
               ? replayingHeldOut(POLICY_LABELS[runningPair.policy])
@@ -571,7 +551,9 @@ export function Lab() {
             runningState?.kind === 'running' ? runningState.total : 0,
           );
   const done = ready && !running;
-  const allMatch = done && differs.length === 0 && matched > 0 && failed.length === 0;
+  // Every replay the view shows matched: only then may the page say its numbers come from identical
+  // replays.
+  const allMatch = done && differs.length === 0 && failed.length === 0 && matched === shown;
   const summary = summaryOf(view, main);
   const baseline = doneReport(pairs[pairKey(BASELINE)]);
   const anyReport = views.map((item) => doneReport(item.pair)).find((report) => report !== null);

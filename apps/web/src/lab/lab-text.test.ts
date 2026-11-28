@@ -346,29 +346,42 @@ describe('the run views', () => {
 
 describe('the status line', () => {
   it('reads Done alone when the replay data lists no published digests', () => {
-    expect(doneStatus({ failed: [], differs: [], matched: 0 })).toBe('Done');
+    expect(doneStatus({ failed: [], differs: [], matched: 0, shown: 6 })).toBe('Done');
   });
 
-  it('counts the replays that match the published evaluation', () => {
-    expect(doneStatus({ failed: [], differs: [], matched: 3 })).toBe(
+  it('counts the replays that match the published evaluation, of all the view shows', () => {
+    expect(doneStatus({ failed: [], differs: [], matched: 6, shown: 6 })).toBe(
+      'Done · 6 of 6 replays match the published evaluation',
+    );
+    expect(doneStatus({ failed: [], differs: [], matched: 3, shown: 3 })).toBe(
       'Done · 3 of 3 replays match the published evaluation',
     );
-    expect(doneStatus({ failed: [], differs: [], matched: 1 })).toBe(
+    expect(doneStatus({ failed: [], differs: [], matched: 1, shown: 1 })).toBe(
       'Done · 1 replay matches the published evaluation',
     );
   });
 
-  it('names a replay that differs from the published evaluation', () => {
-    expect(doneStatus({ failed: [], differs: ['Ratchet'], matched: 2 })).toBe(
-      'Done · Ratchet differs from the published evaluation',
+  // A replay the digests don't list is never counted as matched, so the count says of how many.
+  it('says how many of the replays shown match when the digests list only some of them', () => {
+    expect(doneStatus({ failed: [], differs: [], matched: 3, shown: 6 })).toBe(
+      'Done · 3 of 6 replays match the published evaluation',
     );
-    expect(doneStatus({ failed: [], differs: ['Ratchet', 'Always cloud'], matched: 1 })).toBe(
-      'Done · Ratchet and Always cloud differ from the published evaluation',
+    expect(doneStatus({ failed: [], differs: [], matched: 1, shown: 6 })).toBe(
+      'Done · 1 of 6 replays match the published evaluation',
     );
   });
 
+  it('names a replay that differs from the published evaluation', () => {
+    expect(doneStatus({ failed: [], differs: ['Ratchet'], matched: 2, shown: 3 })).toBe(
+      'Done · Ratchet differs from the published evaluation',
+    );
+    expect(
+      doneStatus({ failed: [], differs: ['Ratchet', 'Always cloud'], matched: 1, shown: 3 }),
+    ).toBe('Done · Ratchet and Always cloud differ from the published evaluation');
+  });
+
   it('names a policy that couldn’t be replayed', () => {
-    expect(doneStatus({ failed: ['Always cloud'], differs: [], matched: 2 })).toBe(
+    expect(doneStatus({ failed: ['Always cloud'], differs: [], matched: 2, shown: 3 })).toBe(
       'Done · Always cloud couldn’t be replayed',
     );
   });

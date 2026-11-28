@@ -900,29 +900,32 @@ export function runSummary(
   return `On a second recording, ${name}’s local share was ${formatCount(lead.local)} of ${formatCount(lead.total)} tickets (${formatCount(reference.local)} on the first), with Nano matching ${formatCount(lead.triage.agree)} of ${formatCount(lead.triage.n)} final answers (${formatCount(reference.triage.agree)} of ${formatCount(reference.triage.n)}).`;
 }
 
-// "1 replay matches", "3 of 3 replays match" (§19.5).
-function matchCount(matched: number): string {
-  return matched === 1
+// "1 replay matches", "3 of 3 replays match" (§19.5), and "3 of 6 replays match" where the digests
+// list only some of the replays a view shows: a replay they don't list is never counted as matched.
+function matchCount(matched: number, shown: number = matched): string {
+  return matched === 1 && shown === 1
     ? '1 replay matches the published evaluation'
-    : `${formatCount(matched)} of ${formatCount(matched)} replays match the published evaluation`;
+    : `${formatCount(matched)} of ${formatCount(shown)} replays match the published evaluation`;
 }
 
 // The status line once every pair of the view has finished (§11 L1): a policy that couldn't be
 // replayed first (E25), then a replay that differs from the published evaluation (E26), then how many
-// match it, or "Done" alone when the replay data lists no published digests.
+// of the replays the view shows match it, or "Done" alone when the replay data lists none of them.
 export function doneStatus({
   failed,
   differs,
   matched,
+  shown,
 }: {
   failed: readonly string[];
   differs: readonly string[];
   matched: number;
+  shown: number;
 }): string {
   if (failed.length > 0) return `${STATUS_DONE} · ${joinAnd(failed)} couldn’t be replayed`;
   if (differs.length > 0)
     return `${STATUS_DONE} · ${joinAnd(differs)} ${differs.length === 1 ? 'differs' : 'differ'} from the published evaluation`;
-  if (matched > 0) return `${STATUS_DONE} · ${matchCount(matched)}`;
+  if (matched > 0) return `${STATUS_DONE} · ${matchCount(matched, shown)}`;
   return STATUS_DONE;
 }
 

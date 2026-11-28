@@ -235,7 +235,7 @@ test.describe('the replay lab, recorded mode', () => {
       ['Tickets', 'ratchet-tickets-300 and 30 held-out tickets, synthetic'],
       [
         'Checked',
-        'every file matches the published list; 3 of 3 replays match the published evaluation',
+        'every file matches the published list; 6 of 6 replays match the published evaluation',
       ],
     ]);
     await expect(method.locator('.lab-bases')).toContainText(

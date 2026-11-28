@@ -596,55 +596,151 @@ test.describe('the comparison’s honest states', () => {
     await expect(row(sheet(page, 'Ratchet'), 'R2')).toContainText('34.3% · 103 of 300');
   });
 
+  // Every replay the default view shows: the three arms, and the three held-out pairs their last rows
+  // read. The digests the lab is served for them are what Node's own replay gives, so a replay that
+  // went unchecked would show.
+  const DEFAULT_PAIRS = [
+    ['ratchet', 'stream'],
+    ['always-cloud', 'stream'],
+    ['firebase-default', 'zeroshot'],
+    ['ratchet', 'frozen'],
+    ['always-cloud', 'frozen'],
+    ['firebase-default', 'frozen'],
+  ] as const;
+
+  // A digests file listing the pairs at Node's digest for each, or at the one `changed` gives.
+  async function digestsFile(
+    pairs: readonly (readonly [PolicyName, RunName])[],
+    changed: Readonly<Record<string, string>> = {},
+  ): Promise<Uint8Array> {
+    const listed = await Promise.all(
+      pairs.map(async ([policy, run]) => ({
+        policy,
+        run,
+        events: changed[`${policy}|${run}`] ?? (await nodeDigest(recordings, policy, run)),
+        report: 'a'.repeat(64),
+      })),
+    );
+    return new TextEncoder().encode(
+      JSON.stringify({
+        format: 'ratchet-eval-digests',
+        version: 1,
+        sourceCommit: { head: 'test', dirty: false },
+        pairs: listed,
+        seed: { name: 'seed.json', sha256: 'b'.repeat(64) },
+      }),
+    );
+  }
+
   test('reads Done with the match count when every shown replay matches the published evaluation', async ({
     page,
   }) => {
-    const pairs = [
-      ['ratchet', 'stream'],
-      ['always-cloud', 'stream'],
-      ['firebase-default', 'zeroshot'],
-    ] as const;
-    const digests = {
-      format: 'ratchet-eval-digests',
-      version: 1,
-      sourceCommit: { head: 'test', dirty: false },
-      pairs: await Promise.all(
-        pairs.map(async ([policy, run]) => ({
-          policy,
-          run,
-          events: await nodeDigest(recordings, policy, run),
-          report: 'a'.repeat(64),
-        })),
-      ),
-      seed: { name: 'seed.json', sha256: 'b'.repeat(64) },
-    };
-    await serveFile(page, 'digests.json', new TextEncoder().encode(JSON.stringify(digests)));
+    await serveFile(page, 'digests.json', await digestsFile(DEFAULT_PAIRS));
     await page.goto(LAB);
     await expect(statusText(page)).toHaveText(
-      'Done · 3 of 3 replays match the published evaluation',
+      'Done · 6 of 6 replays match the published evaluation',
       { timeout: 90_000 },
     );
     await expect(
       page.getByRole('button', { name: 'What does matching the published evaluation mean?' }),
     ).toBeVisible();
     await expect(page.locator('.lab-provenance')).toContainText(
-      'every file matches the published list; 3 of 3 replays match the published evaluation',
+      'every file matches the published list; 6 of 6 replays match the published evaluation',
     );
     await expect(page.locator('.lab-notice')).toHaveCount(0);
   });
 
-  test('matches the published evaluation on the real pack', async ({ page }) => {
-    const manifest = (await (await page.request.get('/lab-pack/manifest.json')).json()) as Manifest;
-    test.skip(
-      !manifest.files.some((file) => file.name === 'digests.json'),
-      'no published digests in this build',
+  // The held-out pairs and Always cloud's comparison feed rows of every sheet, so they are checked
+  // like the arms; a replay the digests don't list is never counted as matched.
+  test('says how many of the shown replays match when the published digests list only some', async ({
+    page,
+  }) => {
+    await serveFile(page, 'digests.json', await digestsFile(DEFAULT_PAIRS.slice(0, 3)));
+    await page.goto(LAB);
+    await expect(statusText(page)).toHaveText(
+      'Done · 3 of 6 replays match the published evaluation',
+      { timeout: 90_000 },
+    );
+    // The page claims no identical replays when some of what it shows was not checked.
+    await expect(
+      page.getByRole('button', { name: 'What does matching the published evaluation mean?' }),
+    ).toHaveCount(0);
+    await expect(page.locator('.lab-provenance')).toContainText(
+      'every file matches the published list',
+    );
+    await expect(page.locator('.lab-provenance')).not.toContainText('replays match');
+    await expect(page.locator('.lab-notice')).toHaveCount(0);
+  });
+
+  test('a held-out replay that differs from the published evaluation shows E26 and keeps its numbers', async ({
+    page,
+  }) => {
+    await serveFile(
+      page,
+      'digests.json',
+      await digestsFile(DEFAULT_PAIRS, { 'ratchet|frozen': '0'.repeat(64) }),
     );
     await page.goto(LAB);
     await expect(statusText(page)).toHaveText(
-      'Done · 3 of 3 replays match the published evaluation',
+      'Done · Ratchet on the 30 held-out tickets differs from the published evaluation',
       { timeout: 90_000 },
     );
+    await expect(page.locator('.lab-notice')).toContainText(
+      'This replay differs from Ratchet’s published evaluation for Ratchet on the 30 held-out tickets. The numbers below come from this browser’s replay. Reload Ratchet to try again.',
+    );
+    await expect(
+      page.getByRole('button', { name: 'What does matching the published evaluation mean?' }),
+    ).toHaveCount(0);
+    await expect(row(sheet(page, 'Ratchet'), 'R9')).toContainText('Local share: 20 of 30');
   });
+
+  test('a run view checks Always cloud’s replay too, though no sheet there is Always cloud’s', async ({
+    page,
+  }) => {
+    const run = [
+      ['ratchet', 'shuffled'],
+      ['ratchet', 'stream'],
+      ['always-cloud', 'stream'],
+    ] as const;
+    await serveFile(
+      page,
+      'digests.json',
+      await digestsFile(run, { 'always-cloud|stream': '0'.repeat(64) }),
+    );
+    await page.goto(`${LAB}?run=shuffled`);
+    await expect(statusText(page)).toHaveText(
+      'Done · Always cloud differs from the published evaluation',
+      { timeout: 90_000 },
+    );
+    await expect(page.locator('.lab-notice')).toContainText(
+      'This replay differs from Ratchet’s published evaluation for Always cloud.',
+    );
+  });
+
+  // The real pack's digests list every replay each view shows, so each reads N of N.
+  for (const { name, query, shown } of [
+    { name: 'the default comparison', query: '', shown: 6 },
+    { name: 'the other 5 policies', query: '?all=1', shown: 15 },
+    { name: 'the shuffled order', query: '?run=shuffled', shown: 3 },
+    { name: 'the second recording', query: '?run=second', shown: 3 },
+  ]) {
+    test(`matches the published evaluation on the real pack: ${name}`, async ({ page }) => {
+      test.setTimeout(150_000);
+      const manifest = (await (
+        await page.request.get('/lab-pack/manifest.json')
+      ).json()) as Manifest;
+      test.skip(
+        !manifest.files.some((file) => file.name === 'digests.json'),
+        'no published digests in this build',
+      );
+      await page.goto(`${LAB}${query}`);
+      await expect(statusText(page)).toHaveText(
+        `Done · ${shown} of ${shown} replays match the published evaluation`,
+        { timeout: 120_000 },
+      );
+      await expect(page.locator('.lab-notice')).toHaveCount(0);
+    });
+  }
 });
 
 // ---- The lab is reachable and fits the panel (plan 05-05 Task 3; 05-UI-SPEC §7.2, §7.3, §8) ----
