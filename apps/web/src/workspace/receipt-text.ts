@@ -32,6 +32,9 @@ export type ReceiptInput = {
   adapterKind: 'live' | 'scripted' | null;
   // Nano's availability in this browser; null in fixture mode, where the ticket's record says it.
   availability: Availability | 'checking' | null;
+  // How many of the triage trust's scored outcomes are Ratchet's sample inbox's (D-26): 0 or absent
+  // when none are, and in fixture mode.
+  seeded?: number;
 };
 
 export type Line3 = {
@@ -39,8 +42,9 @@ export type Line3 = {
   whisker: TrustNumbers | null;
   text: string;
   tags: string[];
-  // The one "?" this line carries (UI-SPEC §9.13: its caution tag, else trust), or null.
-  help: 'trust' | 'unverified' | null;
+  // The one "?" this line carries (UI-SPEC §9.13: its caution tag, else seeded trust, else trust),
+  // or null.
+  help: 'trust' | 'unverified' | 'seeded' | null;
 };
 
 export type ReceiptLines = {
@@ -69,6 +73,10 @@ export const CAUTION_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 const NO_LINE3: Line3 = { whisker: null, text: '', tags: [], help: null };
+
+// The calm unit trust carries while any of its scored outcomes came from Ratchet's sample inbox (D-26,
+// UI-SPEC §13.5): after the trust unit, before the verification tags.
+export const SEEDED_TAG = 'seeded';
 
 // The kinds in W7b's fixed order, each once, except that drafts are counted after a Regenerate:
 // "triage, a double-check and an urgency check", "triage and 2 drafts".
@@ -227,11 +235,13 @@ function deviceTags({ view, online }: ReceiptInput): string[] {
   return tags;
 }
 
-// At most one "?" per line: the caution tag's when there is one, else trust's (UI-SPEC §9.13).
+// At most one "?" per line: the caution tag's when there is one, else seeded trust's, else trust's
+// (UI-SPEC §9.13, §13.5).
 function line3Help(text: string, tags: readonly string[]): Line3['help'] {
   if (tags.some((tag) => UNVERIFIED_TAGS.has(tag))) return 'unverified';
   if (tags.some((tag) => CAUTION_TAGS.has(tag))) return null;
-  return text === '' ? null : 'trust';
+  if (text === '') return null;
+  return tags.includes(SEEDED_TAG) ? 'seeded' : 'trust';
 }
 
 // W7c for a ticket with no answer.
@@ -264,7 +274,8 @@ function trustOrReason(input: ReceiptInput): Line3 {
     const trust = view.trustAtRouting;
     const whisker = trust === null ? null : trustNumbers(trust, policy.tau, policy.window);
     const text = whisker === null ? '' : trustText(whisker, policy.tau);
-    const tags = deviceAnswered(view) ? deviceTags(input) : [];
+    const seeded = text !== '' && (input.seeded ?? 0) > 0 ? [SEEDED_TAG] : [];
+    const tags = [...seeded, ...(deviceAnswered(view) ? deviceTags(input) : [])];
     return { whisker, text, tags, help: line3Help(text, tags) };
   }
   if (streaming) return NO_LINE3;

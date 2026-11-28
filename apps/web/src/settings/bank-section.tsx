@@ -19,6 +19,7 @@ import {
   readImportFile,
 } from '../app/bank-file-actions.ts';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import { readSeededTrust, type SeededTrust } from '../app/seed-label.ts';
 import { InlineConfirm } from '../workspace/inline-confirm.tsx';
 import { CATEGORY_LABELS } from '../workspace/labels.ts';
 import { announce } from '../workspace/live-regions.tsx';
@@ -47,11 +48,12 @@ import {
   bankCountLine,
   bankEmptyLine,
   bankRows,
+  bankRowTag,
   CLEAR_FAILED,
   CLEARED_STATUS,
   excludedReason,
+  sampleInboxLine,
   snippet,
-  sourceTag,
   usageLine,
 } from './settings-text.ts';
 import { useStoreRead } from './use-store-read.ts';
@@ -66,15 +68,19 @@ export type BankSectionProps = {
   onChanged(): void;
 };
 
-type Listing = Awaited<ReturnType<IdbExampleStore['listing']>>;
+// The bank and which of its examples are Ratchet's sample inbox's (D-26), read together.
+type Listing = Awaited<ReturnType<IdbExampleStore['listing']>> & { sample: SeededTrust | null };
 
 function BankRow({
   entry,
+  tag,
   byYou,
   runtime,
   onChanged,
 }: {
   entry: BankEntry;
+  // Where the answer came from, or "Sample inbox" for the sample inbox's own examples (§13.5).
+  tag: string;
   byYou: boolean;
   runtime: WorkspaceRuntime;
   onChanged(): void;
@@ -105,7 +111,7 @@ function BankRow({
         <span id={`${id}-what`} class="bank-row-category">
           {CATEGORY_LABELS[entry.output.category]}
         </span>
-        <span class="tag">{sourceTag(entry.source)}</span>
+        <span class="tag">{tag}</span>
         {entry.excluded && (
           <span class="bank-row-excluded">
             <span class="tag">Excluded</span>
@@ -182,11 +188,22 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
   const [pages, setPages] = useState(1);
   const bank = useStoreRead<Listing>(
     'example bank read',
-    runtime === null ? null : () => createIdbExampleStore(runtime.db).listing(),
+    runtime === null
+      ? null
+      : async () => {
+          const [listed, sample] = await Promise.all([
+            createIdbExampleStore(runtime.db).listing(),
+            readSeededTrust(runtime.db, runtime.versionKeys, runtime.policy.snapshot().window),
+          ]);
+          return { ...listed, sample };
+        },
     changes,
   );
   const listing = bank.value;
   const rows = listing === null ? [] : bankRows(listing.entries);
+  const sampleIds = listing?.sample?.exampleIds ?? null;
+  const sampleCount =
+    sampleIds === null ? 0 : rows.filter((entry) => sampleIds.has(entry.ticketId)).length;
   const excluded = rows.filter((entry) => entry.excluded).length;
   const empty = listing !== null && rows.length === 0;
   const shown = rows.slice(0, pages * BANK_PAGE);
@@ -273,12 +290,18 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
               ? bankEmptyLine(runtime.policy.snapshot().bankMinSize)
               : BANK_EXPLAINER}
           </p>
+          {listing.sample !== null && sampleCount > 0 && (
+            <p class="settings-line is-secondary">
+              {sampleInboxLine(listing.sample.loadedAt, sampleCount)}
+            </p>
+          )}
           {runtime !== null && shown.length > 0 && (
             <ul ref={list} class="bank-list" aria-label="Examples, newest first">
               {shown.map((entry) => (
                 <BankRow
                   key={entry.ticketId}
                   entry={entry}
+                  tag={bankRowTag(entry, sampleIds)}
                   byYou={listing.excludedByYou.has(entry.ticketId)}
                   runtime={runtime}
                   onChanged={onChanged}

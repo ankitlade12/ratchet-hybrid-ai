@@ -24,6 +24,9 @@ export type ExplainerProps = {
   online: boolean;
   // Fixture mode (no runtime): the example bank entries a live explainer would read.
   examples?: ReadonlyMap<string, BankEntry | undefined>;
+  // The sample inbox's share of the triage trust (D-26), as the receipt read it; absent or null when
+  // no sample inbox was loaded, and in fixture mode.
+  seeded?: ExplainInput['seeded'];
 };
 
 function Line({ line }: { line: ExplainLine }) {
@@ -64,7 +67,15 @@ function Block({ block }: { block: ExplainBlock }) {
   );
 }
 
-export function Explainer({ id, view, runtime, policy, online, examples }: ExplainerProps) {
+export function Explainer({
+  id,
+  view,
+  runtime,
+  policy,
+  online,
+  examples,
+  seeded = null,
+}: ExplainerProps) {
   const ids = view.retrieved?.exampleIds ?? [];
   const wanted = ids.join('\n');
   const [read, setRead] = useState<ExplainInput['examples']>(
@@ -96,6 +107,7 @@ export function Explainer({ id, view, runtime, policy, online, examples }: Expla
     online,
     examples: read,
     now: runtime?.clock.now() ?? view.createdAt,
+    seeded,
   });
   return (
     <div id={id} class="explainer">

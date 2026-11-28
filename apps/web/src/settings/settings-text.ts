@@ -14,6 +14,7 @@ import type { PolicyTag } from '../platform/policy-source.ts';
 import type { TeamRole } from '../team/team-service.ts';
 import {
   formatCount,
+  formatDay,
   formatNeeded,
   formatSeconds,
   modelDisplayName,
@@ -21,7 +22,7 @@ import {
 } from '../workspace/format.ts';
 import type { GlossaryTerm, GlossaryValues } from '../workspace/glossary.ts';
 import { CATEGORY_LABELS } from '../workspace/labels.ts';
-import { trustText } from '../workspace/receipt-text.ts';
+import { SEEDED_TAG, trustText } from '../workspace/receipt-text.ts';
 import type { TrustNumbers } from '../workspace/trust-numbers.ts';
 
 // S3, the example bank.
@@ -113,12 +114,51 @@ export function snippet(text: string): string {
 }
 
 // S2, trust on this device: each row reads as the receipt's trust does; drafts are "learning"
-// until trusted (§17.3).
-export function trustRowText(group: FieldGroup, numbers: TrustNumbers, tau: number): string {
+// until trusted (§17.3). Triage and urgency add the receipt's calm "· seeded" while the sample
+// inbox's outcomes count (D-26, §13.5); drafts are never seeded.
+export function trustRowText(
+  group: FieldGroup,
+  numbers: TrustNumbers,
+  tau: number,
+  seeded = false,
+): string {
   if (group === 'draft' && !numbers.trusted) {
     return `Nano’s drafts: learning (n=${formatCount(numbers.n)})`;
   }
-  return trustText(numbers, tau);
+  const text = trustText(numbers, tau);
+  return seeded && group !== 'draft' ? `${text} · ${SEEDED_TAG}` : text;
+}
+
+// Ratchet's sample inbox in Settings (D-26; UI-SPEC §12.1, §13.5). S3 tags its own examples
+// "Sample inbox" in place of their source and says when it was loaded; S2's note says how many
+// outcomes each group still counts from it, and that they leave the window.
+export const SAMPLE_INBOX_TAG = 'Sample inbox';
+
+export function bankRowTag(
+  entry: Pick<BankEntry, 'ticketId' | 'source'>,
+  sampleIds: ReadonlySet<string> | null,
+): string {
+  return sampleIds?.has(entry.ticketId) === true ? SAMPLE_INBOX_TAG : sourceTag(entry.source);
+}
+
+export function sampleInboxLine(loadedAt: number, count: number): string {
+  return `Includes Ratchet’s sample inbox, loaded ${formatDay(loadedAt)}: ${plural(count, 'example', 'examples')}.`;
+}
+
+type SeededCounts = Readonly<Record<'triage' | 'urgency', { seeded: number; n: number }>>;
+
+// Null once no group counts a seeded outcome: the label has cleared.
+export function seededNote(seeded: SeededCounts, loadedAt: number, window: number): string | null {
+  const groups = (['triage', 'urgency'] as const).filter((group) => seeded[group].seeded > 0);
+  const first = groups[0];
+  if (first === undefined) return null;
+  const parts = groups.map(
+    (group) =>
+      `${formatCount(seeded[group].seeded)} of ${plural(seeded[group].n, `${group} outcome`, `${group} outcomes`)}`,
+  );
+  const verb = groups.length === 1 && seeded[first].seeded === 1 ? 'comes' : 'come';
+  const last = formatCount(window);
+  return `Seeded: ${parts.join(' and ')} ${verb} from Ratchet’s sample inbox, loaded ${formatDay(loadedAt)}. Trust counts only its last ${last} outcomes, so after ${last} reviewed tickets that count toward trust, none of these remain.`;
 }
 
 export function demotedLine(categories: readonly Category[]): string | null {

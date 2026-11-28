@@ -62,6 +62,7 @@ export type RecordCardProps = {
     | 'stores'
     | 'versionKeys'
     | 'availability'
+    | 'db'
   > | null;
   interactive: boolean;
   // Why triage trust last restarted, for the practice meter's n=0 line (W10, W18).

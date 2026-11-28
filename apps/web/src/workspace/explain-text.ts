@@ -326,6 +326,9 @@ export type ExplainInput = {
   // The retrieved examples as the bank holds them now, by ticket ID (undefined: cleared since).
   examples: ReadonlyMap<string, BankEntry | undefined> | 'loading' | 'failed';
   now: number;
+  // How many of the triage trust's scored outcomes ({s} of {n}) are Ratchet's sample inbox's, and the
+  // computer they were earned on (D-26); absent or null when no sample inbox was loaded.
+  seeded?: { seeded: number; n: number; device: string } | null;
 };
 
 // A line as one string.
@@ -670,8 +673,16 @@ function urgencyBlock({ view, policy }: ExplainInput): ExplainBlock | null {
   return { id: 'urgency', heading: 'Urgency', lines: lines(sentence) };
 }
 
-// Block 7: the trust the route was decided on, and the rate line (D-22's samplesNeeded).
-function trustBlock({ view, policy }: ExplainInput): ExplainBlock | null {
+// The Trust block's seeded sentence (UI-SPEC §13.5): how many outcomes the sample inbox gave, where
+// they were earned, and when the last of them leaves the window.
+function seededSentence(seeded: { seeded: number; n: number; device: string }, window: number) {
+  const last = formatCount(window);
+  return `${formatCount(seeded.seeded)} of these ${formatCount(seeded.n)} outcomes are seeded from Ratchet’s sample inbox: Nano earned them in Ratchet’s recorded replay (${seeded.device}), not on this device. Trust counts only its last ${last} outcomes, so after ${last} reviewed tickets that count toward trust, none of these remain.`;
+}
+
+// Block 7: the trust the route was decided on, the seeded outcomes among it, and the rate line
+// (D-22's samplesNeeded).
+function trustBlock({ view, policy, seeded }: ExplainInput): ExplainBlock | null {
   const trust = view.trustAtRouting;
   if (trust === null) return null;
   const numbers = trustNumbers(trust, policy.tau, policy.window);
@@ -683,6 +694,7 @@ function trustBlock({ view, policy }: ExplainInput): ExplainBlock | null {
   const said = [
     `${first} Nano answers on its own when the low end reaches ${needed}. Only tickets whose similar past tickets agree on a category count toward trust.`,
   ];
+  if (seeded != null && seeded.seeded > 0) said.push(seededSentence(seeded, policy.window));
   if (numbers.n === 0) {
     said.push(`${plural(numbers.k0, 'match', 'matches')} in a row let Nano answer on its own.`);
   } else if (!numbers.trusted) {

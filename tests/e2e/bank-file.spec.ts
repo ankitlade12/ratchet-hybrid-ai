@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
+import { buildSeedFile, serializeBankFile } from '../../packages/router/src/bank-file/index.ts';
+import { versionKey } from '../../packages/router/src/core/version-key.ts';
 import { POLICY } from '../../packages/router/src/policy.ts';
 import { bankSize, expect, fakeNano, type NanoConfig, script, test } from './fixtures.ts';
 
@@ -458,4 +460,131 @@ test('a 2,000-example bank exports, and imports into a fresh browser with all 2,
     bank(there).getByText('2,000 examples on this device · 0 excluded', { exact: true }),
   ).toBeVisible();
   expect(await bankSize(there)).toBe(2000);
+});
+
+// Ratchet's sample inbox, as 05-04's builder will write it: recorded on Chrome 100 with this build's
+// cloud model and instructions, so the import re-keys its trust to this browser (D-24).
+function sampleInbox(): string {
+  const teacherModelId = POLICY.cloud_model_id.default;
+  const recorded = (group: 'triage' | 'urgency') =>
+    versionKey(group, {
+      teacherModelId,
+      groupHash: LOCK.groups[group].hash,
+      chromeMajor: '100',
+      browserBrand: 'Google Chrome',
+    });
+  const ring = (n: number) =>
+    Array.from({ length: n }, (_, index) => ({
+      ticketId: `R${String(index + 1).padStart(3, '0')}`,
+      category: 'damaged_item' as const,
+      agree: true,
+      at: index,
+    }));
+  const examples = ['R001', 'R002', 'R003'].map((ticketId, index) => ({
+    id: ticketId,
+    ticketId,
+    task: 'triage' as const,
+    inputText: `Kettle ${ticketId} arrived cracked\nHi, the kettle arrived cracked along the base.`,
+    output: {
+      category: 'damaged_item' as const,
+      urgency: 'medium' as const,
+      sentiment: 'negative' as const,
+      order_id: '',
+      product: 'kettle',
+      customer_name: '',
+      amount: '',
+    },
+    source: 'cloud' as const,
+    createdAt: index,
+    uses: 4,
+    agreeCount: 4,
+    disagreeCount: 0,
+    excluded: false,
+    version: recorded('triage'),
+  }));
+  const state = (n: number) => ({ ring: ring(n), byCategory: {}, demoted: [], streak: {} });
+  return serializeBankFile(
+    buildSeedFile(
+      {
+        examples,
+        trust: [
+          { group: 'triage', versionKey: recorded('triage'), state: state(13) },
+          { group: 'urgency', versionKey: recorded('urgency'), state: state(5) },
+        ],
+      },
+      {
+        device: 'Apple M4 Mac',
+        chrome: 'Google Chrome 100.0.0.0',
+        nano: '2025.8.8.1141',
+        nanoBase: 'v3Nano 2025.06.30.1229',
+        recorded: { start: '2026-11-21T22:30:00.000Z', end: '2026-11-22T02:08:12.796Z' },
+        recordedVersionKeys: { triage: recorded('triage'), urgency: recorded('urgency') },
+      },
+      '2026-11-22T02:08:12.796Z',
+    ),
+  );
+}
+
+// Settings shows trust rows only where on-device AI is available, so this case has the fake Nano.
+test.describe('with on-device AI available', () => {
+  test.use({ nano: { availability: 'available', chunks: [], delayMs: 0 } });
+
+  test('a sample inbox imports re-keyed, and Settings labels its trust and its examples as seeded', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'available', calls: [] });
+    await page.goto('/app/settings');
+    await expect(
+      bank(page).getByText('0 examples on this device · 0 excluded', { exact: true }),
+    ).toBeVisible();
+
+    await pick(page, 'ratchet-sample-inbox.json', sampleInbox());
+    const preview = page.getByRole('dialog', { name: 'Replace this device’s example bank?' });
+    await expect(preview).toBeVisible();
+    await expect(
+      preview.getByText(/^Trust comes from the file: triage .+ \(n=13\), urgency .+ \(n=5\)\.$/),
+    ).toBeVisible();
+    await preview.getByRole('button', { name: 'Replace the example bank' }).click();
+    await expect(
+      bank(page).getByText('Imported 3 examples. Trust came from the file (triage n=13).', {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    // S3: the sample inbox's line, and its rows tagged as its own, with this device's uses only.
+    await expect(
+      bank(page).getByText(
+        /^Includes Ratchet’s sample inbox, loaded [A-Z][a-z]{2} \d{1,2}, \d{4}: 3 examples\.$/,
+      ),
+    ).toBeVisible();
+    await expect(bank(page).locator('.bank-row .tag', { hasText: 'Sample inbox' })).toHaveCount(3);
+    await expect(bank(page).getByText('not used yet', { exact: true })).toHaveCount(3);
+
+    // S2: Triage and Urgency say seeded, Drafts don't, and the note says how many and until when.
+    const trust = page.getByRole('region', { name: 'Trust on this device' });
+    await expect(trust.locator('.trust-row-text').nth(0)).toHaveText(
+      /^practicing: \d+% of 90% \(n=13\) · seeded/,
+    );
+    await expect(trust.locator('.trust-row-text').nth(1)).toHaveText(
+      /^practicing: \d+% of 90% \(n=5\) · seeded/,
+    );
+    await expect(trust.locator('.trust-row-text').nth(2)).not.toContainText('seeded');
+    await expect(
+      trust.getByText(
+        /^Seeded: 13 of 13 triage outcomes and 5 of 5 urgency outcomes come from Ratchet’s sample inbox, loaded .+\. Trust counts only its last 200 outcomes, so after 200 reviewed tickets that count toward trust, none of these remain\.$/,
+      ),
+    ).toBeVisible();
+
+    // Clearing the bank clears the label with it.
+    await bank(page).getByRole('button', { name: 'Clear the example bank' }).click();
+    const clear = page.getByRole('dialog', { name: 'Clear the example bank?' });
+    await clear.getByRole('button', { name: 'Clear the example bank' }).click();
+    await expect(clear).toBeHidden();
+    await expect(
+      bank(page).getByText('Example bank cleared. Trust restarts at n=0.', { exact: true }),
+    ).toBeVisible();
+    await expect(bank(page).getByText(/^Includes Ratchet’s sample inbox/)).toHaveCount(0);
+    await expect(trust.getByText(/^Seeded:/)).toHaveCount(0);
+    await expect(trust.locator('.trust-row-text').nth(0)).not.toContainText('seeded');
+  });
 });

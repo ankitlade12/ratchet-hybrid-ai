@@ -11,6 +11,7 @@ const DATE_TIME = new Intl.DateTimeFormat('en-US', {
   hour: 'numeric',
   minute: '2-digit',
 });
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 // Newer ICU data puts a narrow no-break space before AM and PM; one plain space everywhere keeps the
 // strings the same in every browser and in tests.
 const SPACES = /[  ]/g;
@@ -62,6 +63,11 @@ function sameDay(a: Date, b: Date): boolean {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
+}
+
+// The day, in the agent's own time zone: "Nov 25, 2026".
+export function formatDay(at: number): string {
+  return DAY.format(new Date(at));
 }
 
 // "10:42 AM" on the same day as now, "Nov 20, 10:42 AM" on another day.

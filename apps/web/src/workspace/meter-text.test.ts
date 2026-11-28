@@ -316,3 +316,28 @@ describe('the per-ticket outcome line (W10)', () => {
     expect(meter(PRACTICING, { view, availability: 'unavailable' }).outcome).toBeNull();
   });
 });
+
+// Ratchet's sample inbox (D-26, UI-SPEC §13.5, §19.5): the meter counts its outcomes after the match
+// count, and the title's "?" explains seeded trust.
+describe('seeded trust in the meter (§13.5)', () => {
+  test('“{s} of them seeded” follows the match count, and the help is Seeded trust', () => {
+    const seeded = meter(snapshot(160, 7), { seeded: 167 });
+    expect(seeded.lines).toEqual([
+      'matched 160 of 167 · 167 of them seeded · trusted 93% (n=167) · trusted enough, but this ticket went to the cloud because Nano is still practicing',
+    ]);
+    expect(seeded.help).toBe('Seeded trust');
+  });
+
+  test('one seeded outcome reads “1 of them seeded”, and practicing trust says it too', () => {
+    expect(meter(snapshot(13, 0), { seeded: 1 }).lines).toEqual([
+      'matched 13 of 13 · 1 of them seeded · trust 84% of the 90% needed · about 8 more matches to go',
+    ]);
+  });
+
+  test('with none seeded the meter is as built, with the Trust help', () => {
+    const plain = meter(snapshot(160, 7), { seeded: 0 });
+    expect(plain.lines.join(' ')).not.toContain('seeded');
+    expect(plain.help).toBe('Trust');
+    expect(meter(snapshot(160, 7)).help).toBe('Trust');
+  });
+});

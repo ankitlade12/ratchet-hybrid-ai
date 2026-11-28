@@ -29,6 +29,9 @@ export type MeterInput = {
   resetCause?: string | null;
   // The ?surface= hint the page keeps on its links (§7); the tab's, none, by default.
   surface?: StripSurface;
+  // How many of the scored outcomes are Ratchet's sample inbox's (D-26): 0 or absent when none are,
+  // and in fixture mode.
+  seeded?: number;
 };
 
 export type MeterLines = {
@@ -40,6 +43,8 @@ export type MeterLines = {
   action: { label: string; href: string } | null;
   // How this ticket counted toward trust once it was reviewed, or null.
   outcome: string | null;
+  // The title's "?": Seeded trust while the trust it shows includes the sample inbox's outcomes.
+  help: 'Trust' | 'Seeded trust';
 };
 
 export const METER_TITLE = 'Nano’s practice on this device';
@@ -72,13 +77,21 @@ function toGo(k: number): string {
   return `about ${more} to go`;
 }
 
-function practiceLine(numbers: TrustNumbers, view: WorkspaceView, tau: number): string {
+// The match count, then "{s} of them seeded" while the sample inbox's outcomes count (§13.5, §19.5).
+function practiceLine(
+  numbers: TrustNumbers,
+  view: WorkspaceView,
+  tau: number,
+  seeded: number,
+): string {
+  const counted =
+    seeded > 0 ? `${matched(numbers)} · ${formatCount(seeded)} of them seeded` : matched(numbers);
   if (numbers.trusted) {
     const reason = view.routeReasons[0];
     const because = reason === undefined ? '' : ` because ${shortReason(reason, view, { tau })}`;
-    return `${matched(numbers)} · trusted ${numbers.low}% (n=${formatCount(numbers.n)}) · trusted enough, but this ticket went to the cloud${because}`;
+    return `${counted} · trusted ${numbers.low}% (n=${formatCount(numbers.n)}) · trusted enough, but this ticket went to the cloud${because}`;
   }
-  return `${matched(numbers)} · trust ${numbers.low}% of the ${formatNeeded(tau)} needed · ${toGo(numbers.k)}`;
+  return `${counted} · trust ${numbers.low}% of the ${formatNeeded(tau)} needed · ${toGo(numbers.k)}`;
 }
 
 // The answer's category, when trust keeps that category in the cloud for now.
@@ -123,6 +136,7 @@ function noPractice(line: string, action: MeterLines['action'] = null): MeterLin
     lines: [line],
     action,
     outcome: null,
+    help: 'Trust',
   };
 }
 
@@ -153,8 +167,17 @@ export function meterLines(input: MeterInput): MeterLines {
   }
   const outcome = outcomeLine(view);
   if (snapshot === null) {
-    return { title: METER_TITLE, whisker: null, demoted: false, lines: [], action: null, outcome };
+    return {
+      title: METER_TITLE,
+      whisker: null,
+      demoted: false,
+      lines: [],
+      action: null,
+      outcome,
+      help: 'Trust',
+    };
   }
+  const seeded = input.seeded ?? 0;
   const numbers = trustNumbers(snapshot, policy.tau, policy.window);
   const demoted = demotedCategory(input);
   const lines: string[] = [];
@@ -182,7 +205,7 @@ export function meterLines(input: MeterInput): MeterLines {
         `${CATEGORY_LABELS[demoted]} is in the cloud until Nano matches ${RECOVERY_STREAK} in a row.`,
       );
     }
-    lines.push(practiceLine(numbers, view, policy.tau));
+    lines.push(practiceLine(numbers, view, policy.tau, seeded));
   }
   return {
     title: METER_TITLE,
@@ -191,5 +214,6 @@ export function meterLines(input: MeterInput): MeterLines {
     lines,
     action: null,
     outcome,
+    help: seeded > 0 && numbers.n > 0 ? 'Seeded trust' : 'Trust',
   };
 }

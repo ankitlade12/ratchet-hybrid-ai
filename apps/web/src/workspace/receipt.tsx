@@ -7,11 +7,15 @@
 // "Explain this answer", a click on the receipt, or E opens tap-to-explain inline below it; on a
 // cloud answer the practice meter follows. Text renders through Preact text nodes only.
 // Fixture-safe: types from the router and the runtime, values only from dependency-free modules;
-// with interactive false it holds no focusable control.
+// with interactive false it holds no focusable control. With a runtime it reads the seeded state
+// (D-26) through a lazy import, so the front door's fixtures never load the store, and says
+// "seeded" on line 3, in the meter and in the explainer while the sample inbox's outcomes count.
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useRef } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
+import type { SeededTrust } from '../app/seed-label.ts';
 import { online } from '../platform/connectivity.ts';
+import { reportFailure } from '../platform/errors.ts';
 import { recordPolicy } from './explain-text.ts';
 import { Explainer } from './explainer.tsx';
 import { formatCount, formatNeeded } from './format.ts';
@@ -30,7 +34,7 @@ export type ReceiptProps = {
   view: WorkspaceView;
   runtime: Pick<
     WorkspaceRuntime,
-    'adapterKind' | 'policy' | 'stores' | 'versionKeys' | 'availability' | 'clock'
+    'adapterKind' | 'policy' | 'stores' | 'versionKeys' | 'availability' | 'clock' | 'db'
   > | null;
   explainerOpen: boolean;
   onToggleExplainer: () => void;
@@ -96,6 +100,30 @@ function Words({ segments, help }: { segments: Segment[]; help: ComponentChildre
   );
 }
 
+// The seeded state (D-26), read on mount and again whenever this ticket's trust changes, as the
+// meter reads trust; null in fixture mode, with no sample inbox, or until it is read.
+function useSeededTrust(runtime: ReceiptProps['runtime'], changed: unknown): SeededTrust | null {
+  const [seeded, setSeeded] = useState<SeededTrust | null>(null);
+  useEffect(() => {
+    if (runtime === null) return;
+    let current = true;
+    import('../app/seed-label.ts')
+      .then(({ readSeededTrust }) =>
+        readSeededTrust(runtime.db, runtime.versionKeys, runtime.policy.snapshot().window),
+      )
+      .then(
+        (next) => {
+          if (current) setSeeded(next);
+        },
+        (error: unknown) => reportFailure('seeded trust read', error),
+      );
+    return () => {
+      current = false;
+    };
+  }, [runtime, changed]);
+  return seeded;
+}
+
 function Chevron() {
   return (
     <svg class="chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -118,12 +146,14 @@ export function Receipt({
   const policy = recordPolicy(runtime?.policy.snapshot() ?? null);
   // Queued cloud work waits for the connection as it is now; a fixture uses its own record.
   const connected = live ? online.value : view.online;
+  const seeded = useSeededTrust(runtime, view.trust.triage);
   const lines = receiptLines({
     view,
     policy,
     online: connected,
     adapterKind: runtime?.adapterKind ?? null,
     availability: runtime?.availability.value ?? null,
+    seeded: seeded?.triage.seeded ?? 0,
   });
   const { line1, line2, line3 } = lines;
   const sentence = receiptSentence(lines);
@@ -178,7 +208,9 @@ export function Receipt({
   const line3Help =
     line3.help === null ? null : (
       <TermHelp
-        term={line3.help === 'trust' ? 'Trust' : 'Unverified'}
+        term={
+          line3.help === 'trust' ? 'Trust' : line3.help === 'seeded' ? 'Seeded trust' : 'Unverified'
+        }
         values={values}
         interactive={live}
       />
@@ -251,6 +283,7 @@ export function Receipt({
           runtime={runtime}
           policy={policy}
           online={connected}
+          seeded={seeded === null ? null : { ...seeded.triage, device: seeded.device }}
         />
       )}
       {meter && view.answer?.source === 'in_cloud' && (
@@ -260,6 +293,7 @@ export function Receipt({
           snapshot={view.trust.triage ?? view.trustAtRouting}
           interactive={interactive}
           resetCause={resetCause}
+          seeded={seeded?.triage.seeded ?? 0}
         />
       )}
     </>

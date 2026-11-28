@@ -502,3 +502,40 @@ describe('Local only turned on mid-ticket (W14, R15)', () => {
     expect(localOnlyNote(deviceVerified(), now)).toBeNull();
   });
 });
+
+// Ratchet's sample inbox (D-26, UI-SPEC §13.5): trust that includes its outcomes says so on line 3,
+// as the calm unit "seeded" after the trust unit and before the verification tags.
+describe('seeded trust on line 3 (§13.5)', () => {
+  const SEEDED_TRUST = snapshot(160, 7);
+
+  test('reads “trusted 93% (n=167) · seeded · verified”, and so does its spoken form', () => {
+    const receipt = lines(deviceVerified(SEEDED_TRUST), { seeded: 167 });
+    expect(line3Text(receipt.line3)).toBe('trusted 93% (n=167) · seeded · verified');
+    expect(receipt.line3.tags).toEqual(['seeded', 'verified']);
+    expect(receiptSentence(receipt)).toContain(
+      'Trusted 93 percent from 167 tickets, seeded, verified.',
+    );
+  });
+
+  test('its “?” explains Seeded trust, unless a caution tag claims it', () => {
+    expect(lines(deviceVerified(SEEDED_TRUST), { seeded: 167 }).line3.help).toBe('seeded');
+    expect(lines(STATES.R6.view, { seeded: 5 }).line3.help).toBe('unverified');
+    const changed = lines(doubleChecked('changed'), { seeded: 5 });
+    expect(changed.line3.tags).toEqual(['seeded', 'changed after review']);
+    expect(changed.line3.help).toBeNull();
+  });
+
+  test('with no seeded outcome in the window, or in a fixture, line 3 is as built', () => {
+    expect(line3Text(lines(deviceVerified(SEEDED_TRUST), { seeded: 0 }).line3)).toBe(
+      'trusted 93% (n=167) · verified',
+    );
+    expect(line3Text(lines(deviceVerified(SEEDED_TRUST)).line3)).toBe(
+      'trusted 93% (n=167) · verified',
+    );
+    expect(lines(deviceVerified(SEEDED_TRUST)).line3.help).toBe('trust');
+  });
+
+  test('a cloud answer’s line 3 says why the cloud answered, with no trust to label', () => {
+    expect(lines(cloudAnswered(), { seeded: 167 }).line3.tags).toEqual([]);
+  });
+});

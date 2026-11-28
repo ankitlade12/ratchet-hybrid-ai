@@ -7,6 +7,7 @@ import {
   bankCountLine,
   bankEmptyLine,
   bankRows,
+  bankRowTag,
   CHANGE_TEAM_POLICY,
   changePolicyHref,
   clearDialogBody,
@@ -16,6 +17,9 @@ import {
   POLICY_FOOTER,
   policyFooter,
   policySentences,
+  SAMPLE_INBOX_TAG,
+  sampleInboxLine,
+  seededNote,
   snippet,
   sourceTag,
   trustRowText,
@@ -327,5 +331,73 @@ describe('how Ratchet decides (S5; D-37)', () => {
         .join('\n');
       expect(text).not.toMatch(/gemini-\d|\bLOW\b|thinking|day0|p2-2026|prompt/i);
     }
+  });
+});
+
+// Ratchet's sample inbox in Settings (D-26, UI-SPEC §12.1, §13.5): S2's rows and note, S3's tags
+// and its line.
+describe('seeded trust in Settings (§13.5)', () => {
+  const tau = 0.9;
+  const at = new Date(2026, 10, 25, 10, 0).getTime();
+  const seededNumbers = trustNumbers({ n: 167, agree: 160, bound: 0.9309 }, tau, 200);
+
+  test('S2: Triage and Urgency add “· seeded”; Drafts are never seeded', () => {
+    expect(trustRowText('triage', seededNumbers, tau, true)).toBe('trusted 93% (n=167) · seeded');
+    expect(trustRowText('urgency', seededNumbers, tau, false)).toBe('trusted 93% (n=167)');
+    expect(
+      trustRowText('draft', trustNumbers({ n: 4, agree: 4, bound: 0.6 }, tau, 200), tau, true),
+    ).toBe('Nano’s drafts: learning (n=4)');
+  });
+
+  test('S2’s note names both groups, the day it was loaded and the window', () => {
+    expect(
+      seededNote({ triage: { seeded: 167, n: 167 }, urgency: { seeded: 131, n: 131 } }, at, 200),
+    ).toBe(
+      'Seeded: 167 of 167 triage outcomes and 131 of 131 urgency outcomes come from Ratchet’s sample inbox, loaded Nov 25, 2026. Trust counts only its last 200 outcomes, so after 200 reviewed tickets that count toward trust, none of these remain.',
+    );
+  });
+
+  test('S2’s note names only the groups still seeded, and is gone once none are', () => {
+    expect(
+      seededNote({ triage: { seeded: 0, n: 200 }, urgency: { seeded: 1, n: 131 } }, at, 200),
+    ).toBe(
+      'Seeded: 1 of 131 urgency outcomes comes from Ratchet’s sample inbox, loaded Nov 25, 2026. Trust counts only its last 200 outcomes, so after 200 reviewed tickets that count toward trust, none of these remain.',
+    );
+    expect(
+      seededNote({ triage: { seeded: 0, n: 200 }, urgency: { seeded: 0, n: 131 } }, at, 200),
+    ).toBeNull();
+  });
+
+  test('S3: the sample inbox’s rows carry “Sample inbox” in place of their source tag', () => {
+    const row = bankEntryFor({
+      ticketId: 'R001',
+      cleaned: 'Kettle arrived cracked.',
+      label: {
+        category: 'damaged_item',
+        urgency: 'medium',
+        sentiment: 'negative',
+        order_id: '',
+        product: '',
+        customer_name: '',
+        amount: '',
+      },
+      source: 'cloud',
+      version: 'v1',
+      flagged: false,
+      at: 10,
+    });
+    expect(SAMPLE_INBOX_TAG).toBe('Sample inbox');
+    expect(bankRowTag(row, new Set(['R001']))).toBe('Sample inbox');
+    expect(bankRowTag(row, new Set(['R002']))).toBe('Cloud answer');
+    expect(bankRowTag(row, null)).toBe('Cloud answer');
+  });
+
+  test('S3: the line says when the sample inbox was loaded and how many of its examples are here', () => {
+    expect(sampleInboxLine(at, 300)).toBe(
+      'Includes Ratchet’s sample inbox, loaded Nov 25, 2026: 300 examples.',
+    );
+    expect(sampleInboxLine(at, 1)).toBe(
+      'Includes Ratchet’s sample inbox, loaded Nov 25, 2026: 1 example.',
+    );
   });
 });

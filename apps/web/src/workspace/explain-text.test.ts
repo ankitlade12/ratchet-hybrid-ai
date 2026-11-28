@@ -816,3 +816,27 @@ describe('the glossary (UI-SPEC §9.13)', () => {
     }
   });
 });
+
+// Ratchet's sample inbox (D-26, UI-SPEC §13.5): the Trust block says how much of its trust is
+// seeded, where those outcomes were earned, and when they leave the window.
+describe('seeded trust in the explainer (§13.5)', () => {
+  test('the Trust block names the seeded outcomes and the computer they came from', () => {
+    const blocks = explain(deviceVerified(snapshot(160, 7)), {
+      seeded: { seeded: 167, n: 167, device: 'Apple M4 Mac' },
+    });
+    const trust = linesOf(blocks, 'trust');
+    expect(trust).toHaveLength(2);
+    expect(trust[0]).toMatch(/^Trust 93% is the low end of the likely range .+ \(n=167\)\./);
+    expect(trust[1]).toBe(
+      '167 of these 167 outcomes are seeded from Ratchet’s sample inbox: Nano earned them in Ratchet’s recorded replay (Apple M4 Mac), not on this device. Trust counts only its last 200 outcomes, so after 200 reviewed tickets that count toward trust, none of these remain.',
+    );
+  });
+
+  test('says nothing of the sample inbox once none of the outcomes are seeded', () => {
+    const blocks = explain(deviceVerified(snapshot(160, 7)), {
+      seeded: { seeded: 0, n: 200, device: 'Apple M4 Mac' },
+    });
+    expect(linesOf(blocks, 'trust').join(' ')).not.toContain('seeded');
+    expect(linesOf(explain(deviceVerified(snapshot(160, 7))), 'trust')).toHaveLength(1);
+  });
+});

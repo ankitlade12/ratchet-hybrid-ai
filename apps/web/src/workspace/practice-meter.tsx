@@ -9,7 +9,7 @@ import { useEffect, useId, useState } from 'preact/hooks';
 import type { WorkspaceRuntime } from '../app/runtime.ts';
 import { reportFailure } from '../platform/errors.ts';
 import { recordPolicy } from './explain-text.ts';
-import { formatNeeded } from './format.ts';
+import { formatCount, formatNeeded } from './format.ts';
 import { meterLines } from './meter-text.ts';
 import { surfaceHint } from './strip-items.ts';
 import { TermHelp } from './term-help.tsx';
@@ -28,6 +28,9 @@ export type PracticeMeterProps = {
   interactive: boolean;
   // Why triage trust last restarted, in W18's short form, for the n=0 line (W10).
   resetCause?: string | null;
+  // How many of the scored outcomes are Ratchet's sample inbox's (D-26), as the receipt read them;
+  // 0 or absent when none are, and in fixture mode.
+  seeded?: number;
 };
 
 export function PracticeMeter({
@@ -36,6 +39,7 @@ export function PracticeMeter({
   snapshot,
   interactive,
   resetCause = null,
+  seeded = 0,
 }: PracticeMeterProps) {
   const titleId = useId();
   const [live, setLive] = useState<TrustSnapshot | null>(null);
@@ -69,6 +73,7 @@ export function PracticeMeter({
     // Its "Set up on-device AI" link keeps the panel's hint (§7; code review B WR-13); a fixture
     // draws no link.
     surface: interactive ? surfaceHint(location.search) : 'tab',
+    seeded,
   });
   const loading = meter.lines.length === 0;
   return (
@@ -80,8 +85,8 @@ export function PracticeMeter({
       <p class="meter-title">
         <span id={titleId}>{meter.title}</span>
         <TermHelp
-          term="Trust"
-          values={{ needed: formatNeeded(policy.tau) }}
+          term={meter.help}
+          values={{ needed: formatNeeded(policy.tau), window: formatCount(policy.window) }}
           interactive={interactive}
         />
       </p>

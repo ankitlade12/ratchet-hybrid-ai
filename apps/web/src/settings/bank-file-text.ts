@@ -17,7 +17,7 @@ import {
 } from '@ratchet/router/bank-file';
 import type { ImportPreview } from '../app/bank-file-actions.ts';
 import type { Surface } from '../platform/embed.ts';
-import { formatCount, modelDisplayName, plural } from '../workspace/format.ts';
+import { formatCount, formatDay, modelDisplayName, plural } from '../workspace/format.ts';
 import { trustText } from '../workspace/receipt-text.ts';
 import { trustNumbers } from '../workspace/trust-numbers.ts';
 
@@ -169,12 +169,10 @@ export function importedStatus(
     : `${lead} Trust restarts at n=0.`;
 }
 
-const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-
 // The day a file was exported, in the agent's own time zone ("Nov 25, 2026"), for the preview.
 export function exportedOn(exportedAt: string): string {
-  const when = new Date(exportedAt);
-  return Number.isNaN(when.getTime()) ? 'on an unknown date' : DAY.format(when);
+  const when = new Date(exportedAt).getTime();
+  return Number.isNaN(when) ? 'on an unknown date' : formatDay(when);
 }
 
 // The parts of a version key, in the fixed order the preview names them in.
