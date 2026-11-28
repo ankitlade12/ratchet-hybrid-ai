@@ -149,11 +149,12 @@ test.describe('the tracer: a lead creates a team and an agent joins it with the 
 
     const joined = await teamStore(agent);
     expect(joined.user).toEqual({ uid: AGENT_UID, isAnonymous: false, displayName: 'Maya Okafor' });
-    expect(joined.docs[`teams/${teamId}/members/${AGENT_UID}`]).toMatchObject({
-      role: 'agent',
-      name: 'Maya',
-      inviteCode: code,
-    });
+    // The member document every member reads holds no code; the code is in the joins document only
+    // the agent and the lead can read (A-WR-01).
+    const member = joined.docs[`teams/${teamId}/members/${AGENT_UID}`];
+    expect(member).toMatchObject({ role: 'agent', name: 'Maya' });
+    expect(Object.keys(member ?? {}).sort()).toEqual(['joinedAt', 'name', 'role']);
+    expect(joined.docs[`teams/${teamId}/joins/${AGENT_UID}`]).toEqual({ inviteCode: code });
     expect(joined.docs[`users/${AGENT_UID}`]).toMatchObject({ teamId });
     // Team data never holds an email (D-11): no field anywhere looks like one.
     expect(JSON.stringify(joined.docs)).not.toMatch(/@/);
@@ -162,7 +163,8 @@ test.describe('the tracer: a lead creates a team and an agent joins it with the 
 });
 
 // A team as the tracer leaves it, seeded straight into the scripted store: Dana leads Northwind
-// support, Maya joined with CODE yesterday, and an older code expired two days ago.
+// support, Maya joined with CODE yesterday (her joins document holds it, A-WR-01), and an older code
+// expired two days ago.
 const DAY = 86_400_000;
 const LEAD_UID = 'leadUid'.padEnd(28, '0');
 const TEAM_ID = 'TeamAutoId0000000001';
@@ -211,8 +213,8 @@ function seededTeam(): NonNullable<TeamScript['docs']> {
       role: 'agent',
       joinedAt: now - DAY,
       name: 'Maya',
-      inviteCode: CODE,
     },
+    [`teams/${TEAM_ID}/joins/${AGENT_UID}`]: { inviteCode: CODE },
     [`invites/${CODE}`]: {
       teamId: TEAM_ID,
       teamName: 'Northwind support',
@@ -266,6 +268,7 @@ test.describe('managing the team (T7, T8, TEAM-02)', () => {
     await expect(members.getByText('1 member, including you.', { exact: true })).toBeVisible();
     const docs = await teamDocs(page);
     expect(docs[`teams/${TEAM_ID}/members/${AGENT_UID}`]).toBeUndefined();
+    expect(docs[`teams/${TEAM_ID}/joins/${AGENT_UID}`]).toBeUndefined();
     expect(docs[`invites/${CODE}`]).toBeUndefined();
   });
 
@@ -337,6 +340,7 @@ test.describe('managing the team (T7, T8, TEAM-02)', () => {
     await expect(page.locator('legend', { hasText: 'Create or join a team' })).toBeFocused();
     const docs = await teamDocs(page);
     expect(docs[`teams/${TEAM_ID}/members/${AGENT_UID}`]).toBeUndefined();
+    expect(docs[`teams/${TEAM_ID}/joins/${AGENT_UID}`]).toBeUndefined();
     expect(docs[`users/${AGENT_UID}`]).toMatchObject({ teamId: AGENT_UID });
   });
 });

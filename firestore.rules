@@ -16,6 +16,7 @@ service cloud.firestore {
     }
     function teamPath(t) { return /databases/$(database)/documents/teams/$(t); }
     function memberPath(t, u) { return /databases/$(database)/documents/teams/$(t)/members/$(u); }
+    function joinPath(t, u) { return /databases/$(database)/documents/teams/$(t)/joins/$(u); }
     function invitePath(c) { return /databases/$(database)/documents/invites/$(c); }
     function isMember(t) { return signedIn() && exists(memberPath(t, uid())); }
     function leadOf(t) { return signedIn() && get(memberPath(t, uid())).data.role == 'lead'; }
@@ -232,6 +233,10 @@ service cloud.firestore {
       let inv = get(invitePath(code)).data;
       return inv.teamId == t && request.time < inv.createdAt + duration.value(7, 'd');
     }
+    // An agent's join: the code in the joins document written in the same batch is still valid.
+    function agentCodeOk(t) {
+      return inviteOk(t, getAfter(joinPath(t, uid())).data.inviteCode);
+    }
 
     // The current-team pointer: the user's own, holding only an ID shape (their own uid for the
     // sandbox, or a real team's 20-character ID), never anything that could carry text.
@@ -262,30 +267,48 @@ service cloud.firestore {
       allow update, delete: if false;
 
       match /members/{m} {
-        // Members read whole member documents: names, roles, when each joined and with which code.
+        // Members read whole member documents: names, roles and when each joined. The code an agent
+        // joined with is not here; it is in joins/{uid} below.
         allow read: if isMember(t);
         // Self only: the lead only in the batch that creates the team (the team must not exist
         // before the batch and must name this user as its creator after it), and an agent only
-        // after a Google sign-in, with a code of this team that is still valid (D-10). No one can
-        // update a membership, so no one can grant a role, their own included.
+        // after a Google sign-in, in the batch that writes its joins document with a code of this
+        // team that is still valid (D-10). No one can update a membership, so no one can grant a
+        // role, their own included.
         allow create: if signedIn() && m == uid()
+          && request.resource.data.keys().hasOnly(['role', 'joinedAt', 'name'])
+          && request.resource.data.keys().hasAll(['role', 'joinedAt', 'name'])
           && request.resource.data.joinedAt == request.time
           && nameOk(request.resource.data.name, 40)
-          && ((request.resource.data.keys().hasOnly(['role', 'joinedAt', 'name'])
-               && request.resource.data.keys().hasAll(['role', 'joinedAt', 'name'])
-               && request.resource.data.role == 'lead'
+          && ((request.resource.data.role == 'lead'
                && !exists(teamPath(t))
                && getAfter(teamPath(t)).data.createdBy == uid())
-           || (request.resource.data.keys().hasOnly(['role', 'joinedAt', 'name', 'inviteCode'])
-               && request.resource.data.keys().hasAll(['role', 'joinedAt', 'name', 'inviteCode'])
-               && request.resource.data.role == 'agent'
+           || (request.resource.data.role == 'agent'
                && isGoogle()
-               && request.resource.data.inviteCode is string
-               && inviteOk(t, request.resource.data.inviteCode)));
+               && agentCodeOk(t)));
         allow update: if false;
         // An agent leaves, or the lead removes an agent (D-12). Nobody removes a lead, so a lead
         // cannot leave its own team in v1.
         allow delete: if signedIn() && resource.data.role == 'agent' && (m == uid() || leadOf(t));
+      }
+
+      // The code each agent joined with (review A-WR-01): only that agent and the lead may read it,
+      // and only the lead may list them, so teammates never see each other's codes. A member
+      // document and its joins document are only ever created together (getAfter on both sides,
+      // the member side through agentCodeOk), so a code can't be attached later; and a joins
+      // document goes only with its membership, so the lead's "Also revoke their invite" knows it.
+      match /joins/{m} {
+        allow get: if signedIn() && (m == uid() || leadOf(t));
+        allow list: if leadOf(t);
+        allow create: if isGoogle() && m == uid()
+          && request.resource.data.keys().hasOnly(['inviteCode'])
+          && request.resource.data.keys().hasAll(['inviteCode'])
+          && request.resource.data.inviteCode is string
+          && inviteOk(t, request.resource.data.inviteCode)
+          && !exists(memberPath(t, uid()))
+          && getAfter(memberPath(t, uid())).data.role == 'agent';
+        allow update: if false;
+        allow delete: if signedIn() && (m == uid() || leadOf(t)) && !existsAfter(memberPath(t, m));
       }
 
       // The team's policy (D-31, D-32): written by its lead within POLICY's bounds (policyOk, in the

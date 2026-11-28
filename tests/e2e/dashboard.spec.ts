@@ -78,8 +78,9 @@ function northwind(): NonNullable<TeamScript['docs']> {
       role: 'agent',
       joinedAt: NOW - 4 * DAY,
       name: 'Maya',
-      inviteCode: '7K3M9QXR2B5T8VWZ',
     },
+    // The code Maya joined with, readable only by her and the lead (A-WR-01).
+    [`teams/${TEAM_ID}/joins/${MAYA_UID}`]: { inviteCode: '7K3M9QXR2B5T8VWZ' },
     [`teams/${MAYA_UID}`]: {
       name: 'Sandbox',
       createdBy: MAYA_UID,

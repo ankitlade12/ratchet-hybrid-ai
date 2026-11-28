@@ -297,8 +297,9 @@ function sandbox(
   return docs;
 }
 
-// Northwind support as plan 04-03 leaves it: Dana leads it, Maya joined yesterday with CODE, an older
-// code expired two days ago, and each keeps a sandbox of their own.
+// Northwind support as plan 04-03 leaves it: Dana leads it, Maya joined yesterday with CODE (her
+// joins document holds it, A-WR-01), an older code expired two days ago, and each keeps a sandbox of
+// their own.
 function northwind(
   options: {
     teamName?: string;
@@ -326,8 +327,8 @@ function northwind(
       role: 'agent',
       joinedAt: NOW - DAY,
       name: options.agentName ?? 'Maya',
-      inviteCode: CODE,
     },
+    [`teams/${TEAM_ID}/joins/${MAYA_UID}`]: { inviteCode: CODE },
     [`invites/${CODE}`]: {
       teamId: TEAM_ID,
       teamName: options.teamName ?? 'Northwind support',

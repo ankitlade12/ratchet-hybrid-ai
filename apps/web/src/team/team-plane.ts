@@ -16,7 +16,13 @@ import { computed, effect, type ReadonlySignal, signal } from '@preact/signals';
 import type { IDBPDatabase } from 'idb';
 import type { RatchetDB } from '../adapters/idb-schema.ts';
 import type { TeamShell } from '../app/shell-state.ts';
-import { PortError, portCode, SERVER_TIME, type TeamDataPort } from '../platform/data-port.ts';
+import {
+  type DocEntry,
+  PortError,
+  portCode,
+  SERVER_TIME,
+  type TeamDataPort,
+} from '../platform/data-port.ts';
 import {
   ANON_MARKER_KEY,
   type AnonMarker,
@@ -35,6 +41,7 @@ import {
   ensureSandbox,
   INVITES,
   invitesOf,
+  joinsPath,
   leaveTeam as leaveTeamBatch,
   memberPath,
   membersPath,
@@ -50,6 +57,7 @@ import {
   type TeamInvite,
   type TeamMember,
   userPath,
+  withJoinCodes,
 } from './team-service.ts';
 
 export type { CurrentTeam, StoredTeam } from './team-service.ts';
@@ -74,7 +82,8 @@ export type ListState<T> =
   | { kind: 'ready'; items: readonly T[] }
   | { kind: 'failed'; code: string };
 
-// The current real team's lists (T7, T8): its members, and for its lead its invites.
+// The current real team's lists (T7, T8): its members, and for its lead its invites and the code
+// each agent joined with.
 export type TeamState = {
   teamId: string | null;
   members: ListState<TeamMember>;
@@ -507,6 +516,16 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
       const set = (part: Partial<TeamState>) => {
         teamState.value = { ...teamState.peek(), ...part };
       };
+      // The lead's view adds each agent's code from the joins listing, which only the lead may read
+      // (review A-WR-01); an agent's plane never asks for it. A listing that fails leaves every code
+      // null, so "Also revoke their invite" isn't offered, and the members list still shows.
+      let members: TeamMember[] | null = null;
+      let joins: readonly DocEntry[] = [];
+      const showMembers = () => {
+        if (members !== null) {
+          set({ members: { kind: 'ready', items: withJoinCodes(members, joins) } });
+        }
+      };
       let live = true;
       const stops: (() => void)[] = [];
       data().then(
@@ -516,17 +535,32 @@ export function createTeamPlane(deps: TeamPlaneDeps): TeamPlane {
             port.listenQuery(
               membersPath(team.teamId),
               [],
-              (entries) =>
-                set({
-                  members: {
-                    kind: 'ready',
-                    items: sortMembers(entries.flatMap((e) => parseMember(e.id, e.data) ?? [])),
-                  },
-                }),
-              (error) => set({ members: { kind: 'failed', code: error.code } }),
+              (entries) => {
+                members = sortMembers(entries.flatMap((e) => parseMember(e.id, e.data) ?? []));
+                showMembers();
+              },
+              (error) => {
+                members = null;
+                set({ members: { kind: 'failed', code: error.code } });
+              },
             ),
           );
           if (!lead) return;
+          stops.push(
+            port.listenQuery(
+              joinsPath(team.teamId),
+              [],
+              (entries) => {
+                joins = entries;
+                showMembers();
+              },
+              (error) => {
+                joins = [];
+                showMembers();
+                deps.report('joins watch', error);
+              },
+            ),
+          );
           stops.push(
             port.listenQuery(
               INVITES,

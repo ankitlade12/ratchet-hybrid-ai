@@ -1,7 +1,8 @@
 // The app's own team service against the committed rules (D-40, TEAM-01, TEAM-02): a Google lead
 // and a Google agent, each with their own mockUserToken, run createTeam, createInvite, findInvite
 // and joinTeam exactly as the Team page does, through the same data port the app uses. Denied cases
-// first (D-20), then the allowed flow and its edges: a retried creation batch, a repeat join.
+// first (D-20), then the allowed flow and its edges: a retried creation batch, a repeat join. The
+// code an agent joined with is in its joins document, which only the lead lists (A-WR-01).
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isInviteCode } from '../../apps/web/src/team/invite-code.ts';
 import {
@@ -9,6 +10,8 @@ import {
   createTeam,
   findInvite,
   INVITE_TTL_MS,
+  joinPath,
+  joinsPath,
   joinTeam,
   leaveTeam,
   listInvites,
@@ -16,6 +19,7 @@ import {
   readCurrentTeam,
   removeMember,
   revokeInvite,
+  withJoinCodes,
 } from '../../apps/web/src/team/team-service.ts';
 import {
   allowed,
@@ -142,11 +146,10 @@ describe('allowed', () => {
         joinTeam(agent, AGENT, { teamId: team.teamId, code: invite.code, memberName: 'Maya' }),
       ),
     ).toBe('joined');
-    expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toMatchObject({
-      role: 'agent',
-      name: 'Maya',
-      inviteCode: invite.code,
-    });
+    const member = await read(`teams/${team.teamId}/members/${AGENT}`);
+    expect(member).toMatchObject({ role: 'agent', name: 'Maya' });
+    expect(Object.keys(member ?? {}).sort()).toEqual(['joinedAt', 'name', 'role']);
+    expect(await read(joinPath(team.teamId, AGENT))).toEqual({ inviteCode: invite.code });
     const joinedAt = (await read(`teams/${team.teamId}/members/${AGENT}`))?.joinedAt;
     expect(typeof joinedAt).toBe('number');
     expect(await read(`users/${AGENT}`)).toMatchObject({ teamId: team.teamId });
@@ -233,9 +236,10 @@ async function teamWithAgent() {
 }
 
 describe('managing the team: denied', () => {
-  it('an agent cannot list the invites, nor remove anyone', async () => {
+  it('an agent cannot list the invites or the joins, nor remove anyone', async () => {
     const { agent, team } = await teamWithAgent();
     await denied(listInvites(agent, team.teamId));
+    await denied(agent.query(joinsPath(team.teamId), []));
     await denied(
       removeMember(agent, {
         teamId: team.teamId,
@@ -284,16 +288,28 @@ describe('managing the team: allowed', () => {
     expect(listed.every((entry) => entry.teamId === team.teamId)).toBe(true);
   });
 
-  it('every member reads the members, the lead first', async () => {
-    const { agent, team, invite } = await teamWithAgent();
+  it('every member reads the members, the lead first, with no code in any of them', async () => {
+    const { agent, team } = await teamWithAgent();
     const members = await allowed(listMembers(agent, team.teamId));
     expect(members.map((member) => [member.name, member.role, member.inviteCode])).toEqual([
       ['Dana', 'lead', null],
-      ['Maya', 'agent', invite.code],
+      ['Maya', 'agent', null],
     ]);
   });
 
-  it('remove with revoke deletes the member and the invite in one batch', async () => {
+  it('the lead’s view merges the joins listing: each agent with the code they joined with', async () => {
+    const { lead, team, invite } = await teamWithAgent();
+    const members = await allowed(listMembers(lead, team.teamId));
+    const joins = await allowed(lead.query(joinsPath(team.teamId), []));
+    expect(withJoinCodes(members, joins).map((member) => [member.name, member.inviteCode])).toEqual(
+      [
+        ['Dana', null],
+        ['Maya', invite.code],
+      ],
+    );
+  });
+
+  it('remove with revoke deletes the member, their joins document and the invite in one batch', async () => {
     const { lead, team, invite } = await teamWithAgent();
     await allowed(
       removeMember(lead, {
@@ -304,6 +320,7 @@ describe('managing the team: allowed', () => {
       }),
     );
     expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toBeNull();
+    expect(await read(joinPath(team.teamId, AGENT))).toBeNull();
     expect(await read(`invites/${invite.code}`)).toBeNull();
   });
 
@@ -372,10 +389,11 @@ describe('managing the team: allowed', () => {
     expect(await read(`users/${AGENT}`)).toMatchObject({ teamId: AGENT });
   });
 
-  it('an agent leaves: the membership goes and the pointer returns to the sandbox in one batch', async () => {
+  it('an agent leaves: the membership and its joins document go and the pointer returns to the sandbox in one batch', async () => {
     const { agent, team } = await teamWithAgent();
     await allowed(leaveTeam(agent, AGENT, team.teamId));
     expect(await read(`teams/${team.teamId}/members/${AGENT}`)).toBeNull();
+    expect(await read(joinPath(team.teamId, AGENT))).toBeNull();
     expect(await read(`users/${AGENT}`)).toMatchObject({ teamId: AGENT });
   });
 });

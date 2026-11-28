@@ -57,8 +57,9 @@ function northwind(policy?: { tau: number; shadowRate: number; window: number })
       role: 'agent',
       joinedAt: now - DAY,
       name: 'Maya',
-      inviteCode: '7K3M9QXR2B5T8VWZ',
     },
+    // The code Maya joined with, readable only by her and the lead (A-WR-01).
+    [`teams/${TEAM_ID}/joins/${AGENT_UID}`]: { inviteCode: '7K3M9QXR2B5T8VWZ' },
     [`users/${AGENT_UID}`]: { teamId: TEAM_ID, updatedAt: now - DAY },
   };
   if (policy !== undefined) {

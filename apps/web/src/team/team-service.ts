@@ -4,6 +4,7 @@
 // so the rules suite runs it against the emulator with two signed-in users.
 import {
   type DocData,
+  type DocEntry,
   portCode,
   SERVER_TIME,
   type TeamDataPort,
@@ -166,6 +167,10 @@ export const INVITE_TTL_MS = 7 * 86_400_000;
 
 export const invitePath = (code: string) => `invites/${code}`;
 export const membersPath = (teamId: string) => `teams/${teamId}/members`;
+// The code each agent joined with (review A-WR-01): readable only by that agent and the lead, and
+// listed only by the lead, so teammates never receive each other's codes.
+export const joinPath = (teamId: string, uid: string) => `teams/${teamId}/joins/${uid}`;
+export const joinsPath = (teamId: string) => `teams/${teamId}/joins`;
 export const INVITES = 'invites';
 
 export type TeamMember = {
@@ -174,7 +179,8 @@ export type TeamMember = {
   // What the member chose for their team to see (D-11); never an email.
   name: string;
   joinedAt: number;
-  // The code an agent joined with; null for the lead.
+  // The code an agent joined with, in the lead's view only (from the joins listing); null for the
+  // lead, and for everyone in an agent's view.
   inviteCode: string | null;
 };
 
@@ -190,6 +196,7 @@ export type TeamInvite = {
 export const inviteExpiresAt = (invite: Pick<TeamInvite, 'createdAt'>) =>
   invite.createdAt + INVITE_TTL_MS;
 
+// A member document holds no code; the lead's view adds codes with withJoinCodes.
 export function parseMember(uid: string, data: DocData): TeamMember | null {
   const role = asRole(data.role);
   if (role === null || typeof data.name !== 'string') return null;
@@ -198,8 +205,21 @@ export function parseMember(uid: string, data: DocData): TeamMember | null {
     role,
     name: data.name,
     joinedAt: typeof data.joinedAt === 'number' ? data.joinedAt : 0,
-    inviteCode: typeof data.inviteCode === 'string' ? data.inviteCode : null,
+    inviteCode: null,
   };
+}
+
+// The lead's view of the members: each agent's code from the lead's joins listing, by uid. A
+// member with no joins document keeps null, so "Also revoke their invite" isn't offered for them.
+export function withJoinCodes(
+  members: readonly TeamMember[],
+  joins: readonly DocEntry[],
+): TeamMember[] {
+  const codes = new Map<string, string>();
+  for (const entry of joins) {
+    if (typeof entry.data.inviteCode === 'string') codes.set(entry.id, entry.data.inviteCode);
+  }
+  return members.map((member) => ({ ...member, inviteCode: codes.get(member.uid) ?? null }));
 }
 
 export function parseInvite(code: string, data: DocData): TeamInvite | null {
@@ -325,10 +345,10 @@ export async function findInvite(
 
 export type JoinOutcome = 'joined' | 'already-member';
 
-// The join (D-10): the member document (role agent, the code, the server's joinedAt and the chosen
-// name) and the pointer, in one batch; the rules check the code against its invite. A member who
-// joins again is told so and nothing is written; a retried join that already landed reads back as
-// joined.
+// The join (D-10): the member document (role agent, the server's joinedAt and the chosen name), the
+// joins document with the code, and the pointer, in one batch; the rules check the code against its
+// invite and create the two documents only together (A-WR-01). A member who joins again is told so
+// and nothing is written; a retried join that already landed reads back as joined.
 export async function joinTeam(
   port: TeamDataPort,
   uid: string,
@@ -340,13 +360,9 @@ export async function joinTeam(
       {
         op: 'set',
         path: memberPath(input.teamId, uid),
-        data: {
-          role: 'agent',
-          joinedAt: SERVER_TIME,
-          name: input.memberName.trim(),
-          inviteCode: input.code,
-        },
+        data: { role: 'agent', joinedAt: SERVER_TIME, name: input.memberName.trim() },
       },
+      { op: 'set', path: joinPath(input.teamId, uid), data: { inviteCode: input.code } },
       pointerTo(uid, input.teamId),
     ]);
     return 'joined';
@@ -431,14 +447,15 @@ async function deleteIdempotent(
   }
 }
 
-// The lead removes an agent (D-12), and with `revokeInvite` the code they joined with in the same
-// batch (Pitfall 9): otherwise they could rejoin with it until it expires. Removing someone who is
-// already gone, or revoking a code already deleted, ends in the same state with no error.
+// The lead removes an agent (D-12): their member document and their joins document, and with
+// `revokeInvite` the code they joined with, in the same batch (Pitfall 9): otherwise they could
+// rejoin with it until it expires. Removing someone who is already gone, or revoking a code already
+// deleted, ends in the same state with no error.
 export async function removeMember(
   port: TeamDataPort,
   input: { teamId: string; uid: string; inviteCode: string | null; revokeInvite: boolean },
 ): Promise<void> {
-  const paths = [memberPath(input.teamId, input.uid)];
+  const paths = [memberPath(input.teamId, input.uid), joinPath(input.teamId, input.uid)];
   if (input.revokeInvite && input.inviteCode !== null) paths.push(invitePath(input.inviteCode));
   await deleteIdempotent(port, paths);
 }
@@ -448,12 +465,16 @@ export async function revokeInvite(port: TeamDataPort, code: string): Promise<vo
   await deleteIdempotent(port, [invitePath(code)]);
 }
 
-// An agent leaves (D-12): their member document goes and their pointer goes back to the sandbox, in
-// one batch. If the lead removed them meanwhile, the pointer still moves and nothing fails (TEAM-02's
-// race): the member document they can no longer read counts as gone while their own pointer still
-// reads (refusalIsLoss). A lead can't leave: the rules keep every lead's membership.
+// An agent leaves (D-12): their member document and their joins document go and their pointer goes
+// back to the sandbox, in one batch. If the lead removed them meanwhile, the pointer still moves and
+// nothing fails (TEAM-02's race): the member document they can no longer read counts as gone while
+// their own pointer still reads (refusalIsLoss). A lead can't leave: the rules keep every lead's
+// membership.
 export async function leaveTeam(port: TeamDataPort, uid: string, teamId: string): Promise<void> {
-  await deleteIdempotent(port, [memberPath(teamId, uid)], [pointerTo(uid, uid)], () =>
-    refusalIsLoss(port, uid),
+  await deleteIdempotent(
+    port,
+    [memberPath(teamId, uid), joinPath(teamId, uid)],
+    [pointerTo(uid, uid)],
+    () => refusalIsLoss(port, uid),
   );
 }

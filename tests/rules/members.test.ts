@@ -2,12 +2,13 @@
 // only their own membership: the lead only in the team's creation batch, an agent only with an
 // invite of that team younger than 7 days, and only after a Google sign-in. Nobody updates one, so
 // nobody grants a role, their own included. An agent leaves; the lead removes an agent; the lead
-// cannot leave. Members read whole member documents. Denied cases first (D-20), then the allowed
-// ones, the removal sequence among them (RESEARCH outcome table, "join" and "remove").
+// cannot leave. Members read whole member documents, which hold no invite code: an agent's code is
+// in its joins document (A-WR-01, tests/rules/joins.test.ts). Denied cases first (D-20), then the
+// allowed ones, the removal sequence among them (RESEARCH outcome table, "join" and "remove").
 import { hourKey } from '@ratchet/router';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { batchOps } from '../../apps/web/src/metrics/flusher.ts';
-import { SERVER_TIME, type WriteOp } from '../../apps/web/src/platform/data-port.ts';
+import { type PortValue, SERVER_TIME } from '../../apps/web/src/platform/data-port.ts';
 import {
   AGENT,
   ANON,
@@ -19,6 +20,7 @@ import {
   closeClients,
   DAY_MS,
   denied,
+  joinBatch,
   LEAD,
   loadRules,
   OUTSIDER,
@@ -31,27 +33,19 @@ import {
 
 const OTHER_TEAM = 'OtherTeamAutoId00003';
 
-// The join batch (D-10): the member document and the pointer.
-function join(uid: string, member: Record<string, unknown> = {}, teamId: string = TEAM): WriteOp[] {
-  return [
-    {
-      op: 'set',
-      path: `teams/${teamId}/members/${uid}`,
-      data: {
-        role: 'agent',
-        joinedAt: SERVER_TIME,
-        name: 'Sam',
-        inviteCode: CODE,
-        ...(member as Record<string, string>),
-      },
-    },
-    { op: 'set', path: `users/${uid}`, data: { teamId, updatedAt: SERVER_TIME } },
-  ];
-}
+// The join batch (D-10): the member document, the joins document with the code, and the pointer.
+const join = (uid: string, member: Record<string, PortValue> = {}, teamId: string = TEAM) =>
+  joinBatch(uid, { member, teamId });
 
 const google = (uid: string) => portFor(client({ uid, provider: 'google.com' }));
 const leave = (uid: string, member: string) =>
   google(uid).commit([{ op: 'delete', path: `teams/${TEAM}/members/${member}` }]);
+// The lead's removal as the app sends it: the member document and its joins document together.
+const remove = (uid: string, member: string) =>
+  google(uid).commit([
+    { op: 'delete', path: `teams/${TEAM}/members/${member}` },
+    { op: 'delete', path: `teams/${TEAM}/joins/${member}` },
+  ]);
 
 beforeAll(async () => {
   await loadRules();
@@ -106,7 +100,9 @@ describe('denied', () => {
   });
 
   it('a join with a code that does not exist', async () => {
-    await denied(google(OUTSIDER).commit(join(OUTSIDER, { inviteCode: 'ZZZZZZZZZZZZZZZZ' })));
+    await denied(
+      google(OUTSIDER).commit(joinBatch(OUTSIDER, { join: { inviteCode: 'ZZZZZZZZZZZZZZZZ' } })),
+    );
   });
 
   it('a join as lead with a valid code', async () => {
@@ -115,6 +111,20 @@ describe('denied', () => {
 
   it('a join with an extra key (an email)', async () => {
     await denied(google(OUTSIDER).commit(join(OUTSIDER, { email: 'ola@example.com' })));
+  });
+
+  it('the old join batch: the code in the member document, and no joins document (A-WR-01)', async () => {
+    await denied(
+      google(OUTSIDER).commit([
+        {
+          op: 'set',
+          path: `teams/${TEAM}/members/${OUTSIDER}`,
+          data: { role: 'agent', joinedAt: SERVER_TIME, name: 'Sam', inviteCode: CODE },
+        },
+        { op: 'set', path: `users/${OUTSIDER}`, data: { teamId: TEAM, updatedAt: SERVER_TIME } },
+      ]),
+    );
+    expect(await read(`teams/${TEAM}/members/${OUTSIDER}`)).toBeNull();
   });
 
   it('a join of a different team than the code names', async () => {
@@ -132,15 +142,7 @@ describe('denied', () => {
   });
 
   it('a join in someone else’s name', async () => {
-    await denied(
-      google(OUTSIDER).commit([
-        {
-          op: 'set',
-          path: `teams/${TEAM}/members/${ANON}`,
-          data: { role: 'agent', joinedAt: SERVER_TIME, name: 'Sam', inviteCode: CODE },
-        },
-      ]),
-    );
+    await denied(google(OUTSIDER).commit(join(ANON).slice(0, 2)));
   });
 
   it('an agent promoting itself to lead (any member update)', async () => {
@@ -189,13 +191,12 @@ describe('denied', () => {
 });
 
 describe('allowed', () => {
-  it('a Google agent joining with a valid code: the member document and the pointer', async () => {
+  it('a Google agent joining with a valid code: the member document, its joins document and the pointer', async () => {
     await allowed(google(OUTSIDER).commit(join(OUTSIDER)));
-    expect(await read(`teams/${TEAM}/members/${OUTSIDER}`)).toMatchObject({
-      role: 'agent',
-      name: 'Sam',
-      inviteCode: CODE,
-    });
+    const member = await read(`teams/${TEAM}/members/${OUTSIDER}`);
+    expect(member).toMatchObject({ role: 'agent', name: 'Sam' });
+    expect(Object.keys(member ?? {}).sort()).toEqual(['joinedAt', 'name', 'role']);
+    expect(await read(`teams/${TEAM}/joins/${OUTSIDER}`)).toEqual({ inviteCode: CODE });
     expect(await read(`users/${OUTSIDER}`)).toMatchObject({ teamId: TEAM });
   });
 
@@ -231,8 +232,9 @@ describe('allowed', () => {
       );
     // A member's flush lands; once removed, the same device's next one is refused.
     await allowed(flush(1));
-    await allowed(leave(LEAD, AGENT));
+    await allowed(remove(LEAD, AGENT));
     expect(await read(`teams/${TEAM}/members/${AGENT}`)).toBeNull();
+    expect(await read(`teams/${TEAM}/joins/${AGENT}`)).toBeNull();
     await denied(flush(2));
     // By design, a still-valid code lets a removed agent back in (revoke it too, Pitfall 9).
     await allowed(google(AGENT).commit(join(AGENT, { name: 'Maya' })));

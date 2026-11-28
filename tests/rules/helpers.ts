@@ -11,8 +11,11 @@ import * as lite from 'firebase/firestore/lite';
 import { expect } from 'vitest';
 import {
   type DocData,
+  type PortValue,
   portCode,
+  SERVER_TIME,
   type TeamDataPort,
+  type WriteOp,
 } from '../../apps/web/src/platform/data-port.ts';
 import { createFirestorePort } from '../../apps/web/src/platform/firestore.ts';
 
@@ -155,7 +158,8 @@ export async function seed(path: string, data: Record<string, unknown>): Promise
 }
 
 // The real team: its document, its Google lead and, unless left out, its agent who joined with
-// CODE; and the invite itself, created `inviteAgeMs` ago.
+// CODE (the member document, and the joins document that holds the code, A-WR-01); and the invite
+// itself, created `inviteAgeMs` ago.
 export async function seedTeam(
   options: { agent?: boolean; inviteAgeMs?: number | null } = {},
 ): Promise<void> {
@@ -176,8 +180,8 @@ export async function seedTeam(
       role: 'agent',
       joinedAt: new Date(now - DAY_MS / 2),
       name: 'Maya',
-      inviteCode: CODE,
     });
+    await seed(`teams/${TEAM}/joins/${AGENT}`, { inviteCode: CODE });
   }
   if (options.inviteAgeMs !== null) {
     await seed(`invites/${CODE}`, {
@@ -187,6 +191,33 @@ export async function seedTeam(
       createdAt: new Date(now - (options.inviteAgeMs ?? DAY_MS)),
     });
   }
+}
+
+// The join batch (D-10, A-WR-01), as joinTeam sends it: the member document with no code, the joins
+// document holding the code, and the pointer. `member` and `join` override or add fields; `teamId`
+// joins another team.
+export function joinBatch(
+  uid: string,
+  options: {
+    member?: Record<string, PortValue>;
+    join?: Record<string, PortValue>;
+    teamId?: string;
+  } = {},
+): WriteOp[] {
+  const teamId = options.teamId ?? TEAM;
+  return [
+    {
+      op: 'set',
+      path: `teams/${teamId}/members/${uid}`,
+      data: { role: 'agent', joinedAt: SERVER_TIME, name: 'Sam', ...options.member },
+    },
+    {
+      op: 'set',
+      path: `teams/${teamId}/joins/${uid}`,
+      data: { inviteCode: CODE, ...options.join },
+    },
+    { op: 'set', path: `users/${uid}`, data: { teamId, updatedAt: SERVER_TIME } },
+  ];
 }
 
 // A user's sandbox, as the sandbox batch makes it.

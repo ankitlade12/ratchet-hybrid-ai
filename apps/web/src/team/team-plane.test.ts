@@ -23,9 +23,12 @@ import { TEAM_CURRENT_KEY } from './team-service.ts';
 
 type Doc = Record<string, PortScalar>;
 
-function memoryPort() {
+// `listingFails` names a collection whose listing fails, with the code it fails with; `listings`
+// records every collection a listener asked for.
+function memoryPort(listingFails: Readonly<Record<string, string>> = {}) {
   const docs = new Map<string, Doc>();
   const listeners = new Set<() => void>();
+  const listings: string[] = [];
   let ids = 0;
   const notify = () => {
     for (const listener of [...listeners]) listener();
@@ -75,7 +78,13 @@ function memoryPort() {
       listeners.add(emit);
       return () => listeners.delete(emit);
     },
-    listenQuery(collection, where, next) {
+    listenQuery(collection, where, next, error) {
+      listings.push(collection);
+      const code = listingFails[collection];
+      if (code !== undefined) {
+        queueMicrotask(() => error(new PortError(code)));
+        return () => {};
+      }
       let last: string | undefined;
       const emit = () => {
         const entries = entriesOf(collection, where);
@@ -93,7 +102,7 @@ function memoryPort() {
       return `TeamAutoId${String(ids).padStart(10, '0')}`;
     },
   };
-  return { port, docs, notify };
+  return { port, docs, notify, listings };
 }
 
 function memoryAuth(initial: SessionUser | null) {
@@ -146,7 +155,8 @@ const MAYA: SessionUser = {
   displayName: 'Maya Okafor',
 };
 
-// An agent of Northwind support: their sandbox, their membership and their pointer to the team.
+// An agent of Northwind support: their sandbox, their membership, the code they joined with (in the
+// joins document, A-WR-01) and their pointer to the team.
 function seedAgent(docs: Map<string, Doc>, uid = MAYA.uid): void {
   docs.set(`teams/${uid}`, { name: 'Sandbox', createdBy: uid, createdAt: 1, sandbox: true });
   docs.set(`teams/${uid}/members/${uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
@@ -156,12 +166,8 @@ function seedAgent(docs: Map<string, Doc>, uid = MAYA.uid): void {
     createdAt: 1,
     sandbox: false,
   });
-  docs.set(`teams/${TEAM}/members/${uid}`, {
-    role: 'agent',
-    joinedAt: 2,
-    name: 'Maya',
-    inviteCode: '7K3M9QXR2B5T8VWZ',
-  });
+  docs.set(`teams/${TEAM}/members/${uid}`, { role: 'agent', joinedAt: 2, name: 'Maya' });
+  docs.set(`teams/${TEAM}/joins/${uid}`, { inviteCode: '7K3M9QXR2B5T8VWZ' });
   docs.set(`users/${uid}`, { teamId: TEAM, updatedAt: 2 });
 }
 
@@ -177,13 +183,14 @@ async function start(
   user: SessionUser | null,
   seed: (docs: Map<string, Doc>) => void = () => {},
   extra: Partial<TeamPlaneDeps> = {},
+  listingFails: Readonly<Record<string, string>> = {},
 ) {
   count += 1;
   const name = `team-plane-${count}`;
   dbs.push(name);
   const db: IDBPDatabase<RatchetDB> = await openRatchetDb(name);
   open.push(db);
-  const store = memoryPort();
+  const store = memoryPort(listingFails);
   seed(store.docs);
   const identity = memoryAuth(user);
   const report = vi.fn();
@@ -448,23 +455,32 @@ describe('E21: the sandbox that couldn’t start', () => {
 });
 
 describe('the team’s lists, while the Team page watches them (T7, T8)', () => {
+  const lead: SessionUser = {
+    uid: 'leadUid'.padEnd(28, '0'),
+    isAnonymous: false,
+    displayName: 'Dana',
+  };
+  // Dana leads Northwind support, which Maya joined with 7K3M9QXR2B5T8VWZ.
+  const seedLead = (docs: Map<string, Doc>) => {
+    seedAgent(docs);
+    docs.set(`teams/${lead.uid}`, {
+      name: 'Sandbox',
+      createdBy: lead.uid,
+      createdAt: 1,
+      sandbox: true,
+    });
+    docs.set(`teams/${lead.uid}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
+    docs.set(`teams/${TEAM}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'Dana' });
+    docs.set(`users/${lead.uid}`, { teamId: TEAM, updatedAt: 1 });
+  };
+  const codes = (plane: TeamPlane) => {
+    const { members } = plane.teamState.value;
+    return members.kind === 'ready' ? members.items.map((m) => [m.name, m.inviteCode]) : null;
+  };
+
   test('members lead first, and for a lead the invites newest first, kept live', async () => {
-    const lead: SessionUser = {
-      uid: 'leadUid'.padEnd(28, '0'),
-      isAnonymous: false,
-      displayName: 'Dana',
-    };
     const { plane, store } = await start(lead, (docs) => {
-      seedAgent(docs);
-      docs.set(`teams/${lead.uid}`, {
-        name: 'Sandbox',
-        createdBy: lead.uid,
-        createdAt: 1,
-        sandbox: true,
-      });
-      docs.set(`teams/${lead.uid}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'You' });
-      docs.set(`teams/${TEAM}/members/${lead.uid}`, { role: 'lead', joinedAt: 1, name: 'Dana' });
-      docs.set(`users/${lead.uid}`, { teamId: TEAM, updatedAt: 1 });
+      seedLead(docs);
       docs.set('invites/7K3M9QXR2B5T8VWZ', {
         teamId: TEAM,
         teamName: 'Northwind support',
@@ -512,12 +528,58 @@ describe('the team’s lists, while the Team page watches them (T7, T8)', () => 
     expect(plane.teamState.value.members.kind).toBe('idle');
   });
 
-  test('an agent’s lists hold the members only', async () => {
-    const { plane } = await start(MAYA, seedAgent);
+  // Review A-WR-01: the code each agent joined with reaches the lead's view only, from the joins
+  // listing, for "Also revoke their invite".
+  test('the lead’s members carry each agent’s code from the joins listing, kept live', async () => {
+    const { plane, store } = await start(lead, seedLead);
+    await teamReady(plane, TEAM);
+    const stop = plane.watchTeam();
+    await vi.waitFor(() =>
+      expect(codes(plane)).toEqual([
+        ['Dana', null],
+        ['Maya', '7K3M9QXR2B5T8VWZ'],
+      ]),
+    );
+    expect(store.listings).toContain(`teams/${TEAM}/joins`);
+    await store.port.commit([{ op: 'delete', path: `teams/${TEAM}/joins/${MAYA.uid}` }]);
+    await vi.waitFor(() =>
+      expect(codes(plane)).toEqual([
+        ['Dana', null],
+        ['Maya', null],
+      ]),
+    );
+    stop();
+  });
+
+  test('a joins listing that fails leaves every code null, and the members still show', async () => {
+    const { plane, report } = await start(
+      lead,
+      seedLead,
+      {},
+      {
+        [`teams/${TEAM}/joins`]: 'permission-denied',
+      },
+    );
+    await teamReady(plane, TEAM);
+    const stop = plane.watchTeam();
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith('joins watch', expect.anything()));
+    await vi.waitFor(() =>
+      expect(codes(plane)).toEqual([
+        ['Dana', null],
+        ['Maya', null],
+      ]),
+    );
+    stop();
+  });
+
+  test('an agent’s lists hold the members only, with no codes, and never ask for the joins', async () => {
+    const { plane, store } = await start(MAYA, seedAgent);
     await teamReady(plane, TEAM);
     const stop = plane.watchTeam();
     await vi.waitFor(() => expect(plane.teamState.value.members.kind).toBe('ready'));
     expect(plane.teamState.value.invites.kind).toBe('idle');
+    expect(codes(plane)).toEqual([['Maya', null]]);
+    expect(store.listings).not.toContain(`teams/${TEAM}/joins`);
     stop();
   });
 });
