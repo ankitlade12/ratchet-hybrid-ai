@@ -20,7 +20,9 @@ import {
   labPack,
   readVerifiedPack,
 } from '../../apps/web/vite/lab-pack.ts';
+import { validateBankFile } from '../../packages/router/src/bank-file/index.ts';
 import {
+  DIGESTS_FORMAT,
   isPackManifest,
   MANIFEST_FILE,
   type PackManifest,
@@ -47,18 +49,37 @@ afterEach(() => {
 
 let template = '';
 let manifest: PackManifest;
+// No digests file: the shared pack is the same whether or not `npm run eval` has written one.
+const NO_DIGESTS = join(tmpdir(), 'lab-pack-no-digests', 'digests.json');
 // The shared pack outlives each case's own temp folders, which afterEach removes.
 beforeAll(async () => {
   template = mkdtempSync(join(tmpdir(), 'lab-pack-shared-'));
-  manifest = await buildLabPack({ out: template });
+  manifest = await buildLabPack({ out: template, digests: NO_DIGESTS });
 }, 60_000);
 afterAll(() => rmSync(template, { recursive: true, force: true }));
 
 // A fresh copy of the built pack a case may damage.
 async function pack(): Promise<string> {
   const dir = temp();
-  await buildLabPack({ out: dir });
+  await buildLabPack({ out: dir, digests: NO_DIGESTS });
   return dir;
+}
+
+// A digests file that vouches for the given seed hash.
+function digestsFile(seed: string): string {
+  const dir = temp();
+  const path = join(dir, 'digests.json');
+  writeFileSync(
+    path,
+    `${JSON.stringify({
+      format: DIGESTS_FORMAT,
+      version: 1,
+      sourceCommit: { head: 'test', dirty: false },
+      pairs: [],
+      seed: { name: 'seed.json', sha256: seed },
+    })}\n`,
+  );
+  return path;
 }
 
 describe('buildLabPack', () => {
@@ -68,6 +89,7 @@ describe('buildLabPack', () => {
       [
         'frozen-30.json',
         'ratchet-tickets-300.json',
+        'seed.json',
         'run-cloud-progress.json',
         'run-cloud-records.jsonl',
         'run-frozen-progress.json',
@@ -96,11 +118,56 @@ describe('buildLabPack', () => {
         : name.startsWith('stamps-')
           ? join(DATASETS, 'recordings', name)
           : join(DATASETS, name);
-    for (const entry of manifest.files)
+    for (const entry of manifest.files.filter(({ name }) => name !== 'seed.json'))
       expect(
         readFileSync(join(template, entry.name)).equals(readFileSync(source(entry.name))),
         entry.name,
       ).toBe(true);
+  });
+
+  it('adds Ratchet’s sample inbox from the pack’s own copies: Ratchet’s final bank and trust on the stream, with no usage counts', () => {
+    const read = validateBankFile(readFileSync(join(template, 'seed.json'), 'utf8'));
+    if (!read.ok) throw new Error(`the seed is refused: ${read.code}`);
+    const { file } = read;
+    expect(file.source).toBe('seed');
+    expect(file.examples).toHaveLength(300);
+    expect(file.examples.filter((example) => example.excluded)).toHaveLength(6);
+    expect(
+      file.examples.filter(
+        (example) => example.uses + example.agreeCount + example.disagreeCount > 0,
+      ),
+    ).toEqual([]);
+    const triage = file.trust?.find((record) => record.group === 'triage');
+    expect(triage?.state.ring).toHaveLength(167);
+    expect(triage?.state.ring.filter((outcome) => outcome.agree)).toHaveLength(160);
+    // Its time and provenance are the recording's, never the clock's.
+    const end = JSON.parse(readFileSync(join(DATASETS, 'recordings/stamps-end.json'), 'utf8')) as {
+      at: string;
+    };
+    expect(file.exportedAt).toBe(end.at);
+    expect(file.provenance).toMatchObject({
+      device: 'Apple M4 Mac',
+      chrome: 'Google Chrome 157.0.8103.79',
+      nano: '2025.8.8.1141',
+      nanoBase: 'v3Nano 2025.06.30.1229',
+    });
+  });
+
+  it('copies digests.json when it vouches for this pack’s seed, and refuses one that vouches for another', async () => {
+    const seed = manifest.files.find((entry) => entry.name === 'seed.json')?.sha256 ?? '';
+    const vouching = digestsFile(seed);
+    const dir = temp();
+    const withDigests = await buildLabPack({ out: dir, digests: vouching });
+    expect(withDigests.files.map((entry) => entry.name)).toContain('digests.json');
+    expect(readFileSync(join(dir, 'digests.json')).equals(readFileSync(vouching))).toBe(true);
+    await expect(
+      buildLabPack({ out: temp(), digests: digestsFile('0'.repeat(64)) }),
+    ).rejects.toThrow('lab-pack: digests.json vouches for another seed.json; run npm run eval');
+    const broken = join(temp(), 'digests.json');
+    writeFileSync(broken, '{"format":"something else"}\n');
+    await expect(buildLabPack({ out: temp(), digests: broken })).rejects.toThrow(
+      'lab-pack: digests.json is not a digests file',
+    );
   });
 
   it('lists every file with its size and SHA-256, and the stamps’ dataset and lock hashes', async () => {
@@ -125,7 +192,7 @@ describe('buildLabPack', () => {
 
   it('writes the same bytes each time, so builds that run at once agree', async () => {
     const again = temp();
-    await buildLabPack({ out: again });
+    await buildLabPack({ out: again, digests: NO_DIGESTS });
     expect(readFileSync(join(again, MANIFEST_FILE), 'utf8')).toBe(
       readFileSync(join(template, MANIFEST_FILE), 'utf8'),
     );

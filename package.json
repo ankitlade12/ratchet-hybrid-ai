@@ -21,11 +21,12 @@
     "gate:debug-token": "node scripts/gate-debug-token.ts apps/web/dist apps/extension/dist",
     "smoke:emulator": "firebase emulators:exec --only firestore --project demo-ratchet \"node scripts/emulator-ping.ts\"",
     "smoke:replay": "node packages/router/scripts/replay.ts --self-test",
+    "eval": "node packages/router/scripts/eval.ts",
     "gen:icons": "node scripts/gen-icons.ts",
     "test:ui": "playwright test -c tests/e2e/playwright.config.ts",
     "test:ui:live": "playwright test -c tests/e2e/playwright.live.config.ts",
     "test:ui:cloud": "RATCHET_UI_TARGET=deployed playwright test -c tests/e2e/playwright.live.config.ts",
-    "verify": "npm run check:node && npm run typecheck && npm run lint && npm run test && npm run smoke:replay && npm run build && node scripts/check-build-graph.ts apps/web/dist && npm run gate:debug-token"
+    "verify": "npm run check:node && npm run typecheck && npm run lint && npm run test && npm run smoke:replay && npm run eval -- --check && npm run build && node scripts/check-build-graph.ts apps/web/dist && npm run gate:debug-token"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

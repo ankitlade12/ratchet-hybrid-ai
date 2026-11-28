@@ -17,7 +17,7 @@ import {
 } from '../recording.ts';
 import { POLICY_NAMES, type PolicyName } from '../runtime/policies.ts';
 import type { LabTicket } from './agents.ts';
-import { createLabRun, LAB_POLICY, type LabRecords } from './lab-root.ts';
+import { createLabRun, LAB_POLICY, type LabRecords, type LabState } from './lab-root.ts';
 import type { Macrotask } from './macrotask.ts';
 import { RecordingMiss } from './recorded-adapter.ts';
 import {
@@ -499,6 +499,9 @@ export type PairResult = {
   misses: Miss[];
   // The first index where a home pair's device keys differ from its file, or null when they agree.
   keyOrder: { checked: false } | { checked: true; differsAt: number | null; keys: number };
+  // The bank and trust this replay finished with, read when asked: `npm run eval` builds Ratchet's
+  // sample inbox from the very replay whose report it publishes (plan 05-04, D-24).
+  state(): Promise<LabState>;
 };
 
 export function firstDifference(
@@ -569,6 +572,7 @@ export async function replayPair(plan: PairPlan, options: ReplayOptions = {}): P
             differsAt: firstDifference(distinct, plan.home.keys, plan.home.whole),
             keys: distinct.length,
           },
+    state: () => lab.state(),
   };
 }
 

@@ -3,26 +3,39 @@
 // into one folder, and writes the manifest that lists every file with its size and SHA-256. The
 // folder is git-ignored build output: there is never a second committed copy of the data.
 //
+// Plan 05-04 adds two files: seed.json, Ratchet's sample inbox, built from the final state of the
+// Ratchet x stream replay of the pack's own copies (scripts/seed.ts; never committed, Pitfall 3), and
+// digests.json, copied from packages/router/reports when `npm run eval` has written it. A digests file
+// whose seed hash is not the seed's own is refused: the pack never ships evidence for another seed.
+//
 //   node scripts/lab-pack.ts [--out <dir>]
 //
 // The data stays unpublished until the user approves it (D-04). The builder never writes into
 // apps/web/public/, which Vite copies into every build, and a plain production build copies nothing
 // from the pack (apps/web/vite/lab-pack.ts). It runs under plain Node 24 type stripping.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { buildSeed } from '../packages/router/scripts/seed.ts';
 import {
   canonicalJson,
+  createRecordings,
+  DIGESTS_FILE,
   FROZEN_FILE,
+  type LabTicket,
   MANIFEST_FILE,
   PACK_FORMAT,
   PACK_VERSION,
   type PackEntry,
   type PackManifest,
+  parseDigests,
+  RecordingsRefusal,
   RUN_NAMES,
+  type RunName,
   runProgressFile,
   runRecordsFile,
+  SEED_FILE,
   sha256Hex,
   sha256HexBytes,
   stampsFile,
@@ -33,6 +46,10 @@ const WEB = fileURLToPath(new URL('../apps/web/', import.meta.url));
 export const DATASETS_DIR = join(WEB, 'public', 'datasets');
 // Git-ignored build output; tests pass a temp folder instead.
 export const DEFAULT_PACK_DIR = join(WEB, 'lab-pack');
+// What `npm run eval` writes: copied into the pack when it exists.
+export const DEFAULT_DIGESTS = fileURLToPath(
+  new URL(`../packages/router/reports/${DIGESTS_FILE}`, import.meta.url),
+);
 
 // One pack file: the name it has in the pack and where its bytes come from.
 function sources(datasets: string): { name: string; path: string }[] {
@@ -73,11 +90,44 @@ function stampedHashes(startText: string): { datasetHash: string; lockHash: stri
   return { datasetHash, lockHash };
 }
 
+// Ratchet's sample inbox for one set of pack bytes. The bytes decide it, so builds in one process
+// (the tests build several packs) replay Ratchet x stream once per distinct set.
+const seeds = new Map<string, Promise<string>>();
+
+// The seed from the pack's own copies, read the way the browser lab reads them.
+async function seedFor(
+  files: ReadonlyMap<string, Buffer>,
+  documents: { tickets: LabTicket[] }[],
+  key: string,
+): Promise<string> {
+  let seed = seeds.get(key);
+  if (seed === undefined) {
+    const text = (name: string): string | null => files.get(name)?.toString('utf8') ?? null;
+    const recordings = await createRecordings({
+      documents,
+      stampsText: (phase) => text(stampsFile(phase)),
+      progressText: (run) => text(runProgressFile(run as RunName)),
+      recordsText: (run) => text(runRecordsFile(run as RunName)),
+    });
+    seed = buildSeed(recordings);
+    seeds.set(key, seed);
+    seed.catch(() => seeds.delete(key));
+  }
+  return seed;
+}
+
+const entryOf = async (name: string, bytes: Buffer): Promise<PackEntry> => ({
+  name,
+  bytes: bytes.byteLength,
+  sha256: await sha256HexBytes(new Uint8Array(bytes)),
+});
+
 export async function buildLabPack(
-  options: { out?: string; datasets?: string } = {},
+  options: { out?: string; datasets?: string; digests?: string } = {},
 ): Promise<PackManifest> {
   const out = resolve(options.out ?? DEFAULT_PACK_DIR);
   const datasets = resolve(options.datasets ?? DATASETS_DIR);
+  const digestsPath = resolve(options.digests ?? DEFAULT_DIGESTS);
   // Vite copies everything under public/ into every build, so a pack there would be published.
   if (inside(join(WEB, 'public'), out))
     throw new Error('lab-pack: the pack folder must not be inside apps/web/public');
@@ -92,16 +142,43 @@ export async function buildLabPack(
   // The release documents must be the ones the stamps hashed: the same check the browser makes.
   const read = (name: string): string => (files.get(name) ?? Buffer.alloc(0)).toString('utf8');
   const { datasetHash, lockHash } = stampedHashes(read(stampsFile('start')));
-  const documents = [TICKETS_FILE, FROZEN_FILE].map((name) => JSON.parse(read(name)) as unknown);
+  const documents = [TICKETS_FILE, FROZEN_FILE].map(
+    (name) => JSON.parse(read(name)) as { tickets: LabTicket[] },
+  );
   if ((await sha256Hex(canonicalJson(documents))) !== datasetHash)
     throw new Error("lab-pack: the release files differ from the stamps' datasetHash");
+  const copied: PackEntry[] = [];
+  for (const [name, bytes] of files) copied.push(await entryOf(name, bytes));
+  let seed: string;
+  try {
+    seed = await seedFor(
+      files,
+      documents,
+      copied.map((entry) => `${entry.name}:${entry.sha256}`).join('|'),
+    );
+  } catch (error) {
+    // The pairing core's refusals name a file, a stamp field or a pair, never data; anything else
+    // (a parser's message can quote the text it choked on) prints only its name.
+    throw new Error(
+      `lab-pack: ${SEED_FILE} could not be built (${error instanceof RecordingsRefusal ? error.message : error instanceof Error ? error.name : 'unknown'})`,
+    );
+  }
+  const seedBytes = Buffer.from(seed, 'utf8');
+  files.set(SEED_FILE, seedBytes);
+  const seedEntry = await entryOf(SEED_FILE, seedBytes);
+  if (existsSync(digestsPath)) {
+    const bytes = readFileSync(digestsPath);
+    const digests = parseDigests(bytes.toString('utf8'));
+    if (digests === null) throw new Error(`lab-pack: ${DIGESTS_FILE} is not a digests file`);
+    if (digests.seed.sha256 !== seedEntry.sha256)
+      throw new Error(
+        `lab-pack: ${DIGESTS_FILE} vouches for another ${SEED_FILE}; run npm run eval`,
+      );
+    files.set(DIGESTS_FILE, bytes);
+  }
   const entries: PackEntry[] = [];
   for (const [name, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : 1)))
-    entries.push({
-      name,
-      bytes: bytes.byteLength,
-      sha256: await sha256HexBytes(new Uint8Array(bytes)),
-    });
+    entries.push(await entryOf(name, bytes));
   const manifest: PackManifest = {
     format: PACK_FORMAT,
     version: PACK_VERSION,

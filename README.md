@@ -27,6 +27,11 @@ mise x -- npm run smoke:emulator
 - `packages/bridge`: the origin-checked `postMessage` contract between the app and the extension.
 - `packages/router`: the policy engine that routes each request between Gemini Nano and cloud Gemini.
 
+## Evaluation
+
+<!-- ratchet:evaluation:start -->
+<!-- ratchet:evaluation:end -->
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
