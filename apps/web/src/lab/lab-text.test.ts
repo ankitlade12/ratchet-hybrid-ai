@@ -255,12 +255,28 @@ describe('the method card', () => {
   });
 
   it('says what the savings are priced at, and what the lead arm’s trust test scores', () => {
-    expect(basesSentences('2026-11-21T22:30:07.416Z')).toEqual([
+    expect(
+      basesSentences({ pricedAt: '2026-11-21T22:30:07.416Z', baseline: null, preferShown: false }),
+    ).toEqual([
       'Savings are estimated at list price on Nov 21, 2026.',
       'Ratchet scores Nano only on tickets whose similar past tickets agree on a category.',
     ]);
-    expect(basesSentences(null)).toEqual([
+    expect(basesSentences({ pricedAt: null, baseline: null, preferShown: false })).toEqual([
       'Ratchet scores Nano only on tickets whose similar past tickets agree on a category.',
+    ]);
+  });
+
+  it('compares the cloud calls with Always cloud’s replay once it is known, and scores Prefer on device', () => {
+    expect(
+      basesSentences({
+        pricedAt: '2026-11-21T22:30:07.416Z',
+        baseline: { calls: 306, tickets: 300, deadlineMs: 8000 },
+        preferShown: true,
+      }),
+    ).toEqual([
+      'Cloud calls are compared with Always cloud’s replay of the same tickets: 306 calls for 300 tickets, 6 of them retries after the 8 s deadline.',
+      'Savings are estimated at list price on Nov 21, 2026.',
+      'Ratchet scores Nano only on tickets whose similar past tickets agree on a category; Prefer on device is scored on every ticket Nano answered.',
     ]);
   });
 });

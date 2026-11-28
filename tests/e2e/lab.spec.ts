@@ -190,17 +190,20 @@ test.describe('the replay lab, recorded mode', () => {
       String(station),
     );
     expect(station).toBe(128);
-    await expect(curve.locator('.lab-curve-summary')).toHaveText(
+    // The sentence opens with the lead arm; the two baselines' sentences follow it (plan 05-05).
+    await expect(curve.locator('.lab-curve-summary')).toContainText(
       `Ratchet’s local share was ${local} of 300 tickets. Its trust reached the 90% needed at ticket ${station}, ` +
         `and over the last 50 tickets its local share was ${recent} of 50, with Nano matching ` +
         `${final?.triageAgree50.agree} of ${final?.triageAgree50.n} final answers.`,
     );
     // The drawn lines end where the report's series ends.
-    const share = curve.locator('[data-series="local-share"] path');
+    // The lead arm's lines: the curve draws each arm in its own group (plan 05-05).
+    const lead = curve.locator('[data-curve-arm="ratchet|stream"]');
+    const share = lead.locator('[data-series="local-share"] path');
     await expect(share).toHaveAttribute('data-points', '300');
     expect(Number(await share.getAttribute('data-last'))).toBe(final?.localShare50);
     const scored = series.filter((point) => point.triageAgree50.rate !== null);
-    const matched = curve.locator('[data-series="matched"] path');
+    const matched = lead.locator('[data-series="matched"] path');
     await expect(matched).toHaveAttribute('data-points', String(scored.length));
     expect(Number(await matched.getAttribute('data-last'))).toBe(final?.triageAgree50.rate);
     // The method card prints the report core's own method statement, and where it was recorded.
@@ -208,7 +211,8 @@ test.describe('the replay lab, recorded mode', () => {
     await expect(
       method.getByRole('heading', { name: 'How this replay works', level: 2 }),
     ).toBeVisible();
-    await expect(method.locator('.lab-method-note')).toHaveText(LAB_CONVENTION);
+    // The method note first; Prefer on device's own note follows it, since its arm is shown.
+    await expect(method.locator('.lab-method-note').first()).toHaveText(LAB_CONVENTION);
     const start = stamps('start');
     const memory = Math.round(Number(start.hardware['hw.memsize']) / 2 ** 30);
     const rows = await method
@@ -231,13 +235,13 @@ test.describe('the replay lab, recorded mode', () => {
       ['Tickets', 'ratchet-tickets-300 and 30 held-out tickets, synthetic'],
       ['Checked', 'every file matches the published list'],
     ]);
-    await expect(method.locator('.lab-bases')).toHaveText(
-      'Savings are estimated at list price on Nov 21, 2026. Ratchet scores Nano only on tickets whose similar past tickets agree on a category.',
+    await expect(method.locator('.lab-bases')).toContainText(
+      'Savings are estimated at list price on Nov 21, 2026. Ratchet scores Nano only on tickets whose similar past tickets agree on a category',
     );
 
     // The shift sits between tickets 200 and 201: at x(200.5) of a plot whose last marker, ticket 300,
     // is at its right edge.
-    const markers = curve.locator('[data-series="local-share"] .curve-marker');
+    const markers = lead.locator('[data-series="local-share"] .curve-marker');
     const markerX = async (nth: number) => Number(await markers.nth(nth).getAttribute('x')) + 4;
     const plotWidth = await markerX(5);
     const shiftX = Number(await curve.locator('svg [data-shift]').first().getAttribute('x1'));
@@ -395,7 +399,7 @@ test.describe('the replay lab’s honest states', () => {
       '.lab-playing',
       '.lab-status',
       'section.lab-curve',
-      '.lab-arm',
+      '.arm-sheet',
       '.lab-method',
     ])
       await expect(page.locator(gone)).toHaveCount(0);

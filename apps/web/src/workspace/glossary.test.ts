@@ -45,3 +45,62 @@ describe('both terms', () => {
     },
   );
 });
+
+// The replay lab's terms (05-UI-SPEC §19.3), with their values from the replay and the policy.
+describe('the replay lab’s terms', () => {
+  const LAB_TERMS = [
+    'Recorded replay',
+    'Learning curve',
+    'From ticket 201',
+    'Who answered',
+    'Local share',
+    'Matched the final answer',
+    'Wrong on the device',
+    'Shown below high, unchecked',
+    'Cloud calls',
+    'Time to first answer',
+    'Time to category',
+    'Categories Nano kept missing',
+    'Held-out tickets',
+    'Prefer on device',
+    'Matches the published evaluation',
+  ] as const;
+
+  test.each(LAB_TERMS)(
+    '%s names a question and, given its values, leaves no placeholder',
+    (term) => {
+      const entry = glossaryEntry(term, {
+        span: 'Nov 21–22, 2026',
+        base: '306',
+        r: '6',
+        s: '8',
+        priceDate: 'Nov 21, 2026',
+      });
+      expect(entry.question).toMatch(/\?$/);
+      expect(`${entry.title} ${entry.body}`).not.toMatch(/[{}]/);
+    },
+  );
+
+  test('fills the cloud calls’ bases from Always cloud’s replay', () => {
+    expect(
+      glossaryEntry('Cloud calls', { base: '306', r: '6', s: '8', priceDate: 'Nov 21, 2026' }).body,
+    ).toBe(
+      'Every request a policy sent to Gemini in the cloud: triage, double-checks and urgency checks. Each is compared with Always cloud’s replay of the same tickets: 306 calls for 300 tickets, 6 of them retries after the 8 s deadline. Savings are estimated at Google’s list price on Nov 21, 2026, from typical token counts for each kind of call. They aren’t a bill.',
+    );
+  });
+
+  test('leaves out a sentence whose values are not known yet, never printing a placeholder', () => {
+    const { body } = glossaryEntry('Cloud calls');
+    expect(body).toBe(
+      'Every request a policy sent to Gemini in the cloud: triage, double-checks and urgency checks. They aren’t a bill.',
+    );
+    expect(glossaryEntry('Recorded replay').body).not.toMatch(/night of/);
+  });
+
+  test('fills the trust needed into the learning curve’s explainer', () => {
+    expect(glossaryEntry('Learning curve').body).toContain('once Nano’s trust reaches 90%');
+    expect(glossaryEntry('Recorded replay', { span: 'Nov 21–22, 2026' }).body).toMatch(
+      /^On the night of Nov 21–22, 2026, Ratchet recorded every answer/,
+    );
+  });
+});

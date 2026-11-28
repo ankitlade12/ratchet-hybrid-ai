@@ -6,9 +6,12 @@ import { describe, expect, it } from 'vitest';
 import {
   estimateWidth,
   frameFor,
+  markerPoints,
   markerTickets,
+  nearestTicket,
   pathOf,
   placeBandLabels,
+  placeEndLabels,
   SHIFT_TICKET,
   segmentsOf,
   shareY,
@@ -183,5 +186,76 @@ describe('estimateWidth', () => {
   it('grows with the text and is never zero for a label', () => {
     expect(estimateWidth('Volt line from ticket 201')).toBeGreaterThan(estimateWidth('Volt'));
     expect(estimateWidth('')).toBe(0);
+  });
+});
+
+describe('several arms on one plot', () => {
+  it('draws a triangle point up and a diamond in an 8px box', () => {
+    expect(markerPoints('triangle', 10, 20)).toBe('10,16 14,24 6,24');
+    expect(markerPoints('diamond', 10, 20)).toBe('10,16 14,20 10,24 6,20');
+  });
+
+  it('leaves end labels far apart where their lines end, with no leader', () => {
+    expect(
+      placeEndLabels(
+        [
+          { key: 'a', y: 10 },
+          { key: 'b', y: 100 },
+        ],
+        152,
+      ),
+    ).toEqual([
+      { key: 'a', y: 10, leader: false },
+      { key: 'b', y: 100, leader: false },
+    ]);
+  });
+
+  it('pushes a close label down by a label’s height and joins it to its line with a leader', () => {
+    const places = placeEndLabels(
+      [
+        { key: 'ratchet', y: 3 },
+        { key: 'prefer', y: 23 },
+      ],
+      104,
+    );
+    expect(places).toEqual([
+      { key: 'ratchet', y: 3, leader: false },
+      { key: 'prefer', y: 35, leader: true },
+    ]);
+  });
+
+  it('gives both lines leaders when they end within 16px of each other', () => {
+    const places = placeEndLabels(
+      [
+        { key: 'a', y: 40 },
+        { key: 'b', y: 50 },
+      ],
+      104,
+    );
+    expect(places).toEqual([
+      { key: 'a', y: 40, leader: true },
+      { key: 'b', y: 72, leader: true },
+    ]);
+  });
+
+  it('keeps the labels inside the panel, moving them up from its bottom', () => {
+    const places = placeEndLabels(
+      [
+        { key: 'a', y: 150 },
+        { key: 'b', y: 151 },
+        { key: 'c', y: 152 },
+      ],
+      152,
+    );
+    expect(places.map((place) => place.y)).toEqual([88, 120, 152]);
+    expect(places.every((place) => place.leader)).toBe(true);
+  });
+
+  it('snaps a pointer to the nearest ticket, ticket 1 at the left and the last at the right', () => {
+    expect(nearestTicket(0, 598)).toBe(1);
+    expect(nearestTicket(598, 598)).toBe(300);
+    expect(nearestTicket(299, 598)).toBe(151);
+    expect(nearestTicket(-20, 598)).toBe(1);
+    expect(nearestTicket(900, 598)).toBe(300);
   });
 });

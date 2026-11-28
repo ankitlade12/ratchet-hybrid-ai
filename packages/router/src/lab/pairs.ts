@@ -89,12 +89,47 @@ export function recordSetFor(policy: PolicyName, run: string): RecordSet {
   throw new RecordingsRefusal(`no record set for ${policy} x ${run}`);
 }
 
+// The run a frozen pair's stream phase replays to build the bank it answers the held-out tickets
+// with: the zero-shot run for the zero-shot policies, the arrival order for every other.
+export function phaseRunFor(policy: PolicyName): 'zeroshot' | 'stream' {
+  return ZERO_SHOT.includes(policy) ? 'zeroshot' : 'stream';
+}
+
 export function isRunName(run: string): run is RunName {
   return (RUN_NAMES as readonly string[]).includes(run);
 }
 
 export function isPolicyName(policy: unknown): policy is PolicyName {
   return typeof policy === 'string' && (POLICY_NAMES as readonly string[]).includes(policy);
+}
+
+// Each policy on every run it needs (17 pairs): the stream-order policies on stream; ratchet also
+// on shuffled and stream-repeat; the zero-shot policies on zeroshot; inattentive on inattentive;
+// and all seven attentive policies on frozen. The recordings coverage check proves each one, and the
+// browser lab plans no other pair (D-09): a policy and run without records is never shown.
+export const COVERAGE: readonly { policy: PolicyName; run: RunName }[] = [
+  { policy: 'always-cloud', run: 'stream' },
+  { policy: 'bank-no-gates', run: 'stream' },
+  { policy: 'vote-only', run: 'stream' },
+  { policy: 'ratchet-no-shadow', run: 'stream' },
+  { policy: 'ratchet', run: 'stream' },
+  { policy: 'ratchet', run: 'shuffled' },
+  { policy: 'ratchet', run: 'stream-repeat' },
+  { policy: 'firebase-default', run: 'zeroshot' },
+  { policy: 'cascade-no-learning', run: 'zeroshot' },
+  { policy: 'inattentive', run: 'inattentive' },
+  { policy: 'ratchet', run: 'frozen' },
+  { policy: 'ratchet-no-shadow', run: 'frozen' },
+  { policy: 'bank-no-gates', run: 'frozen' },
+  { policy: 'vote-only', run: 'frozen' },
+  { policy: 'firebase-default', run: 'frozen' },
+  { policy: 'cascade-no-learning', run: 'frozen' },
+  { policy: 'always-cloud', run: 'frozen' },
+];
+
+// Whether a policy was recorded on a run: one of COVERAGE's pairs.
+export function isCovered(policy: PolicyName, run: RunName): boolean {
+  return COVERAGE.some((pair) => pair.policy === policy && pair.run === run);
 }
 
 export function progressSeed(progress: unknown, run: string): number {
@@ -405,7 +440,7 @@ export function planPair(
     )
       throw new RecordingsRefusal('progress frozen: ticketIds are not two passes of one list');
     // The stream phase rebuilds the bank, so it replays whole: its run must be complete.
-    phaseRun = ZERO_SHOT.includes(policy) ? 'zeroshot' : 'stream';
+    phaseRun = phaseRunFor(policy);
     const phase = readyRun(recordings, phaseRun, limit, false);
     const done = ZERO_SHOT.includes(policy) ? progress.done - half.length : progress.done;
     const available = progress.complete ? half.length : Math.max(0, Math.min(half.length, done));

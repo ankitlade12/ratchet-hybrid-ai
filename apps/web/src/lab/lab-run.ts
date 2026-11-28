@@ -13,10 +13,12 @@ import {
   driftOf,
   eventDigest,
   FROZEN_FILE,
+  isCovered,
   isRunName,
   type LabTicket,
   type MeasuredReport,
   type PolicyName,
+  phaseRunFor,
   planPair,
   RecordingsRefusal,
   type RunName,
@@ -31,7 +33,7 @@ import {
   TICKETS_FILE,
   type TicketEvent,
 } from '@ratchet/router';
-import type { RecordingStamps } from './lab-text.ts';
+import type { ArmRole, LabView, RecordingStamps } from './lab-text.ts';
 import { PackFailure, type PackReader } from './pack-loader.ts';
 
 // How the replay can fail, as the lab tells it apart: the data couldn't be fetched, a file or the
@@ -98,11 +100,14 @@ export type RunPairOptions = {
 };
 
 // The files a pair needs: both release documents, both stamps, and for each run the pair depends on
-// its progress, and for each recording it replays its records (what recordSetFor names).
+// its progress, and for each recording it replays its records (what recordSetFor names). A frozen
+// pair replays its stream phase first, so it needs that run's progress too, even for a policy that
+// asks Nano nothing.
 function filesFor(policy: PolicyName, run: RunName): string[] {
   const set = recordSetFor(policy, run);
   const records = [...set.device, ...(set.cloud === null ? [] : [set.cloud])].filter(isRunName);
-  const progress = [...new Set([run, ...records])];
+  const phase = run === 'frozen' ? [phaseRunFor(policy)] : [];
+  const progress = [...new Set([run, ...phase, ...records])];
   return [
     TICKETS_FILE,
     FROZEN_FILE,
@@ -198,4 +203,75 @@ export async function runPair(options: RunPairOptions): Promise<PairRun> {
     total,
     ms,
   };
+}
+
+// ---- What a view replays (05-UI-SPEC §11 L5, L8; D-09) ----
+
+// One arm of a view: the pair its sheet and line show, its place in the view, and whether its sheet
+// carries the held-out row from the policy's frozen pair.
+export type Arm = { policy: PolicyName; run: RunName; role: ArmRole; heldOut: boolean };
+
+// The default comparison, lead first: Ratchet in arrival order against Always cloud and Prefer on
+// device (Firebase's PREFER_ON_DEVICE mode, the recorded zero-shot run), all in arrival order.
+export const DEFAULT_ARMS: readonly Arm[] = [
+  { policy: 'ratchet', run: 'stream', role: 'lead', heldOut: true },
+  { policy: 'always-cloud', run: 'stream', role: 'base', heldOut: true },
+  { policy: 'firebase-default', run: 'zeroshot', role: 'base', heldOut: true },
+];
+
+// The other five, behind "Show the other 5 policies", in the sheets' order. The inattentive agent's
+// arm was never run on the held-out tickets.
+export const OTHER_ARMS: readonly Arm[] = [
+  { policy: 'cascade-no-learning', run: 'zeroshot', role: 'other', heldOut: true },
+  { policy: 'bank-no-gates', run: 'stream', role: 'other', heldOut: true },
+  { policy: 'vote-only', run: 'stream', role: 'other', heldOut: true },
+  { policy: 'ratchet-no-shadow', run: 'stream', role: 'other', heldOut: true },
+  { policy: 'inattentive', run: 'inattentive', role: 'other', heldOut: false },
+];
+
+// The pair every 300-ticket arm's cloud calls are compared with (05-RESEARCH Q3, finding 1).
+export const BASELINE = { policy: 'always-cloud', run: 'stream' } as const satisfies {
+  policy: PolicyName;
+  run: RunName;
+};
+
+// A view's arms, in the sheets' order: the default three (and, asked for, the other five) in arrival
+// order; on the shuffled order or the second recording, Ratchet on that run against Ratchet in
+// arrival order, its reference. Only recorded pairs are ever named (COVERAGE).
+export function viewArms(view: LabView, all: boolean): Arm[] {
+  const arms =
+    view === 'stream'
+      ? [...DEFAULT_ARMS, ...(all ? OTHER_ARMS : [])]
+      : [
+          { policy: 'ratchet', run: view, role: 'lead', heldOut: false } as const,
+          { policy: 'ratchet', run: 'stream', role: 'reference', heldOut: false } as const,
+        ];
+  return arms.filter((arm) => isCovered(arm.policy, arm.run));
+}
+
+export type PairName = { policy: PolicyName; run: RunName };
+
+export const pairKey = ({ policy, run }: PairName): string => `${policy}|${run}`;
+
+// The pairs a view replays, one at a time in this order (§11 L8): its arms lead first, then the
+// held-out pairs their last rows need, then Always cloud in arrival order when the view doesn't show
+// it, since every arm's cloud calls are compared with it. Each pair once, and only recorded ones.
+export function viewPairs(view: LabView, all: boolean): PairName[] {
+  const arms = viewArms(view, all);
+  const order = (group: readonly Arm[]): PairName[] => [
+    ...group.map(({ policy, run }) => ({ policy, run })),
+    ...group.filter((arm) => arm.heldOut).map(({ policy }) => ({ policy, run: 'frozen' as const })),
+  ];
+  const pairs = [
+    ...order(arms.filter((arm) => arm.role !== 'other')),
+    ...order(arms.filter((arm) => arm.role === 'other')),
+    BASELINE,
+  ];
+  const seen = new Set<string>();
+  return pairs.filter((pair) => {
+    const key = pairKey(pair);
+    if (seen.has(key) || !isCovered(pair.policy, pair.run)) return false;
+    seen.add(key);
+    return true;
+  });
 }

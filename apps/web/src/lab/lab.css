@@ -194,3 +194,274 @@
   color: var(--color-ink-secondary);
   text-wrap: pretty;
 }
+
+/* ---- The comparison (05-UI-SPEC §9, §10.1, §10.2, §11 L4, L5; D-12) ---- */
+
+/* A card's title with its "?" beside it, outside the heading, so the card is named by its title. */
+.lab-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.lab-curve-note {
+  margin: 0;
+  max-width: 38em;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink-secondary);
+}
+
+.lab-curve-summary-skeleton {
+  max-width: 38em;
+}
+
+/* Series by ink, dash and marker, never by hue (§10.1): the lead graphite and solid, every baseline
+   pencil graphite, Prefer on device dashed, Always cloud dotted, the reference line a hairline. Inside
+   a plot a dash identifies a series (the scoped exception §10.1 records). */
+.curve-arm.is-prefer .curve-line,
+.curve-arm.is-cloud .curve-line,
+.curve-arm.is-reference .curve-line {
+  stroke: var(--chart-base);
+}
+
+.curve-arm.is-prefer .curve-line {
+  stroke-dasharray: var(--chart-dash-prefer);
+  stroke-linecap: butt;
+}
+
+.curve-arm.is-cloud .curve-line {
+  stroke-dasharray: var(--chart-dash-cloud);
+}
+
+.curve-arm.is-reference .curve-line {
+  stroke-width: var(--chart-ref-width);
+}
+
+.curve-arm.is-prefer .curve-marker,
+.curve-arm.is-cloud .curve-marker {
+  fill: var(--chart-base);
+}
+
+/* Emphasis on demand (§10.1): the arm pointed at or focused rises by 1px, the rest fall to a 1px
+   pencil-graphite hairline, instantly. */
+.curve-arm.is-raised .curve-line {
+  stroke-width: 3px;
+}
+
+.curve-arm.is-reference.is-raised .curve-line {
+  stroke-width: 2px;
+}
+
+.curve-svg.has-emphasis .curve-arm:not(.is-raised) .curve-line {
+  stroke: var(--chart-base);
+  stroke-width: 1px;
+}
+
+/* The end labels in the gutter: the name in ink, its value in pencil graphite, a 1px leader when a
+   label had to move off its line's end. */
+.curve-end-name {
+  fill: var(--color-ink);
+}
+
+.curve-end-value {
+  fill: var(--color-ink-secondary);
+}
+
+.curve-leader {
+  fill: none;
+  stroke: var(--chart-axis);
+  stroke-width: 1px;
+}
+
+/* The arm sheets (§9 ArmSheet, §7.3): stacked in the panel and up to 899px; in the tab each sheet is a
+   subgrid on the rows its row of sheets shares, so a measure sits on one line across every sheet. */
+.arm-sheets {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.arm-sheet {
+  align-content: start;
+  gap: 0;
+  min-width: 0;
+}
+
+.arm-head {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.arm-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.arm-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-strong);
+}
+
+.arm-rule,
+.arm-state {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  text-wrap: pretty;
+}
+
+.arm-rule {
+  color: var(--color-ink-secondary);
+}
+
+.arm-rows {
+  display: grid;
+  margin: 0;
+}
+
+/* Each row group under a 1px hairline with 16px above it, as a receipt runs its rule (03 §10). */
+.arm-row {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: var(--rule-hair);
+}
+
+.arm-row dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.arm-row dd {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  min-width: 0;
+}
+
+.sheet-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.sheet-line.is-md {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.sheet-line.is-sm {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.sheet-line.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+.sheet-line strong {
+  font-weight: var(--weight-strong);
+}
+
+/* The arm's 8px dot, level with its first line of words: green where an answer ran on the device,
+   blue in the cloud (the One Meaning Rule), never a policy's colour. */
+.sheet-line.has-dot {
+  align-items: start;
+}
+
+.sheet-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-block-start: calc(0.5lh - 4px);
+  border-radius: 50%;
+}
+
+.sheet-dot.is-device {
+  background: var(--color-device);
+}
+
+.sheet-dot.is-cloud {
+  background: var(--color-cloud);
+}
+
+.sheet-block-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+.sheet-block-head:first-child {
+  margin-top: 0;
+}
+
+.sheet-whisker {
+  display: block;
+  max-width: 160px;
+}
+
+.sheet-skeleton {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.arm-failed {
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .arm-sheets {
+    column-gap: var(--space-3);
+    row-gap: 0;
+  }
+
+  .arm-sheets.is-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .arm-sheets.is-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* One armature: the head and the ten rows (nine in the run views) on tracks the row of sheets
+     shares. The rows sit in their own subgrid inside the sheet's. */
+  .arm-sheets.is-3 .arm-sheet {
+    grid-row: span 10;
+    display: grid;
+    grid-template-rows: subgrid;
+  }
+
+  .arm-sheets.is-2 .arm-sheet {
+    grid-row: span 9;
+    display: grid;
+    grid-template-rows: subgrid;
+  }
+
+  .arm-sheets .arm-rows {
+    grid-row: 2 / -1;
+    grid-template-rows: subgrid;
+  }
+
+  .arm-sheets .arm-failed {
+    grid-row: 2 / -1;
+  }
+}

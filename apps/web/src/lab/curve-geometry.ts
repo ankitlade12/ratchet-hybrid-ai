@@ -185,3 +185,60 @@ export function pathOf(segments: readonly Pt[][]): string {
 export function estimateWidth(text: string): number {
   return Math.round(text.length * 7);
 }
+
+// ---- Several arms on one plot (§10.2's series encoding) ----
+
+// A marker's shape: Ratchet's square, Prefer on device's triangle (point up) and Always cloud's
+// diamond, each in an 8px box centred on its point. The reference line has none.
+export type MarkerShape = 'square' | 'triangle' | 'diamond';
+
+const HALF = 4;
+
+// A triangle's or a diamond's points in its 8px box (a square is drawn as a rect).
+export function markerPoints(shape: Exclude<MarkerShape, 'square'>, x: number, y: number): string {
+  const p = (dx: number, dy: number) => `${round2(x + dx)},${round2(y + dy)}`;
+  return shape === 'triangle'
+    ? [p(0, -HALF), p(HALF, HALF), p(-HALF, HALF)].join(' ')
+    : [p(0, -HALF), p(HALF, 0), p(0, HALF), p(-HALF, 0)].join(' ');
+}
+
+// An end label's two lines (the name, then the value) take this much height in the gutter.
+export const END_LABEL_BLOCK = 32;
+// Labels whose lines end closer than this get leaders to their lines (04 §10.3).
+const LEADER_WITHIN = 16;
+
+export type EndLabelPlace = { key: string; y: number; leader: boolean };
+
+// Where each end label goes in the gutter: centred on its line's last point, then pushed apart until
+// no two overlap and kept inside the panel's height. A label that had to move off its line's end, or
+// whose line ends within 16px of another's, is joined to its line by a 1px leader.
+export function placeEndLabels(
+  items: readonly { key: string; y: number }[],
+  height: number,
+  block = END_LABEL_BLOCK,
+): EndLabelPlace[] {
+  const sorted = [...items].sort((a, b) => a.y - b.y);
+  const places = sorted.map((item) => Math.min(Math.max(item.y, 0), height));
+  for (let i = 1; i < places.length; i += 1)
+    places[i] = Math.max(places[i] ?? 0, (places[i - 1] ?? 0) + block);
+  const last = places.length - 1;
+  if (last >= 0 && (places[last] ?? 0) > height) {
+    places[last] = height;
+    for (let i = last - 1; i >= 0; i -= 1)
+      places[i] = Math.min(places[i] ?? 0, (places[i + 1] ?? 0) - block);
+  }
+  return sorted.map((item, index) => {
+    const y = places[index] ?? item.y;
+    const crowded = sorted.some(
+      (other) => other !== item && Math.abs(other.y - item.y) < LEADER_WITHIN,
+    );
+    return { key: item.key, y: round2(y), leader: crowded || Math.abs(y - item.y) > 1 };
+  });
+}
+
+// The ticket nearest a pointer at x across the plot, from 1 to `count` (the crosshair's snap).
+export function nearestTicket(x: number, plotWidth: number, count = TICKETS): number {
+  if (plotWidth <= 0) return 1;
+  const ticket = Math.round((x / plotWidth) * (count - 1)) + 1;
+  return Math.min(Math.max(ticket, 1), count);
+}

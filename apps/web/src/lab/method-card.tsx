@@ -4,17 +4,30 @@
 // No disclosure hides it. When Prefer on device is shown, its plain note follows as its own sentence.
 // The provenance reads from the verified stamps and the cloud policy, never from constants.
 import { LAB_CONVENTION, LAB_POLICY, SDK_BASELINE_CONVENTION } from '@ratchet/router';
-import { basesSentences, METHOD_TITLE, provenanceRows, type RecordingStamps } from './lab-text.ts';
+import {
+  type BasesInput,
+  basesSentences,
+  METHOD_TITLE,
+  provenanceRows,
+  type RecordingStamps,
+} from './lab-text.ts';
 
 export type MethodCardProps = {
   stamps: RecordingStamps;
   // When the savings are priced, from a report's cloud measure, or null when no date is known.
   pricedAt: string | null;
-  // Whether Prefer on device's arm is shown, which adds its own note.
+  // Whether Prefer on device's arm is shown, which adds its own note and its scoring sentence.
   preferShown?: boolean;
+  // Always cloud's replay of the same tickets, once known: the bases' comparison sentence.
+  baseline?: BasesInput['baseline'];
 };
 
-export function MethodCard({ stamps, pricedAt, preferShown = false }: MethodCardProps) {
+export function MethodCard({
+  stamps,
+  pricedAt,
+  preferShown = false,
+  baseline = null,
+}: MethodCardProps) {
   return (
     <section class="card lab-method" aria-labelledby="lab-method-title">
       <h2 id="lab-method-title" class="card-title">
@@ -30,7 +43,7 @@ export function MethodCard({ stamps, pricedAt, preferShown = false }: MethodCard
           </div>
         ))}
       </dl>
-      <p class="lab-bases">{basesSentences(pricedAt).join(' ')}</p>
+      <p class="lab-bases">{basesSentences({ pricedAt, baseline, preferShown }).join(' ')}</p>
     </section>
   );
 }

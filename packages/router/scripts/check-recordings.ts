@@ -11,7 +11,7 @@
 // stopped run fails either way.
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { POLICY_NAMES, type PolicyName } from '../src/index.ts';
+import { COVERAGE, POLICY_NAMES, type PolicyName } from '../src/index.ts';
 import {
   DEFAULT_RECORDINGS,
   driftOf,
@@ -27,28 +27,9 @@ import {
   reportFor,
 } from './replay.ts';
 
-// Each policy on every run it needs (17 pairs): the stream-order policies on stream; ratchet also
-// on shuffled and stream-repeat; the zero-shot policies on zeroshot; inattentive on inattentive;
-// and all seven attentive policies on frozen.
-export const COVERAGE: readonly { policy: PolicyName; run: RunName }[] = [
-  { policy: 'always-cloud', run: 'stream' },
-  { policy: 'bank-no-gates', run: 'stream' },
-  { policy: 'vote-only', run: 'stream' },
-  { policy: 'ratchet-no-shadow', run: 'stream' },
-  { policy: 'ratchet', run: 'stream' },
-  { policy: 'ratchet', run: 'shuffled' },
-  { policy: 'ratchet', run: 'stream-repeat' },
-  { policy: 'firebase-default', run: 'zeroshot' },
-  { policy: 'cascade-no-learning', run: 'zeroshot' },
-  { policy: 'inattentive', run: 'inattentive' },
-  { policy: 'ratchet', run: 'frozen' },
-  { policy: 'ratchet-no-shadow', run: 'frozen' },
-  { policy: 'bank-no-gates', run: 'frozen' },
-  { policy: 'vote-only', run: 'frozen' },
-  { policy: 'firebase-default', run: 'frozen' },
-  { policy: 'cascade-no-learning', run: 'frozen' },
-  { policy: 'always-cloud', run: 'frozen' },
-];
+// Each policy on every run it needs (17 pairs): the pairing core's list, re-exported for the checks
+// that read it from here (check-report-paths.ts).
+export { COVERAGE };
 
 type Verdict = {
   policy: PolicyName;

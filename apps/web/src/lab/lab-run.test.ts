@@ -57,6 +57,17 @@ beforeAll(async () => {
   expect(isPackManifest(manifest)).toBe(true);
 }, 60_000);
 
+// The digest the replay CLI's own code gives for a pair, on a MessageChannel turn closed after.
+async function nodeDigest(policy: PolicyName, run: RunName): Promise<string> {
+  const plan = planPair(await openRecordings(DEFAULT_RECORDINGS), policy, run, { kind: 'all' });
+  const channel = createChannelTurn();
+  try {
+    return await eventDigest((await replayPair(plan, { macrotask: channel.turn })).events);
+  } finally {
+    channel.close();
+  }
+}
+
 describe('runPair', () => {
   it('replays Ratchet on the stream to the digest the replay CLI gives, from the verified pack', async () => {
     const result = await runPair({ reader: reader(), policy: 'ratchet', run: 'stream' });
@@ -178,6 +189,21 @@ describe('runPair', () => {
     expect(failure).toMatchObject({ state: 'mismatch', file: 'run-stream-progress.json' });
     expect(failureOf(failure)).toBe('mismatch');
   }, 60_000);
+
+  // Every frozen pair replays its stream phase first, so it needs that run's progress even when
+  // the policy asks Nano nothing (Always cloud, Similar tickets only).
+  it.each([
+    ['always-cloud', 'frozen'],
+    ['vote-only', 'frozen'],
+  ] as const)(
+    'replays %s on %s to the digest the replay CLI gives',
+    async (policy, run) => {
+      const done = await runPair({ reader: reader(), policy, run, frame: immediate });
+      expect(done.report.accuracy?.triage.n).toBe(30);
+      expect(done.digest).toBe(await nodeDigest(policy, run));
+    },
+    60_000,
+  );
 
   it('is a miss, never a substitute, when a recorded answer is gone', async () => {
     // A pack of its own whose stream records lose one line, with the manifest saying so.
