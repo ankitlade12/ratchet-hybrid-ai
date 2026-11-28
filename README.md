@@ -1,12 +1,48 @@
 # Ratchet
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
+[![Live app](https://img.shields.io/badge/Live_app-ratchet--hybrid--ai.web.app-1a73e8)](https://ratchet-hybrid-ai.web.app)
+[![Release v0.1.0](https://img.shields.io/badge/Release-v0.1.0-2ea44f)](https://github.com/ankitlade12/ratchet-hybrid-ai/releases/tag/v0.1.0)
+[![Firebase AI Logic](https://img.shields.io/badge/Firebase-AI_Logic-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com/docs/ai-logic)
+[![Chrome MV3](https://img.shields.io/badge/Chrome-MV3_side_panel-4285F4?logo=googlechrome&logoColor=white)](apps/extension/public/manifest.json)
+
+The support copilot that earns its way onto your device: Gemini Nano answers where it has proven accurate on your tickets, cloud Gemini handles the rest, and every answer shows where it ran.
+
+**Live app:** [ratchet-hybrid-ai.web.app](https://ratchet-hybrid-ai.web.app) · **Replay lab:** [ratchet-hybrid-ai.web.app/app/lab](https://ratchet-hybrid-ai.web.app/app/lab)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/architecture-dark.png">
+  <img src="https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/architecture-light.png" alt="Architecture diagram: in desktop Chrome, the Ratchet side panel (an MV3 extension that talks to the app over postMessage) and a normal browser tab both reach the Ratchet app, a Vite PWA with a precache service worker. Inside the app, the Preact Workspace hands each ticket to the TypeScript router, which finds similar past tickets with MiniSearch BM25 in the IndexedDB bank and calls firebase/ai. Ticket text goes to Gemini Nano through Chrome's Prompt API on the device, and to the cloud only when routed or checked, through Firebase App Check and Firebase AI Logic to Gemini (gemini-3.8-flash). Firebase Auth signs people in anonymously or with Google, Cloud Firestore holds teams and counts but no ticket text, Remote Config sends the policy bounds, kill switch and model IDs, and Firebase Hosting serves the app shell." width="100%">
+</picture>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/panel.png" alt="Ratchet's side panel open beside a support ticket in Chrome. The ticket about a tent that hasn't arrived is triaged as Shipping delay with Medium urgency, the product and customer are read from the ticket while Order ID and Amount say Not in ticket, and the receipt says Answered by Gemini in the cloud, Text sent to the cloud for triage and the draft, and Why the cloud: Nano is still practicing." width="100%">
+<p><b>The side panel.</b> Right-click a ticket on any page and choose Triage with Ratchet. The answer arrives with its receipt: who answered, and where the text went.</p>
+</td>
+<td width="50%" valign="top">
+<img src="https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/workspace.png" alt="The Ratchet Workspace in a browser tab with a sample ticket about a torn duffel bag, triaged in the cloud as Damaged item with Medium urgency. The order ID, product, customer and amount are read from the ticket, the receipt says Answered by Gemini in the cloud and Why the cloud: Nano isn't available in this browser, and Explain this answer is open on why the cloud answered and the three tests a Nano answer must pass." width="100%">
+<p><b>The Workspace.</b> A live cloud answer on a sample ticket, with its receipt and Explain this answer open.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/lab.png" alt="The Replay lab's learning curve for a recorded replay of 300 tickets in arrival order. Ratchet's local share stays at zero until its trust reaches 90% at ticket 128, then climbs; Prefer on device sends nearly every ticket to Nano and Always cloud sends none; the Volt product line is marked from ticket 201. A second chart shows how often Nano matched the final answer." width="100%">
+<p><b>The Replay lab.</b> Recorded model outputs replayed through the same router, labeled as recorded. It calls no model.</p>
+</td>
+<td width="50%" valign="top">
+<img src="https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/privacy.png" alt="The privacy page's table What Ratchet keeps, and where, with columns for what, where it's kept, who can read it and how long it stays. Its first rows are kept on this device: the example bank, recent tickets and the trust record, each in this browser only." width="100%">
+<p><b>The privacy page.</b> Everything Ratchet keeps, where it lives, who can read it and for how long.</p>
+</td>
+</tr>
+</table>
+
 Ratchet is a support-ticket assistant for small support teams. It triages each ticket (category, urgency and key fields) and drafts a reply. It ships as a hosted web app and a thin Chrome extension whose side panel shows the same app.
 
 Each request goes either to Gemini Nano on the device or to cloud Gemini, both through Firebase AI Logic. The choice rests on how often each model's answers have matched the team's final answers: more work moves on-device as Nano proves itself on that team's tickets, and every answer shows where it ran and where the ticket text went.
 
 Ratchet is an entry in the #BuildHybridAI 2026 hackathon (Web/Chrome).
-
-**Live app:** [ratchet-hybrid-ai.web.app](https://ratchet-hybrid-ai.web.app) · **Replay lab:** [ratchet-hybrid-ai.web.app/app/lab](https://ratchet-hybrid-ai.web.app/app/lab)
 
 ## Try it
 
@@ -29,16 +65,6 @@ Ratchet is an entry in the #BuildHybridAI 2026 hackathon (Web/Chrome).
 - **Shadow checks.** About 1 in 5 trusted on-device answers also gets a cloud double-check, so trust keeps being measured.
 - **A durable job queue.** Checks and retries wait in IndexedDB while the browser is offline and run on reconnect.
 
-Ratchet uses Firebase AI Logic on both tiers, through two explicit models: `ONLY_ON_DEVICE` (Gemini Nano through Chrome's Prompt API, with a response schema) and `ONLY_IN_CLOUD` (`gemini-3.8-flash` at thinking level LOW). The router picks the route, never the SDK, and each receipt reads the SDK's own `inferenceSource`. The rest of Firebase:
-
-- **App Check** with reCAPTCHA Enterprise guards every AI Logic call. Judges get a token at run time; none is built in.
-- **Auth** gives each Workspace visitor an anonymous account, and Google sign-in links it to join a team, through a normal tab when it starts in the side panel.
-- **Firestore** holds the team structure (members, roles, invite codes and the team policy) and hourly counts, never ticket text or answers. Security rules carry the team logic, with no server code.
-- **Remote Config** holds the policy's bounds, the kill switch for on-device answers and the pinned model IDs, with a real-time listener.
-- **Hosting** serves the app as a PWA, whose precache service worker lets it load and triage offline.
-
-The extension in `apps/extension` is a thin MV3 shell: its side panel frames the hosted app, and `packages/bridge` checks the origin of every `postMessage` between the two.
-
 ```mermaid
 flowchart TD
   ticket["Ticket, pasted or handed over from any page"] --> nano["Gemini Nano on the device<br/>(ONLY_ON_DEVICE)"]
@@ -53,6 +79,16 @@ flowchart TD
   check --> bank
   bank --> gates
 ```
+
+Ratchet uses Firebase AI Logic on both tiers, through two explicit models: `ONLY_ON_DEVICE` (Gemini Nano through Chrome's Prompt API, with a response schema) and `ONLY_IN_CLOUD` (`gemini-3.8-flash` at thinking level LOW). The router picks the route, never the SDK, and each receipt reads the SDK's own `inferenceSource`. The rest of Firebase:
+
+- **App Check** with reCAPTCHA Enterprise guards every AI Logic call. Judges get a token at run time; none is built in.
+- **Auth** gives each Workspace visitor an anonymous account, and Google sign-in links it to join a team, through a normal tab when it starts in the side panel.
+- **Firestore** holds the team structure (members, roles, invite codes and the team policy) and hourly counts, never ticket text or answers. Security rules carry the team logic, with no server code.
+- **Remote Config** holds the policy's bounds, the kill switch for on-device answers and the pinned model IDs, with a real-time listener.
+- **Hosting** serves the app as a PWA, whose precache service worker lets it load and triage offline.
+
+The extension in `apps/extension` is a thin MV3 shell: its side panel frames the hosted app, and `packages/bridge` checks the origin of every `postMessage` between the two.
 
 ## Evaluation
 
@@ -189,7 +225,7 @@ Each finding says what was measured, on what, when and over how many. The live f
 
 - **On-device time to category, live: 3.4 s median over 14 answers**, in the deployed app, in desktop Chrome with real Gemini Nano on an Apple M4 Mac (Mac16,12), Nov 23, 2026. The browser and model versions at that moment weren't recorded, and Chrome updated afterwards. The 14 answers mix Nano's practice samples on tickets the cloud answered, Local only answers and page handoffs, and the model was already loaded. The overnight recording's 6.99 s median (n=296, Chrome 157.0.8103.79, Nov 21–22) stays in its own table above.
 - **The cold first call, and the warm-up.** The first Nano call on a freshly loaded page took 15.6 s to category, and the next two took 2.4 s and 3.0 s (n=3, Chrome 157.0.8103.79, Nov 21, 2026). So the app warms the model as it opens; live on Nov 23, the last warm-up read 3.6 s cold and 3.1 s warm in Settings, after a page reopen with the model already loaded.
-- **Cloud latency.** Live through the whole app on localhost, from the Triage click to the first category chip: 2.3 s median, from 1.5 to 6.9 s (n=16, headless Chrome 157 driven by Playwright, Nov 22, 2026); each page's first ticket includes the App Check token exchange. Recorded overnight: 1.70 s median to category, 9 in 10 within 3.68 s (n=330, `gemini-3.8-flash` at thinking level LOW, Nov 21–22).
+- **Cloud latency.** Live through the whole app, served locally, from the Triage click to the first category chip: 2.3 s median, from 1.5 to 6.9 s (n=16, headless Chrome 157 driven by Playwright, Nov 22, 2026); each page's first ticket includes the App Check token exchange. Recorded overnight: 1.70 s median to category, 9 in 10 within 3.68 s (n=330, `gemini-3.8-flash` at thinking level LOW, Nov 21–22).
 - **Stalled cloud calls, and a resend.** In a probe of the deployed app on Nov 25, 2026, about 1 in 5 cloud calls stalled for 8 s or more, and the same request sent again answered in about 2.5 s; the probe's call count wasn't kept. Triage already falls back to the on-device answer after its 8 s deadline, and a stalled cloud draft is now sent once more before it's called unavailable.
 - **`responseJsonSchema` works in the cloud.** On all 5 tickets tried, the cloud tier returned JSON in the schema, with every key, and completed the category in its first streamed chunk (n=5, Chrome 157.0.8103.79 headless, firebase 13.3.0, `gemini-3.8-flash` at LOW, Nov 16, 2026).
 - **A locked screen pauses on-device work.** While the Mac's screen was locked, every Chrome process sat at 0% CPU, and a pending Nano call made no progress for over 15 minutes. In one run across hours of lock, 24 calls failed with runtime errors such as "The device is unable to create a session" (Chrome 157, Apple M4, Nov 15, 2026). Ratchet counts such errors as Nano being unavailable, never as disagreement, and retries them from its queue.
@@ -205,7 +241,7 @@ Each finding says what was measured, on what, when and over how many. The live f
 - **To Google's Gemini API:** ticket text and Ratchet's instructions, through Firebase AI Logic on the paid tier, only when an answer, a double-check, an urgency check or a draft runs in the cloud. The answer's receipt says so each time, and Local only keeps a ticket's text on the device.
 - **Google's terms, as the privacy page states them:** on the paid tier, what Ratchet sends is kept for a limited time to detect abuse and for legal requirements, and isn't used to improve Google's products.
 
-The privacy page lists everything Ratchet keeps, where, who can read it and for how long: <https://ratchet-hybrid-ai.web.app/app/privacy>.
+The [privacy page](https://ratchet-hybrid-ai.web.app/app/privacy) lists everything Ratchet keeps, where, who can read it and for how long.
 
 ## Prior work
 
@@ -245,3 +281,5 @@ The repo is wired to the public web config of the `ratchet-hybrid-ai` Firebase p
 ## License
 
 Apache License 2.0, for the code and the dataset alike. See [LICENSE](LICENSE).
+
+The architecture diagram was drawn with [stack-diagram](https://github.com/caru-ini/stack-diagram), with logos from [svgl](https://svgl.app) and icons from [Lucide](https://lucide.dev). The Chrome, Firebase, Gemini, Preact, TypeScript and Vite logos are trademarks of their owners, and showing them implies no endorsement.

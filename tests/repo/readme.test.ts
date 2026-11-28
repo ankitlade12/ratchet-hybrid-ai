@@ -8,15 +8,30 @@ import {
   EVALUATION_START,
 } from '../../packages/router/scripts/evaluation-section.ts';
 
-// The README a judge reads first: its sections in order, the judge guide's first link, the
-// generated evaluation section's markers, and nothing internal, personal, broken or promised but
-// never built.
+// The README a judge reads first: the badges, the pitch, the architecture diagram and the
+// screenshots above its sections, the sections in order, the judge guide's first link, the generated
+// evaluation section's markers, and nothing internal, personal, broken or promised but never built.
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const readme = readFileSync(`${ROOT}README.md`, 'utf8');
 
 const LAB = 'https://ratchet-hybrid-ai.web.app/app/lab';
 const LATEST_RELEASE = '../../releases/latest';
+// The README's images live outside git, as assets of the v0.1.0 release, under these names.
+const RELEASE_ASSETS = 'https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/';
+const DIAGRAM = { light: 'architecture-light.png', dark: 'architecture-dark.png' };
+const SCREENSHOTS = ['panel.png', 'workspace.png', 'lab.png', 'privacy.png'];
+const BADGE = 'https://img.shields.io/badge/';
+const BADGES = [
+  'License: Apache-2.0',
+  'Live app',
+  'Release v0.1.0',
+  'Firebase AI Logic',
+  'Chrome MV3',
+];
+const PITCH =
+  'The support copilot that earns its way onto your device: Gemini Nano answers where it has ' +
+  'proven accurate on your tickets, cloud Gemini handles the rest, and every answer shows where it ran.';
 const ORDER = [
   'Try it',
   'How it works',
@@ -77,6 +92,35 @@ function relativeLinks(markdown: string): string[] {
     .map((target) => target.split('#')[0] ?? '');
 }
 
+// Everything above the first section.
+function head(markdown: string): string {
+  const first = proseLines(markdown).find((line) => line.startsWith('## '));
+  return first === undefined ? markdown : markdown.slice(0, markdown.indexOf(`\n${first}\n`) + 1);
+}
+
+// Every start tag of one HTML element, as written.
+function tags(html: string, name: string): string[] {
+  return [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'g'))].map(([tag]) => tag);
+}
+
+// One attribute's value in a start tag, or null when the tag has none.
+function attribute(tag: string, name: string): string | null {
+  return tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? null;
+}
+
+// The first whole element of that name, or '' when there is none.
+function element(html: string, name: string): string {
+  return html.match(new RegExp(`<${name}\\b[^>]*>[\\s\\S]*?</${name}>`))?.[0] ?? '';
+}
+
+// The markdown images, as [alt text, target] pairs.
+function markdownImages(markdown: string): [alt: string, target: string][] {
+  return [...markdown.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)].map(([, alt = '', target = '']) => [
+    alt,
+    target,
+  ]);
+}
+
 function trackedFiles(): Set<string> {
   const { status, stdout } = spawnSync('git', ['ls-files', '-z'], {
     cwd: ROOT,
@@ -88,6 +132,81 @@ function trackedFiles(): Set<string> {
 }
 
 describe('the README', () => {
+  it('opens with the badge row, then the pitch, the architecture diagram and the screenshots', () => {
+    const top = head(readme);
+    const order = [
+      top.indexOf(`[![${BADGES[0]}]`),
+      top.indexOf(PITCH),
+      top.indexOf('<picture>'),
+      top.indexOf('<table>'),
+    ];
+    expect(order).not.toContain(-1);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+  });
+
+  it('names the license, the live app, the release, Firebase AI Logic and Chrome MV3 in badges', () => {
+    const badges = markdownImages(head(readme)).filter(([, target]) => target.startsWith(BADGE));
+    expect(badges.map(([alt]) => alt)).toEqual(BADGES);
+  });
+
+  it('draws the architecture diagram for dark and light color schemes, and describes it', () => {
+    const hero = element(head(readme), 'picture');
+    const sources = tags(hero, 'source').map((tag) => [
+      attribute(tag, 'media'),
+      attribute(tag, 'srcset'),
+    ]);
+    const images = tags(hero, 'img');
+    expect(sources).toEqual([['(prefers-color-scheme: dark)', `${RELEASE_ASSETS}${DIAGRAM.dark}`]]);
+    expect(images.map((tag) => attribute(tag, 'src'))).toEqual([
+      `${RELEASE_ASSETS}${DIAGRAM.light}`,
+    ]);
+    expect(attribute(images[0] ?? '', 'alt')).toMatch(/^Architecture diagram: .{100,}/);
+  });
+
+  it('shows the screenshots in a table two columns wide, each with a caption under it', () => {
+    const rows = element(head(readme), 'table').split('<tr>').slice(1);
+    const cells = rows.map((row) => row.match(/<td\b[^>]*>[\s\S]*?<\/td>/g) ?? []);
+    expect(cells.map((row) => row.length).filter((width) => width < 1 || width > 2)).toEqual([]);
+    const shown = cells.flat().map((cell) => ({
+      image: attribute(tags(cell, 'img')[0] ?? '', 'src'),
+      caption:
+        cell
+          .split(/<img\b[^>]*>/)[1]
+          ?.match(/<p>([\s\S]*?)<\/p>/)?.[1]
+          ?.trim() ?? '',
+    }));
+    expect(shown.map(({ image }) => image)).toEqual(
+      SCREENSHOTS.map((name) => `${RELEASE_ASSETS}${name}`),
+    );
+    expect(shown.filter(({ caption }) => caption === '')).toEqual([]);
+  });
+
+  it('takes every image from the release or from shields.io, and gives each one alt text', () => {
+    const release = new Set(
+      [DIAGRAM.light, DIAGRAM.dark, ...SCREENSHOTS].map((name) => `${RELEASE_ASSETS}${name}`),
+    );
+    const html = [...tags(readme, 'img'), ...tags(readme, 'source')];
+    const targets = [
+      ...html.map((tag) => attribute(tag, 'src') ?? attribute(tag, 'srcset') ?? ''),
+      ...markdownImages(readme).map(([, target]) => target),
+    ];
+    expect(targets.length).toBeGreaterThan(BADGES.length);
+    expect(targets.filter((target) => !release.has(target) && !target.startsWith(BADGE))).toEqual(
+      [],
+    );
+    const alts = [
+      ...tags(readme, 'img').map((tag) => attribute(tag, 'alt') ?? ''),
+      ...markdownImages(readme).map(([alt]) => alt),
+    ];
+    expect(alts.filter((alt) => alt.trim() === '')).toEqual([]);
+  });
+
+  it("credits the diagram's tool and logo sources, and names the logos as their owners' marks", () => {
+    const license = section(readme, 'License');
+    expect(links(license)).toContain('https://github.com/caru-ini/stack-diagram');
+    expect(license).toMatch(/trademarks? of (?:its|their) owners?/);
+  });
+
   it('has its sections in order, with Dogfood day allowed only straight after Evaluation', () => {
     const found = headings(readme);
     const expected = found.includes('Dogfood day')
