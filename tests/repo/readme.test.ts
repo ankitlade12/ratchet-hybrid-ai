@@ -144,6 +144,12 @@ describe('the README', () => {
     expect(order).toEqual(order.toSorted((a, b) => a - b));
   });
 
+  it('links the demo video next to the live app and the replay lab', () => {
+    expect(readme).toContain(
+      '**Demo video:** [youtu.be/OvOfYT4yqDk](https://youtu.be/OvOfYT4yqDk)',
+    );
+  });
+
   it('names the license, the live app, the release, Firebase AI Logic and Chrome MV3 in badges', () => {
     const badges = markdownImages(head(readme)).filter(([, target]) => target.startsWith(BADGE));
     expect(badges.map(([alt]) => alt)).toEqual(BADGES);

@@ -8,7 +8,7 @@
 
 The support copilot that earns its way onto your device: Gemini Nano answers where it has proven accurate on your tickets, cloud Gemini handles the rest, and every answer shows where it ran.
 
-**Live app:** [ratchet-hybrid-ai.web.app](https://ratchet-hybrid-ai.web.app) · **Replay lab:** [ratchet-hybrid-ai.web.app/app/lab](https://ratchet-hybrid-ai.web.app/app/lab)
+**Live app:** [ratchet-hybrid-ai.web.app](https://ratchet-hybrid-ai.web.app) · **Replay lab:** [ratchet-hybrid-ai.web.app/app/lab](https://ratchet-hybrid-ai.web.app/app/lab) · **Demo video:** [youtu.be/OvOfYT4yqDk](https://youtu.be/OvOfYT4yqDk)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/ankitlade12/ratchet-hybrid-ai/releases/download/v0.1.0/architecture-dark.png">
