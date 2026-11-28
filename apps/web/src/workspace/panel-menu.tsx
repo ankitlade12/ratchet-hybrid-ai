@@ -1,10 +1,10 @@
-// The panel's "Menu" (04-UI-SPEC §7.2, §14, E17): in Chrome's side panel a five-page nav can't sit
-// in the strip, so row 1 ends with "Menu", a text button with a 12px chevron that opens a native
-// popover="auto" holding <nav aria-label="Ratchet">: Workspace, Dashboard, Team, Settings and
-// Privacy, the current page marked by aria-current, weight 600 and a check (never a side bar, the
+// The panel's "Menu" (04-UI-SPEC §7.2, §14, E17; 05-UI-SPEC §7.2): in Chrome's side panel a six-page
+// nav can't sit in the strip, so row 1 ends with "Menu", a text button with a 12px chevron that opens
+// a native popover="auto" holding <nav aria-label="Ratchet">: Workspace, Dashboard, Team, Replay lab,
+// Settings and Privacy, the current page marked by aria-current, weight 600 and a check (never a side bar, the
 // world's No Side Stripe Rule). Opening keeps focus on "Menu" and Tab enters the list; Esc, a click
 // outside or a chosen link closes it, and Esc gives focus back to "Menu". Anchored below the button
-// and aligned to its end, it flips above when there's no room below. Five static links: no loading
+// and aligned to its end, it flips above when there's no room below. Six static links: no loading
 // state, and a route chunk that fails lands in E12. Never in fixture mode.
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { menuLinks, type StripPage, type StripSurface } from './strip-items.ts';

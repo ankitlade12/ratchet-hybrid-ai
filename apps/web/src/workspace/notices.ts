@@ -383,8 +383,12 @@ function cautionNotices(state: NoticeState, withNano: boolean): Notice[] {
 }
 
 // E6: shown when the agent opens it from the strip, or on its own when no ticket is open, so an
-// update never interrupts a ticket (D-25, APP-01).
-function updateNotice(state: NoticeState, ticketReviewed: boolean | null): Notice | null {
+// update never interrupts a ticket (D-25, APP-01). The replay lab, which keeps no tickets, shows the
+// same notice once it is opened from its strip (05-UI-SPEC §11 L3).
+export function updateNotice(
+  state: Pick<NoticeState, 'updateReady' | 'updateOpened' | 'updateFailed'>,
+  ticketReviewed: boolean | null,
+): Notice | null {
   if (!state.updateReady || !(state.updateOpened || ticketReviewed === null)) return null;
   return {
     id: 'update',

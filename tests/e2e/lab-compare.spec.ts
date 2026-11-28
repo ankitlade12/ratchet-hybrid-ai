@@ -12,7 +12,7 @@ import {
   type RunName,
   replayPair,
 } from '../../packages/router/src/index.ts';
-import { expect, test } from './fixtures.ts';
+import { expect, script, test } from './fixtures.ts';
 
 // The replay lab's comparison in the test build (05-UI-SPEC §10, §11 L1 to L8; D-09, D-10, D-12;
 // LAB-03, LAB-04): Ratchet against Always cloud and Prefer on device on one learning curve, with the
@@ -644,5 +644,88 @@ test.describe('the comparison’s honest states', () => {
       'Done · 3 of 3 replays match the published evaluation',
       { timeout: 90_000 },
     );
+  });
+});
+
+// ---- The lab is reachable and fits the panel (plan 05-05 Task 3; 05-UI-SPEC §7.2, §7.3, §8) ----
+
+test.describe('the lab in the navs and the panel', () => {
+  test('the tab nav’s Replay lab opens the lab from the Workspace, current and focused', async ({
+    page,
+  }) => {
+    await script(page, { availability: 'available', calls: [] });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/app');
+    const nav = page.getByRole('banner').getByRole('navigation', { name: 'Ratchet' });
+    await expect(nav.getByRole('link')).toHaveText([
+      'Workspace',
+      'Dashboard',
+      'Team',
+      'Replay lab',
+      'Settings',
+    ]);
+    const seen = watch(page);
+    await nav.getByRole('link', { name: 'Replay lab' }).click();
+    await expect(page).toHaveURL(/\/app\/lab$/);
+    await expect(page.getByRole('heading', { name: 'Replay lab', level: 1 })).toBeFocused();
+    await expect(
+      page.getByRole('banner').getByRole('link', { name: 'Replay lab' }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    // The lab's strip holds no on-device item: the lab never probes Nano.
+    await expect(page.getByRole('banner').locator('.strip-state')).toHaveCount(0);
+    await expect(page.getByRole('banner')).not.toContainText('On-device AI');
+    expect(seen.google).toEqual([]);
+  });
+
+  test('fits the panel: the Run select, the summary in the first viewport, six links in the Menu', async ({
+    page,
+  }) => {
+    const seen = watch(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(`${LAB}?surface=panel`);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    // The stacked controls: the run selector is a Select labeled "Run".
+    const run = page.getByRole('combobox', { name: 'Run' });
+    await expect(run).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Shuffled order' })).toHaveCount(0);
+    // The curve's summary sentence ends inside the first viewport (§8: the panel's anchor).
+    const summary = await page.locator('.lab-curve-summary').boundingBox();
+    expect(summary).not.toBeNull();
+    expect((summary?.y ?? 0) + (summary?.height ?? 0)).toBeLessThanOrEqual(800);
+    // The sheets stack full width, and the table view is not offered in the panel.
+    const boxes = await page
+      .locator('.arm-sheets > section.arm-sheet')
+      .evaluateAll((sections) => sections.map((section) => section.getBoundingClientRect().x));
+    expect(new Set(boxes).size).toBe(1);
+    await expect(page.getByRole('button', { name: 'Show as tables' })).toHaveCount(0);
+    // The strip: no on-device item; the Menu's six links, Replay lab current, the panel hint kept.
+    const strip = page.getByRole('banner');
+    await expect(strip.locator('.strip-state')).toHaveCount(0);
+    await strip.getByRole('button', { name: 'Menu' }).click();
+    const links = page.getByRole('navigation', { name: 'Ratchet' });
+    await expect(links.getByRole('link')).toHaveText([
+      'Workspace',
+      'Dashboard',
+      'Team',
+      'Replay lab',
+      'Settings',
+      'Privacy',
+    ]);
+    await expect(links.getByRole('link', { name: 'Replay lab' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(links.getByRole('link', { name: 'Replay lab' })).toHaveAttribute(
+      'href',
+      '/app/lab?surface=panel',
+    );
+    // Choosing another run from the Select keeps the panel hint in the URL.
+    await page.keyboard.press('Escape');
+    await run.selectOption('shuffled');
+    await expect(page).toHaveURL(/\?surface=panel&run=shuffled$/);
+    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    expect(await sheetNames(page)).toEqual(['Ratchet · shuffled order', 'Ratchet · arrival order']);
+    expect(seen.google).toEqual([]);
   });
 });

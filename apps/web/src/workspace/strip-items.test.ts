@@ -327,13 +327,19 @@ describe('warming up (W1, D-16)', () => {
 // Phase 4's navigation (04-UI-SPEC §7.2, §14): the tab's nav gains Dashboard and Team, and the
 // panel's row 1 trades "Settings" for "Menu", a popover nav of every page.
 describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
-  test('the tab nav lists Workspace, Dashboard, Team, Settings, in order, the current one marked', () => {
+  test('the tab nav lists Workspace, Dashboard, Team, Replay lab, Settings, in order, the current one marked', () => {
     expect(navLinks('team', 'tab')).toEqual([
       { page: 'workspace', text: 'Workspace', href: '/app', current: false },
       { page: 'dashboard', text: 'Dashboard', href: '/app/dashboard', current: false },
       { page: 'team', text: 'Team', href: '/app/team', current: true },
+      { page: 'lab', text: 'Replay lab', href: '/app/lab', current: false },
       { page: 'settings', text: 'Settings', href: '/app/settings', current: false },
     ]);
+    expect(
+      navLinks('lab', 'tab')
+        .filter((link) => link.current)
+        .map((l) => l.text),
+    ).toEqual(['Replay lab']);
     expect(
       navLinks('workspace', 'tab')
         .filter((link) => link.current)
@@ -341,11 +347,12 @@ describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
     ).toEqual(['Workspace']);
   });
 
-  test('the panel Menu lists the five pages, keeping the panel hint, the current one marked', () => {
+  test('the panel Menu lists the six pages, keeping the panel hint, the current one marked', () => {
     expect(menuLinks('settings', 'panel').map((l) => [l.text, l.href, l.current])).toEqual([
       ['Workspace', '/app?surface=panel', false],
       ['Dashboard', '/app/dashboard?surface=panel', false],
       ['Team', '/app/team?surface=panel', false],
+      ['Replay lab', '/app/lab?surface=panel', false],
       ['Settings', '/app/settings?surface=panel', true],
       ['Privacy', '/app/privacy?surface=panel', false],
     ]);
@@ -367,16 +374,18 @@ describe('navigation: the tab nav and the panel Menu (§7.2, §14)', () => {
       'Workspace',
       'Dashboard',
       'Team',
+      'Replay lab',
       'Settings',
       'Privacy',
     ]);
     expect(menu).toMatch(/href="\/app\/dashboard\?surface=panel"[^>]*aria-current="page"/);
-    // The tab nav, for wide strips, with its four links.
+    // The tab nav, for wide strips, with its five links.
     const nav = html.slice(html.indexOf('class="strip-nav"'), html.indexOf('</nav>'));
     expect([...nav.matchAll(/<a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1])).toEqual([
       'Workspace',
       'Dashboard',
       'Team',
+      'Replay lab',
       'Settings',
     ]);
     // The old text button is gone from the live strip.

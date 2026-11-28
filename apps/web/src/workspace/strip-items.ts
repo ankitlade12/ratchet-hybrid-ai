@@ -73,22 +73,24 @@ export function settingsHref(surface: StripSurface, hash = ''): string {
   return `/app/settings${surface === 'panel' ? '?surface=panel' : ''}${hash}`;
 }
 
-// The pages a strip can be on (Phase 4 adds the dashboard, the team page and, with 04-07, privacy).
-// 'lab' is the replay lab (plan 05-01): no nav link marks it until the lab has one (plan 05-05).
+// The pages a strip can be on (Phase 4 adds the dashboard, the team page and, with 04-07, privacy;
+// Phase 5 the replay lab).
 export type StripPage = 'workspace' | 'dashboard' | 'team' | 'settings' | 'privacy' | 'lab';
 
 export type NavLink = { page: StripPage; text: string; href: string; current: boolean };
 
-// Every page, in the Menu's order (04-UI-SPEC §7.2): labels are single words.
+// Every page, in the Menu's order (04-UI-SPEC §7.2; 05-UI-SPEC §7.2 puts the replay lab before
+// Settings).
 const PAGES: readonly { page: StripPage; text: string; path: string }[] = [
   { page: 'workspace', text: 'Workspace', path: '/app' },
   { page: 'dashboard', text: 'Dashboard', path: '/app/dashboard' },
   { page: 'team', text: 'Team', path: '/app/team' },
+  { page: 'lab', text: 'Replay lab', path: '/app/lab' },
   { page: 'settings', text: 'Settings', path: '/app/settings' },
   { page: 'privacy', text: 'Privacy', path: '/app/privacy' },
 ];
 
-// The panel's "Menu": all five pages, keeping the panel hint, the current one marked.
+// The panel's "Menu": all six pages, keeping the panel hint, the current one marked.
 export function menuLinks(page: StripPage, surface: StripSurface): NavLink[] {
   return PAGES.map((entry) => ({
     page: entry.page,
@@ -98,8 +100,9 @@ export function menuLinks(page: StripPage, surface: StripSurface): NavLink[] {
   }));
 }
 
-// The tab's nav: Workspace, Dashboard, Team and Settings. Privacy is linked from Settings, the
-// dashboard and the team page instead (D-35 names only Dashboard and Team for the strip).
+// The tab's nav: Workspace, Dashboard, Team, Replay lab and Settings. Privacy is linked from
+// Settings, the dashboard and the team page instead (D-35 names only Dashboard and Team for the
+// strip; 05-UI-SPEC §7.2 adds the replay lab).
 export function navLinks(page: StripPage, surface: StripSurface): NavLink[] {
   return menuLinks(page, surface).filter((link) => link.page !== 'privacy');
 }

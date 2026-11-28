@@ -28,7 +28,10 @@ import {
 } from '@ratchet/router';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { isOnline } from '../platform/connectivity.ts';
+import { swUpdate } from '../platform/sw-update.ts';
 import { announce } from '../workspace/live-regions.tsx';
+import { NoticeStack } from '../workspace/notice-stack.tsx';
+import { updateNotice } from '../workspace/notices.ts';
 import { StatusStrip } from '../workspace/status-strip.tsx';
 import { navLinks, type StripItem, surfaceHint } from '../workspace/strip-items.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
@@ -293,6 +296,16 @@ const OFFLINE_ITEM: StripItem = {
   action: null,
 };
 
+// "Update ready", as on every page: it opens the update notice (E6).
+const UPDATE_ITEM: StripItem = {
+  id: 'update',
+  text: 'Update ready',
+  tone: 'ink',
+  marked: false,
+  dot: false,
+  action: { kind: 'open-update' },
+};
+
 const doneReport = (pair: PairState | undefined): MeasuredReport | null =>
   pair?.kind === 'done' ? pair.run.report : null;
 
@@ -493,6 +506,20 @@ export function Lab() {
   const { pairs, stamps } = useReplays(pack, view, all, replay, setUnavailable);
   const online = useOnline();
   const [emphasis, setEmphasis] = useState<string | null>(null);
+  // A waiting update: the strip says so, and its notice opens from there (§7.2, §11 L3).
+  const [updateOpened, setUpdateOpened] = useState(false);
+  const update = updateNotice(
+    {
+      updateReady: swUpdate.updateReady.value,
+      updateOpened,
+      updateFailed: swUpdate.failed.value,
+    },
+    false,
+  );
+  const stripItems = [
+    ...(online ? [] : [OFFLINE_ITEM]),
+    ...(swUpdate.updateReady.value ? [UPDATE_ITEM] : []),
+  ];
   // Reconnecting after the replay data couldn't be reached fetches it once more, by itself.
   const wasUnreachable = pack.phase === 'unavailable' && pack.kind === 'unreachable';
   const [seenOffline, setSeenOffline] = useState(false);
@@ -642,7 +669,12 @@ export function Lab() {
   return (
     <>
       {/* The lab never probes Nano or attaches the runtime, so the strip has no on-device item. */}
-      <StatusStrip items={online ? [] : [OFFLINE_ITEM]} page="lab" surface={surface} />
+      <StatusStrip
+        items={stripItems}
+        page="lab"
+        surface={surface}
+        onOpenUpdate={() => setUpdateOpened(true)}
+      />
       <main class="lab" aria-busy={running}>
         <header class="lab-head">
           <h1 class="lab-title">{LAB_TITLE}</h1>
@@ -684,6 +716,14 @@ export function Lab() {
               onAll={(next) => choose({ view, all: next })}
               onReplay={onReplay}
             />
+            {update !== null && (
+              <NoticeStack
+                notices={[update]}
+                onAction={(notice) => {
+                  if (notice.action === 'update') void swUpdate.reload();
+                }}
+              />
+            )}
             {done && differs.length > 0 && (
               <div class="notice notice-caution lab-notice" role="status">
                 <p>

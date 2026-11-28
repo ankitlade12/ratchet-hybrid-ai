@@ -123,21 +123,29 @@ test.describe('the status strip (W1)', () => {
     await expect(ready).toHaveAttribute('href', '/app/settings#on-device-ai');
     await expect(ready.locator('.strip-dot')).toBeVisible();
     // One row in a tab: the lockup, the nav with the Workspace current, then the states. Phase 4
-    // adds Dashboard and Team to the nav (04-UI-SPEC §7.2); the panel's Menu is not shown here.
+    // adds Dashboard and Team to the nav (04-UI-SPEC §7.2), Phase 5 the replay lab (05-UI-SPEC
+    // §7.2); the panel's Menu is not shown here.
     const nav = strip.getByRole('navigation', { name: 'Ratchet' });
     await expect(nav.getByRole('link', { name: 'Workspace' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-    await expect(nav.getByRole('link')).toHaveText(['Workspace', 'Dashboard', 'Team', 'Settings']);
+    await expect(nav.getByRole('link')).toHaveText([
+      'Workspace',
+      'Dashboard',
+      'Team',
+      'Replay lab',
+      'Settings',
+    ]);
     await expect(nav.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
       'href',
       '/app/dashboard',
     );
+    await expect(nav.getByRole('link', { name: 'Replay lab' })).toHaveAttribute('href', '/app/lab');
     await expect(nav.getByRole('link', { name: 'Team' })).toHaveAttribute('href', '/app/team');
     await expect(strip.getByRole('button', { name: 'Menu' })).toBeHidden();
     await expect(strip).toHaveText(
-      /^Ratchet\s+Workspace\s+Dashboard\s+Team\s+Settings\s+On-device AI ready$/,
+      /^Ratchet\s+Workspace\s+Dashboard\s+Team\s+Replay lab\s+Settings\s+On-device AI ready$/,
       { useInnerText: true },
     );
   });
@@ -173,6 +181,7 @@ test.describe('the status strip (W1)', () => {
       'Workspace',
       'Dashboard',
       'Team',
+      'Replay lab',
       'Settings',
       'Privacy',
     ]);

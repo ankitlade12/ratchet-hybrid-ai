@@ -5,7 +5,7 @@
 //   popover holds every page (Phase 4 replaces Phase 3's "Settings"/"Workspace" button); row 2
 //   holds the other states and appears only when one is present;
 // - from 900px (a tab): one row, the lockup linking to the Workspace, the "Ratchet" nav (Workspace,
-//   Dashboard, Team, Settings) with aria-current, a flexible gap, then every state.
+//   Dashboard, Team, Replay lab, Settings) with aria-current, a flexible gap, then every state.
 // Both forms share one DOM order, so the tab order follows what is shown. Fixture mode
 // (interactive false) draws the same strip from its props with no focusable control and no nav,
 // for the front door's docked example panel, the boot skeleton and the chunk-failed screen; its

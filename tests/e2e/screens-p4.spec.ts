@@ -1262,6 +1262,7 @@ states('SS4-36', 'panel Menu open', PANEL, async (ctx) => {
     'Workspace',
     'Dashboard',
     'Team',
+    'Replay lab',
     'Settings',
     'Privacy',
   ]);
@@ -1279,7 +1280,13 @@ states('SS4-37', 'tab strip', TAB, async (ctx) => {
   });
   await live(page);
   const nav = strip(page).getByRole('navigation', { name: 'Ratchet' });
-  await expect(nav.getByRole('link')).toHaveText(['Workspace', 'Dashboard', 'Team', 'Settings']);
+  await expect(nav.getByRole('link')).toHaveText([
+    'Workspace',
+    'Dashboard',
+    'Team',
+    'Replay lab',
+    'Settings',
+  ]);
   await expect(nav.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
     'aria-current',
     'page',
