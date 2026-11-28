@@ -831,3 +831,81 @@ export function comparisonSentence(
 // What the status line names while a held-out pair replays: its policy on the held-out tickets (the
 // pair replays the run first, to build the bank it answers them with).
 export const replayingHeldOut = (name: string): string => `${name} on the 30 held-out tickets`;
+
+// ---- Task 2 RED stubs (plan 05-05): deliberately wrong until the comparison's rest is built ----
+
+export type RunFacts = {
+  local: number;
+  total: number;
+  station: number | null;
+  triage: { agree: number; n: number };
+};
+
+export function runDescription(_view: LabView): string {
+  return '';
+}
+
+export function othersReason(_view: LabView): string | null {
+  return null;
+}
+
+export function runSummary(
+  _view: Exclude<LabView, 'stream'>,
+  _lead: RunFacts,
+  _reference: RunFacts,
+  _needed: string,
+): string {
+  return '';
+}
+
+export function doneStatus(_facts: {
+  failed: string[];
+  differs: string[];
+  matched: number;
+}): string {
+  return '';
+}
+
+export function failedCopy(_failure: 'miss' | 'error'): {
+  first: string;
+  rest: string;
+  action: string | null;
+} {
+  return { first: '', rest: '', action: null };
+}
+
+export function differsNotice(_names: readonly string[]): {
+  first: string;
+  rest: string;
+  action: string;
+} {
+  return { first: '', rest: '', action: '' };
+}
+
+export function doneAnnouncement(_local: number, _total: number, _matched: number): string {
+  return '';
+}
+
+export function multipleCaption(
+  _name: string,
+  _own: { k: number; n: number },
+  _reference: { k: number; n: number },
+): string {
+  return '';
+}
+
+export function tableCell(_k: number, _n: number): string[] {
+  return [];
+}
+
+export type TipArm = { name: string; point: SeriesPoint | undefined };
+
+export function curveTooltip(_input: {
+  ticket: number;
+  arms: readonly TipArm[];
+  station: number | null;
+  needed: string;
+  shift: boolean;
+}): { text: string; head?: boolean; secondary?: boolean }[] {
+  return [];
+}

@@ -1,24 +1,39 @@
 import type { StampsFile } from '@ratchet/router';
 import { describe, expect, it } from 'vitest';
+import { searchFor, viewFromSearch } from './lab-run.ts';
 import {
+  AXIS_TITLES,
   armState,
   basesSentences,
   cloudModelName,
+  curveName,
   curveSubline,
+  curveTooltip,
   deviceText,
+  differsNotice,
+  doneAnnouncement,
+  doneStatus,
+  failedCopy,
+  hasShift,
   LAB_DESCRIPTION,
   legendStationLabel,
+  multipleCaption,
   neededText,
+  othersReason,
   playingRest,
   provenanceRows,
   replayingStatus,
+  runDescription,
+  runSummary,
   SHIFT_LABEL,
   STATE_COPY,
   STATE_TITLES,
+  sheetName,
   spanLong,
   spanOf,
   stationLabel,
   summarySentence,
+  tableCell,
   unreachableCopy,
 } from './lab-text.ts';
 
@@ -278,5 +293,207 @@ describe('the method card', () => {
       'Savings are estimated at list price on Nov 21, 2026.',
       'Ratchet scores Nano only on tickets whose similar past tickets agree on a category; Prefer on device is scored on every ticket Nano answered.',
     ]);
+  });
+});
+
+// ---- The rest of the comparison (plan 05-05 Task 2; 05-UI-SPEC §7.1, §10.2, §10.3, §11 L1, L2, L6,
+// §16 E25, E26) ----
+
+const SHUFFLED = { local: 94, total: 300, station: 140, triage: { agree: 160, n: 166 } };
+const ARRIVAL = { local: 103, total: 300, station: 128, triage: { agree: 160, n: 167 } };
+const REPEAT = { local: 103, total: 300, station: 128, triage: { agree: 160, n: 167 } };
+
+describe('the run views', () => {
+  it('describes each run under the control row', () => {
+    expect(runDescription('stream')).toBe(
+      '300 tickets in the order they arrived. From ticket 201, the Volt product line arrives.',
+    );
+    expect(runDescription('shuffled')).toBe(
+      'The same 300 tickets in a shuffled order, so the Volt tickets are spread through the run: Ratchet against Ratchet in arrival order.',
+    );
+    expect(runDescription('stream-repeat')).toBe(
+      'Ratchet on a second recording of the same 300 tickets, against the first: how much Nano’s answers vary from one recording to the next.',
+    );
+  });
+
+  it('disables the other five on the other runs, with the reason', () => {
+    expect(othersReason('stream')).toBeNull();
+    expect(othersReason('shuffled')).toBe('Only Ratchet was recorded in this order.');
+    expect(othersReason('stream-repeat')).toBe('Only Ratchet was recorded twice.');
+  });
+
+  it('names the shuffled view’s two sheets and its axis, and draws no shift', () => {
+    expect(sheetName('ratchet', 'shuffled', 'lead')).toBe('Ratchet · shuffled order');
+    expect(sheetName('ratchet', 'shuffled', 'reference')).toBe('Ratchet · arrival order');
+    expect(AXIS_TITLES.shuffled).toBe('Tickets, in shuffled order');
+    expect(hasShift('shuffled')).toBe(false);
+    expect(curveName('ratchet', 'stream-repeat', 'lead')).toBe('Second recording');
+    expect(curveName('ratchet', 'stream-repeat', 'reference')).toBe('First recording');
+  });
+
+  it('sums up the shuffled order against the arrival order', () => {
+    expect(runSummary('shuffled', SHUFFLED, ARRIVAL, '90%')).toBe(
+      'In a shuffled order, Ratchet’s local share was 94 of 300 tickets (103 in arrival order). Its trust reached the 90% needed at ticket 140 (128 in arrival order).',
+    );
+  });
+
+  it('sums up the second recording against the first', () => {
+    expect(runSummary('stream-repeat', REPEAT, ARRIVAL, '90%')).toBe(
+      'On a second recording, Ratchet’s local share was 103 of 300 tickets (103 on the first), with Nano matching 160 of 167 final answers (160 of 167).',
+    );
+  });
+});
+
+describe('the status line', () => {
+  it('reads Done alone when the replay data lists no published digests', () => {
+    expect(doneStatus({ failed: [], differs: [], matched: 0 })).toBe('Done');
+  });
+
+  it('counts the replays that match the published evaluation', () => {
+    expect(doneStatus({ failed: [], differs: [], matched: 3 })).toBe(
+      'Done · 3 of 3 replays match the published evaluation',
+    );
+    expect(doneStatus({ failed: [], differs: [], matched: 1 })).toBe(
+      'Done · 1 replay matches the published evaluation',
+    );
+  });
+
+  it('names a replay that differs from the published evaluation', () => {
+    expect(doneStatus({ failed: [], differs: ['Ratchet'], matched: 2 })).toBe(
+      'Done · Ratchet differs from the published evaluation',
+    );
+    expect(doneStatus({ failed: [], differs: ['Ratchet', 'Always cloud'], matched: 1 })).toBe(
+      'Done · Ratchet and Always cloud differ from the published evaluation',
+    );
+  });
+
+  it('names a policy that couldn’t be replayed', () => {
+    expect(doneStatus({ failed: ['Always cloud'], differs: [], matched: 2 })).toBe(
+      'Done · Always cloud couldn’t be replayed',
+    );
+  });
+
+  it('announces the end once, with the match count when there is one', () => {
+    expect(doneAnnouncement(103, 300, 3)).toBe(
+      'Replay done. Ratchet’s local share was 103 of 300 tickets. 3 of 3 replays match the published evaluation.',
+    );
+    expect(doneAnnouncement(103, 300, 0)).toBe(
+      'Replay done. Ratchet’s local share was 103 of 300 tickets.',
+    );
+  });
+});
+
+describe('a pair that couldn’t be replayed (E25) and a replay that differs (E26)', () => {
+  it('says a missing recording was never filled in, and offers no retry', () => {
+    expect(failedCopy('miss')).toEqual({
+      first:
+        'Ratchet couldn’t replay this policy: a recorded answer was missing, so nothing was made up to fill it.',
+      rest: 'The other policies are unaffected.',
+      action: null,
+    });
+  });
+
+  it('says an internal error hid the numbers, and offers Replay again', () => {
+    expect(failedCopy('error')).toEqual({
+      first: 'Ratchet hit an internal error replaying this policy, so its numbers aren’t shown.',
+      rest: 'The other policies are unaffected.',
+      action: 'Replay again',
+    });
+  });
+
+  it('says which replay differs, keeps the numbers and offers a reload', () => {
+    expect(differsNotice(['Ratchet'])).toEqual({
+      first: 'This replay differs from Ratchet’s published evaluation for Ratchet.',
+      rest: 'The numbers below come from this browser’s replay. Reload Ratchet to try again.',
+      action: 'Reload Ratchet',
+    });
+    expect(differsNotice(['Ratchet', 'Prefer on device']).first).toBe(
+      'This replay differs from Ratchet’s published evaluation for Ratchet and Prefer on device.',
+    );
+  });
+});
+
+describe('the URL', () => {
+  it('reads the run and the other five from the query, anything else as arrival order', () => {
+    expect(viewFromSearch('?run=shuffled')).toEqual({ view: 'shuffled', all: false });
+    expect(viewFromSearch('?surface=panel&run=second')).toEqual({
+      view: 'stream-repeat',
+      all: false,
+    });
+    expect(viewFromSearch('?run=stream-repeat')).toEqual({ view: 'stream', all: false });
+    expect(viewFromSearch('?all=1')).toEqual({ view: 'stream', all: true });
+    expect(viewFromSearch('?run=shuffled&all=1')).toEqual({ view: 'shuffled', all: false });
+    expect(viewFromSearch('')).toEqual({ view: 'stream', all: false });
+  });
+
+  it('writes the run and the other five, keeping the panel hint', () => {
+    expect(searchFor('?surface=panel', 'shuffled', false)).toBe('?surface=panel&run=shuffled');
+    expect(searchFor('?surface=panel&run=shuffled', 'stream', true)).toBe('?surface=panel&all=1');
+    expect(searchFor('?all=1', 'stream-repeat', true)).toBe('?run=second');
+    expect(searchFor('?run=second', 'stream', false)).toBe('');
+  });
+});
+
+describe('the small multiples, the tables and the tooltip', () => {
+  it('captions a small multiple with its share at ticket 300 beside Ratchet’s', () => {
+    expect(multipleCaption('Tests, no examples', { k: 20, n: 50 }, { k: 33, n: 50 })).toBe(
+      'Local share at ticket 300: 40.0% · Ratchet 66.0%',
+    );
+  });
+
+  it('prints a table cell as its share over its count, or nothing scored', () => {
+    expect(tableCell(33, 50)).toEqual(['66.0%', '(33 of 50)']);
+    expect(tableCell(0, 50)).toEqual(['observed 0 in 50', '(0 of 50)']);
+    expect(tableCell(4, 5)).toEqual(['4 of 5']);
+    expect(tableCell(0, 0)).toEqual(['nothing scored']);
+  });
+
+  it('heads the tooltip with the ticket, then each arm’s values before its name', () => {
+    const point = (index: number, local: number, agree: number, n: number) => ({
+      index,
+      ticketId: `R${String(index + 1).padStart(3, '0')}`,
+      route: 'local' as const,
+      source: 'on_device' as const,
+      verified: true,
+      localShare50: local,
+      triageBound: null,
+      triageN: 0,
+      triageAgree50: { agree, n, rate: n === 0 ? null : agree / n, ci: [0, 1] as [number, number] },
+    });
+    expect(
+      curveTooltip({
+        ticket: 150,
+        arms: [
+          { name: 'Ratchet', point: point(149, 0.26, 13, 13) },
+          { name: 'Always cloud', point: point(149, 0, 0, 0) },
+        ],
+        station: 128,
+        needed: '90%',
+        shift: true,
+      }),
+    ).toEqual([
+      { text: 'Ticket 150 · R150', head: true },
+      { text: '26.0% local share · 100.0% matched Ratchet' },
+      { text: 'observed 0 in 50 local share · nothing scored Always cloud' },
+    ]);
+    const atStation = curveTooltip({
+      ticket: 128,
+      arms: [{ name: 'Ratchet', point: point(127, 0.02, 4, 5) }],
+      station: 128,
+      needed: '90%',
+      shift: true,
+    });
+    expect(atStation.slice(1)).toEqual([
+      { text: '1 of 50 local share · 4 of 5 matched Ratchet' },
+      { text: 'Ratchet’s trust reached 90% here.', secondary: true },
+    ]);
+    const atShift = curveTooltip({
+      ticket: 201,
+      arms: [],
+      station: 128,
+      needed: '90%',
+      shift: true,
+    });
+    expect(atShift.at(-1)).toEqual({ text: 'The Volt line arrives from here.', secondary: true });
   });
 });

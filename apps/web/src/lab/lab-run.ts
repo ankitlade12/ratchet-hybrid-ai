@@ -275,3 +275,13 @@ export function viewPairs(view: LabView, all: boolean): PairName[] {
     return true;
   });
 }
+
+// ---- Task 2 RED stubs (plan 05-05): the URL's run and other five ----
+
+export function viewFromSearch(_search: string): { view: LabView; all: boolean } {
+  return { view: 'stream', all: false };
+}
+
+export function searchFor(_search: string, _view: LabView, _all: boolean): string {
+  return '';
+}
