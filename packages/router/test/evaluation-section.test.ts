@@ -7,6 +7,8 @@ import {
   EVALUATION_END,
   EVALUATION_START,
   evaluationSection,
+  type LiveFigure,
+  parseLiveFigure,
   reportKey,
   type SectionInput,
   sectionOf,
@@ -234,5 +236,201 @@ describe('the splice', () => {
     expect(() => spliceSection(`${EVALUATION_END}\n${EVALUATION_START}\n`, 'x\n')).toThrow(
       'evaluation markers',
     );
+  });
+});
+
+// ---- The rest of the section (plan 05-04 Task 2; D-15, D-17, D-18) ----
+
+// The live measurement as scripts/live-figure.ts writes it, with Chrome's and the model's files both
+// older than the measurement.
+const LIVE: LiveFigure = {
+  measure: 'Time to category',
+  route: 'on the device',
+  medianMs: 3400,
+  n: 14,
+  measuredAt: '2026-11-23T18:25:00.000Z',
+  where: 'the deployed app, in Chrome with real Gemini Nano',
+  caveats: [
+    'The 14 answers mix Nano’s practice samples on tickets the cloud answered, Local only answers and page handoffs.',
+    'The model was already loaded: the warm-up before them followed a page reopen, not a fresh Chrome start.',
+  ],
+  stampsReadAt: '2026-11-28T17:00:00.000Z',
+  stamps: {
+    chrome: 'Google Chrome 157.0.8103.79',
+    chromeFileTime: '2026-11-11T05:25:00.000Z',
+    nano: '2025.8.8.1141',
+    nanoBase: 'v3Nano 2025.06.30.1229',
+    nanoFileTime: '2026-06-01T18:57:30.000Z',
+    macos: '26.5.2',
+    model: 'Mac16,12',
+  },
+  versionsKnown: true,
+};
+// The same measurement after Chrome updated itself.
+const UPDATED: LiveFigure = {
+  ...LIVE,
+  stamps: {
+    ...LIVE.stamps,
+    chrome: 'Google Chrome 158.0.8127.38',
+    chromeFileTime: '2026-11-24T00:00:20.000Z',
+  },
+  versionsKnown: false,
+};
+
+const HEADINGS = [
+  '### Outcomes by policy',
+  '### Cloud calls and time to first answer by policy',
+  '### Ratchet in a shuffled order and on a second recording',
+  '### On 30 held-out tickets',
+  '### Around the shift at ticket 201',
+  '### Time to category, recorded',
+  '### Time to category, live',
+  '### How to read these numbers',
+];
+
+// Every cell of every table, but the first column's names and the heads.
+function figureCells(section: string): string[] {
+  return section
+    .split('\n\n')
+    .filter((block) => block.startsWith('| '))
+    .flatMap((block) => block.trimEnd().split('\n').slice(2))
+    .flatMap((line) => cellsOf(line).slice(1));
+}
+
+describe('the whole section', () => {
+  it('holds its parts in order: the caption, the 8 policies, the other runs, the held-out tickets, the shift, the recorded times, the live figure apart, then the notes', () => {
+    const section = evaluationSection({ ...input, liveFigure: LIVE });
+    const at = HEADINGS.map((heading) => section.indexOf(heading));
+    expect(at.every((index) => index > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(section.indexOf('Every number in this section')).toBeLessThan(at[0] ?? 0);
+  });
+
+  it('prints Ratchet’s shuffled order and second recording as rows of their own, never merged with the arrival order', () => {
+    const section = evaluationSection(input);
+    const heading = '### Ratchet in a shuffled order and on a second recording';
+    const arrival = rowOf(section, heading, 'Ratchet · arrival order');
+    const shuffled = rowOf(section, heading, 'Ratchet · shuffled order');
+    const second = rowOf(section, heading, 'Ratchet · second recording');
+    expect(arrival[1]).toBe('34.3% · 103 of 300 · likely 29.2–39.9%');
+    expect(shuffled[1]).toBe('31.3% · 94 of 300 · likely 26.3–36.8%');
+    // The same local share as the arrival order, on its own row.
+    expect(second[1]).toBe('34.3% · 103 of 300 · likely 29.2–39.9%');
+    expect(shuffled[4]).toBe('3.2% · 3 of 94 · likely 1.1–9.0%');
+    expect(second.at(-1)).toBe('76 fewer');
+    expect(shuffled.at(-1)).toBe('68 fewer');
+  });
+
+  it('gives the seven policies’ accuracy on the 30 held-out tickets, against the dataset’s answers', () => {
+    const section = evaluationSection(input);
+    const heading = '### On 30 held-out tickets';
+    expect(rowOf(section, heading, 'Ratchet')).toEqual([
+      'Ratchet',
+      '100.0% · 30 of 30 · likely 88.6–100.0%',
+      '93.3% · 28 of 30 · likely 78.7–98.2%',
+      '66.7% · 20 of 30 · likely 48.8–80.8%',
+    ]);
+    expect(rowOf(section, heading, 'Always cloud')[3]).toBe('observed 0 in 30 · likely 0.0–11.4%');
+    const block = section.slice(section.indexOf(heading)).split('### ')[1] ?? '';
+    expect(block).not.toContain('| Ratchet, inattentive agent');
+    expect(block).toContain('Ratchet, inattentive agent wasn’t run on the held-out tickets.');
+  });
+
+  it('shows the shift at ticket 201 with the measured note: no triage mark for Ratchet, only urgency marks at tickets 24 and 298', () => {
+    const section = evaluationSection(input);
+    const heading = '### Around the shift at ticket 201';
+    expect(rowOf(section, heading, 'Ratchet')).toEqual([
+      'Ratchet',
+      '60.0% · 30 of 50 · likely 46.2–72.4%',
+      '66.0% · 33 of 50 · likely 52.2–77.6%',
+      '93.3% · 28 of 30 · likely 78.7–98.2%',
+      '97.0% · 32 of 33 · likely 84.7–99.5%',
+      'Triage: none · Urgency: Billing charge from ticket 24, Warranty claim from ticket 298',
+    ]);
+    expect(rowOf(section, heading, 'Always cloud').at(-1)).toBe('Nano isn’t asked');
+    expect(section).toContain(
+      'Ratchet marked no triage category, before or after ticket 201. Its only marks were in urgency: Billing charge from ticket 24 and Warranty claim from ticket 298; neither recovered.',
+    );
+  });
+
+  it('gives the recorded time to category by recording and tier, each with its n', () => {
+    const section = evaluationSection(input);
+    const heading = '### Time to category, recorded';
+    expect(rowOf(section, heading, 'Arrival order')).toEqual([
+      'Arrival order',
+      'Gemini Nano, on the device',
+      '6.99 s median · 9 in 10 within 8.91 s (n=296)',
+    ]);
+    expect(rowOf(section, heading, 'Every run’s cloud calls')).toEqual([
+      'Every run’s cloud calls',
+      'Gemini in the cloud (`gemini-3.8-flash`)',
+      '1.70 s median · 9 in 10 within 3.68 s (n=330)',
+    ]);
+  });
+
+  it('prints the live figure on its own row: 3.4 s over 14 answers on Nov 23, 2026, with its caveats and versions', () => {
+    const section = evaluationSection({ ...input, liveFigure: LIVE });
+    const heading = '### Time to category, live';
+    const block = section.slice(section.indexOf(heading)).split('\n### ')[0] ?? '';
+    const [, median, n, when, versions] = rowOf(
+      section,
+      heading,
+      'Time to category, on the device',
+    );
+    expect([median, n]).toEqual(['3.4 s', '14']);
+    expect(when).toContain('Nov 23, 2026');
+    expect(versions).toBe(
+      'Google Chrome 157.0.8103.79, Gemini Nano 2025.8.8.1141 (base v3Nano 2025.06.30.1229)',
+    );
+    for (const caveat of LIVE.caveats) expect(block).toContain(caveat);
+    expect(block).toContain('never merged');
+    // Nowhere else: the recorded tables carry no live figure.
+    expect(section.split('3.4 s')).toHaveLength(2);
+  });
+
+  it('says the versions at the time of measurement are unknown when Chrome’s or the model’s files changed after it', () => {
+    const section = evaluationSection({ ...input, liveFigure: UPDATED });
+    const [, , , , versions] = rowOf(
+      section,
+      '### Time to category, live',
+      'Time to category, on the device',
+    );
+    expect(versions).toBe(
+      'versions at the time of measurement unknown: Chrome changed after it (now Google Chrome 158.0.8127.38)',
+    );
+  });
+
+  it('names each basis in the notes: the calls, wrong on the device, the price date and what Ratchet scores', () => {
+    const section = evaluationSection(input);
+    const notes = section.slice(section.indexOf('### How to read these numbers'));
+    for (const text of [
+      'Always cloud’s replay of the same tickets: 306 calls for 300 tickets, 6 of them retries after the 8 s deadline',
+      'estimated at list price on Nov 21, 2026',
+      'Similar tickets only answers with every field empty, so by category alone it was wrong on 42 of 216',
+      'Ratchet, inattentive agent’s simulated agent copied 228 answers it was shown, 5 of them wrong',
+      'Ratchet scores Nano only on tickets whose similar past tickets agree on a category',
+      'observed 0 in n',
+    ])
+      expect(notes, text).toContain(text);
+  });
+
+  it('prints no bare percent: every share has its count and n, and its likely range from 10 tickets up', () => {
+    const cells = figureCells(evaluationSection({ ...input, liveFigure: LIVE }));
+    expect(cells.length).toBeGreaterThan(100);
+    const share = /^\d+\.\d% · [\d,]+ of [\d,]+ · likely \d+\.\d–\d+\.\d%$/;
+    const zero = /^observed 0 in [\d,]+ · likely 0\.0–\d+\.\d%$/;
+    for (const cell of cells.filter((text) => text.includes('%')))
+      expect(share.test(cell) || zero.test(cell), cell).toBe(true);
+  });
+});
+
+describe('the live figure file', () => {
+  it('reads back what it holds, and refuses a file whose versions claim more than its file times', () => {
+    expect(parseLiveFigure(JSON.stringify(LIVE))).toEqual(LIVE);
+    expect(parseLiveFigure(JSON.stringify(UPDATED))).toEqual(UPDATED);
+    expect(() => parseLiveFigure(JSON.stringify({ ...UPDATED, versionsKnown: true }))).toThrow(
+      'live-figure.json is not a live figure',
+    );
+    expect(() => parseLiveFigure('{')).toThrow('live-figure.json is not JSON');
   });
 });

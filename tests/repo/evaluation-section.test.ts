@@ -19,6 +19,7 @@ import {
 } from '../../packages/router/scripts/evaluation-section.ts';
 import { parseDigests } from '../../packages/router/src/lab/pack.ts';
 import { COVERAGE, type MeasuredReport, parseStamps } from '../../packages/router/src/lab/pairs.ts';
+import { versionsKnownAt } from '../../scripts/live-figure.ts';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const REPORTS = 'packages/router/reports/';
@@ -102,5 +103,42 @@ describe('Ratchet’s sample inbox', () => {
       (path) => existsSync(`${REPO}${path}`) && sha256(readFileSync(`${REPO}${path}`)) === seed,
     );
     expect(matching).toEqual([]);
+  });
+});
+
+describe('the live figure', () => {
+  const FIGURE = `${REPORTS}live-figure.json`;
+
+  it('is committed, with the time its versions were read from disk', () => {
+    expect(existsSync(`${REPO}${FIGURE}`)).toBe(true);
+    const figure = parseLiveFigure(read(FIGURE));
+    expect(figure).toMatchObject({ medianMs: 3400, n: 14, measuredAt: '2026-11-23T18:25:00.000Z' });
+    expect(Date.parse(figure.stampsReadAt)).toBeGreaterThan(Date.parse(figure.measuredAt));
+  });
+
+  it('knows the versions only when Chrome’s and the model’s files both predate the measurement', () => {
+    const at = '2026-11-23T18:25:00.000Z';
+    const before = '2026-11-11T05:25:00.000Z';
+    const after = '2026-11-24T00:00:20.000Z';
+    expect(versionsKnownAt(at, before, before)).toBe(true);
+    expect(versionsKnownAt(at, after, before)).toBe(false);
+    expect(versionsKnownAt(at, before, after)).toBe(false);
+    // No on-device model on disk: nothing says which one answered.
+    expect(versionsKnownAt(at, before, '')).toBe(false);
+  });
+});
+
+describe('the committed evaluation files', () => {
+  // A plan, decision, requirement or review ID ("05-04", "D-18", "LAB-05", "WR-16"), which belong to
+  // the private planning notes, never to the public repo.
+  const PLANNING_ID =
+    /(?<![\w-])(?:0\d-\d{2}|D-\d{2}|(?:LAB|BANK|EXT|TRUST|SHIP|WORK|ROUTE|DF|AF|WR|IN|UAT)-\d{2})(?![\w-])/;
+
+  it.each([
+    ['the README section', () => sectionOf(readme)],
+    ['live-figure.json', () => read(`${REPORTS}live-figure.json`)],
+    ['digests.json', () => read(`${REPORTS}digests.json`)],
+  ])('%s names no planning ID', (_name, text) => {
+    expect(text().match(PLANNING_ID)?.[0] ?? null).toBeNull();
   });
 });
