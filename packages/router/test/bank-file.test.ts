@@ -6,6 +6,7 @@ import {
   type BankFile,
   type BankFileTrust,
   bankFileName,
+  buildSeedFile,
   exportable,
   MAX_EXAMPLE_CHARS,
   MAX_IMPORT_BYTES,
@@ -14,6 +15,9 @@ import {
   type RefusalCode,
   rekeySeed,
   type SeedProvenance,
+  type SeedState,
+  seededCount,
+  seededInWindow,
   serializeBankFile,
   trustFit,
   validateBankFile,
@@ -636,5 +640,113 @@ describe('a seed re-keys in its browser parts only (D-24, LAB-06)', () => {
     delete bare.trust;
     expect(rekeySeed(bare, OTHER_PROMPT)).toEqual({ ok: false, reason: 'prompt' });
     expect(rekeySeed(bare, CHROME_158).ok).toBe(true);
+  });
+});
+
+// The seeded rule (D-26, 05-RESEARCH Q8): a trust group reads seeded while any of the sample inbox's
+// outcomes is among its last {window}, and {s} counts them.
+describe('the seeded label follows the trust window (D-26)', () => {
+  const SEEDED = new Set(['R1', 'R2', 'R3']);
+  const ringOf = (ids: readonly string[]) =>
+    ids.reduce(
+      (state, ticketId, at) =>
+        applyOutcome(state, { ticketId, category: 'damaged_item', agree: true, at }),
+      emptyTrustState(),
+    );
+
+  it('is seeded while any seeded outcome is among the last {window}, and counts them', () => {
+    const state = ringOf(['R1', 'R2', 'R3', 'A1', 'A2']);
+    expect(seededInWindow(state, 200, SEEDED)).toBe(true);
+    expect(seededCount(state, 200, SEEDED)).toBe(3);
+    // The last 3 outcomes are R3, A1 and A2.
+    expect(seededInWindow(state, 3, SEEDED)).toBe(true);
+    expect(seededCount(state, 3, SEEDED)).toBe(1);
+  });
+
+  it('is no longer seeded once {window} newer outcomes push the last seeded one out', () => {
+    const state = ringOf(['R1', 'R2', 'R3', 'A1', 'A2', 'A3']);
+    expect(seededInWindow(state, 3, SEEDED)).toBe(false);
+    expect(seededCount(state, 3, SEEDED)).toBe(0);
+  });
+
+  it('is not seeded on an empty ring, a window of 0, or with no seeded tickets', () => {
+    expect(seededInWindow(emptyTrustState(), 200, SEEDED)).toBe(false);
+    expect(seededCount(emptyTrustState(), 200, SEEDED)).toBe(0);
+    expect(seededCount(ringOf(['R1']), 0, SEEDED)).toBe(0);
+    expect(seededInWindow(ringOf(['R1', 'R2']), 200, new Set())).toBe(false);
+  });
+});
+
+// The seed builder (D-24, UI-SPEC §22 item 14): a replay's final state as Ratchet's sample inbox.
+describe('the seed builder (D-24)', () => {
+  const STATE: SeedState = {
+    examples: [
+      entry(1, { uses: 7, agreeCount: 5, disagreeCount: 2 }),
+      entry(2, { excluded: true, uses: 3, agreeCount: 0, disagreeCount: 3 }),
+      entry(3),
+    ],
+    trust: [
+      {
+        group: 'draft',
+        versionKey: versionKey('draft', PARTS),
+        state: trustRecord('triage', TRIAGE_KEY).state,
+      },
+      trustRecord('urgency', URGENCY_KEY, 2),
+      trustRecord('triage', TRIAGE_KEY, 5),
+    ],
+  };
+  const AT = '2026-11-22T02:08:12.796Z';
+
+  it('starts every usage count at zero and keeps every exclusion, newest first', () => {
+    const seed = buildSeedFile(STATE, PROVENANCE, AT);
+    expect(
+      seed.examples.map((e) => [e.ticketId, e.uses, e.agreeCount, e.disagreeCount, e.excluded]),
+    ).toEqual([
+      ['T3', 0, 0, 0, false],
+      ['T2', 0, 0, 0, true],
+      ['T1', 0, 0, 0, false],
+    ]);
+    expect(seed.examples.map(({ uses, agreeCount, disagreeCount, ...rest }) => rest)).toEqual(
+      newestFirst(STATE.examples).map(({ uses, agreeCount, disagreeCount, ...rest }) => rest),
+    );
+  });
+
+  it('is a seed file with the replay’s provenance and the exportedAt it is given', () => {
+    expect(buildSeedFile(STATE, PROVENANCE, AT)).toMatchObject({
+      format: BANK_FILE_FORMAT,
+      version: BANK_FILE_VERSION,
+      exportedAt: AT,
+      containsCustomerData: true,
+      warning: BANK_FILE_WARNING,
+      source: 'seed',
+      provenance: PROVENANCE,
+    });
+  });
+
+  it('carries triage then urgency trust as recorded, and never drafts', () => {
+    const seed = buildSeedFile(STATE, PROVENANCE, AT);
+    expect(seed.trust?.map((record) => [record.group, record.versionKey])).toEqual([
+      ['triage', TRIAGE_KEY],
+      ['urgency', URGENCY_KEY],
+    ]);
+    expect(seed.trust?.[0]?.state).toEqual(trustRecord('triage', TRIAGE_KEY, 5).state);
+  });
+
+  it('gives the same bytes on a second call, whatever order the state lists things in', () => {
+    const once = serializeBankFile(buildSeedFile(STATE, PROVENANCE, AT));
+    expect(serializeBankFile(buildSeedFile(STATE, PROVENANCE, AT))).toBe(once);
+    const shuffled: SeedState = {
+      examples: [...STATE.examples].reverse(),
+      trust: [...STATE.trust].reverse(),
+    };
+    expect(serializeBankFile(buildSeedFile(shuffled, PROVENANCE, AT))).toBe(once);
+  });
+
+  it('reads back through the validator as Ratchet’s sample inbox, and leaves its state as it was', () => {
+    const before = JSON.stringify(STATE);
+    const read = validateBankFile(serializeBankFile(buildSeedFile(STATE, PROVENANCE, AT)));
+    expect(read.ok && read.file.source).toBe('seed');
+    expect(read.ok && read.file.examples).toHaveLength(3);
+    expect(JSON.stringify(STATE)).toBe(before);
   });
 });
