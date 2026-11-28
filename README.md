@@ -67,6 +67,89 @@ _Recorded on the Apple M4 Mac with Gemini Nano 2025.8.8.1141 · 300 tickets in a
 | Similar tickets only       | 112 made: 85 triage, 27 urgency checks                    | 194 fewer                     | about $0.17 less                                 | 0.00 s median · 9 in 10 within 0.00 s (n=216)  | 1.88 s median · 9 in 10 within 3.94 s (n=83)   |
 | Ratchet, no double-checks  | 208 made: 197 triage, 11 urgency checks                   | 98 fewer                      | about $0.08 less                                 | 9.58 s median · 9 in 10 within 11.57 s (n=103) | 2.54 s median · 9 in 10 within 10.96 s (n=197) |
 | Ratchet, inattentive agent | 231 made: 198 triage, 21 double-checks, 12 urgency checks | 75 fewer                      | about $0.06 less                                 | 6.92 s median · 9 in 10 within 7.75 s (n=102)  | 2.54 s median · 9 in 10 within 8.56 s (n=198)  |
+
+### Ratchet in a shuffled order and on a second recording
+
+_Recorded on the Apple M4 Mac with Gemini Nano 2025.8.8.1141 · 300 tickets each, every row its own replay of its own recording._
+
+The shuffled order is the same tickets in another order, and the second recording is the arrival order recorded a second time; all three were recorded the same night.
+
+| Run                        | Local share                            | Triage matched                         | Urgency matched                        | Wrong on the device               | Shown below high, unchecked | Cloud calls                                               | Compared with Always cloud |
+| -------------------------- | -------------------------------------- | -------------------------------------- | -------------------------------------- | --------------------------------- | --------------------------- | --------------------------------------------------------- | -------------------------- |
+| Ratchet · arrival order    | 34.3% · 103 of 300 · likely 29.2–39.9% | 95.8% · 160 of 167 · likely 91.6–98.0% | 88.5% · 116 of 131 · likely 82.0–92.9% | 3.9% · 4 of 103 · likely 1.5–9.6% | observed 0 in 85            | 229 made: 197 triage, 21 double-checks, 11 urgency checks | 77 fewer                   |
+| Ratchet · shuffled order   | 31.3% · 94 of 300 · likely 26.3–36.8%  | 96.4% · 160 of 166 · likely 92.3–98.3% | 90.2% · 110 of 122 · likely 83.6–94.3% | 3.2% · 3 of 94 · likely 1.1–9.0%  | observed 0 in 85            | 238 made: 206 triage, 20 double-checks, 12 urgency checks | 68 fewer                   |
+| Ratchet · second recording | 34.3% · 103 of 300 · likely 29.2–39.9% | 95.8% · 160 of 167 · likely 91.6–98.0% | 88.6% · 117 of 132 · likely 82.1–93.0% | 3.9% · 4 of 103 · likely 1.5–9.6% | observed 0 in 85            | 230 made: 197 triage, 21 double-checks, 12 urgency checks | 76 fewer                   |
+
+### On 30 held-out tickets
+
+_Recorded on the Apple M4 Mac with Gemini Nano 2025.8.8.1141 · 30 tickets the 300-ticket run never saw, each policy answering with the example bank it finished that run with._
+
+Nothing is reviewed on these tickets, so nothing is learned, and each answer is scored against the dataset’s correct answer.
+
+| Policy                    | Triage right                           | Urgency right                        | Local share                            |
+| ------------------------- | -------------------------------------- | ------------------------------------ | -------------------------------------- |
+| Ratchet                   | 100.0% · 30 of 30 · likely 88.6–100.0% | 93.3% · 28 of 30 · likely 78.7–98.2% | 66.7% · 20 of 30 · likely 48.8–80.8%   |
+| Always cloud              | 93.3% · 28 of 30 · likely 78.7–98.2%   | 96.7% · 29 of 30 · likely 83.3–99.4% | observed 0 in 30 · likely 0.0–11.4%    |
+| Prefer on device          | 96.7% · 29 of 30 · likely 83.3–99.4%   | 83.3% · 25 of 30 · likely 66.4–92.7% | 100.0% · 30 of 30 · likely 88.6–100.0% |
+| Tests, no examples        | 96.7% · 29 of 30 · likely 83.3–99.4%   | 96.7% · 29 of 30 · likely 83.3–99.4% | observed 0 in 30 · likely 0.0–11.4%    |
+| Examples, no tests        | 93.3% · 28 of 30 · likely 78.7–98.2%   | 90.0% · 27 of 30 · likely 74.4–96.5% | 96.7% · 29 of 30 · likely 83.3–99.4%   |
+| Similar tickets only      | 30.0% · 9 of 30 · likely 16.7–47.9%    | 93.3% · 28 of 30 · likely 78.7–98.2% | 80.0% · 24 of 30 · likely 62.7–90.5%   |
+| Ratchet, no double-checks | 100.0% · 30 of 30 · likely 88.6–100.0% | 93.3% · 28 of 30 · likely 78.7–98.2% | 66.7% · 20 of 30 · likely 48.8–80.8%   |
+
+Ratchet, inattentive agent wasn’t run on the held-out tickets.
+
+### Around the shift at ticket 201
+
+_Recorded on the Apple M4 Mac with Gemini Nano 2025.8.8.1141 · each figure over the 50 tickets up to it, in arrival order._
+
+From ticket 201 a new product line, Volt battery-powered gear, appears in 40 of the last 100 tickets, and a battery fault on it counts as a warranty claim, never a damaged item, so similar past tickets from before point the wrong way. A category is marked when its answers miss the final answer on 2 of its last 10 tickets, and stays marked until they match 10 in a row; ticket numbers count from 1 in the run’s order.
+
+| Policy                     | Local share, tickets 151–200         | Local share, tickets 251–300           | Nano matched, tickets 151–200          | Nano matched, tickets 251–300         | Categories kept missing                                                                                                                                                                                                                                                                                                                    |
+| -------------------------- | ------------------------------------ | -------------------------------------- | -------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ratchet                    | 60.0% · 30 of 50 · likely 46.2–72.4% | 66.0% · 33 of 50 · likely 52.2–77.6%   | 93.3% · 28 of 30 · likely 78.7–98.2%   | 97.0% · 32 of 33 · likely 84.7–99.5%  | Triage: none · Urgency: Billing charge from ticket 24, Warranty claim from ticket 298                                                                                                                                                                                                                                                      |
+| Always cloud               | observed 0 in 50 · likely 0.0–7.1%   | observed 0 in 50 · likely 0.0–7.1%     | no on-device answers to score (n = 0)  | no on-device answers to score (n = 0) | Nano isn’t asked                                                                                                                                                                                                                                                                                                                           |
+| Prefer on device           | 98.0% · 49 of 50 · likely 89.5–99.6% | 100.0% · 50 of 50 · likely 92.9–100.0% | 89.8% · 44 of 49 · likely 78.2–95.6%   | 78.0% · 39 of 50 · likely 64.8–87.2%  | Triage: Billing charge from ticket 22, Warranty claim from ticket 172, Address change from ticket 193, Product question from ticket 227, Wrong item from ticket 282, Damaged item from ticket 298 · Urgency: Billing charge from ticket 23, Shipping delay from ticket 232, Product question from ticket 253, Damaged item from ticket 298 |
+| Tests, no examples         | 96.0% · 48 of 50 · likely 86.5–98.9% | 16.0% · 8 of 50 · likely 8.3–28.5%     | 89.8% · 44 of 49 · likely 78.2–95.6%   | 79.2% · 38 of 48 · likely 65.7–88.3%  | Triage: Billing charge from ticket 22, Warranty claim from ticket 172, Address change from ticket 193, Product question from ticket 227, Wrong item from ticket 282, Damaged item from ticket 298 · Urgency: Billing charge from ticket 24, Shipping delay from ticket 232, Product question from ticket 253, Damaged item from ticket 298 |
+| Examples, no tests         | 98.0% · 49 of 50 · likely 89.5–99.6% | 96.0% · 48 of 50 · likely 86.5–98.9%   | 87.8% · 43 of 49 · likely 75.8–94.3%   | 93.8% · 45 of 48 · likely 83.2–97.9%  | Triage: Product question from ticket 182 · Urgency: Billing charge from ticket 23, Product question from ticket 149, Warranty claim from ticket 298                                                                                                                                                                                        |
+| Similar tickets only       | 78.0% · 39 of 50 · likely 64.8–87.2% | 78.0% · 39 of 50 · likely 64.8–87.2%   | nothing scored (n = 0)                 | nothing scored (n = 0)                | Triage: none · Urgency: none                                                                                                                                                                                                                                                                                                               |
+| Ratchet, no double-checks  | 60.0% · 30 of 50 · likely 46.2–72.4% | 66.0% · 33 of 50 · likely 52.2–77.6%   | 93.3% · 28 of 30 · likely 78.7–98.2%   | 97.0% · 32 of 33 · likely 84.7–99.5%  | Triage: none · Urgency: Billing charge from ticket 24, Warranty claim from ticket 298                                                                                                                                                                                                                                                      |
+| Ratchet, inattentive agent | 62.0% · 31 of 50 · likely 48.2–74.1% | 64.0% · 32 of 50 · likely 50.1–75.9%   | 100.0% · 31 of 31 · likely 89.0–100.0% | 93.8% · 30 of 32 · likely 79.9–98.3%  | Triage: none · Urgency: Billing charge from ticket 128                                                                                                                                                                                                                                                                                     |
+
+Ratchet marked no triage category, before or after ticket 201. Its only marks were in urgency: Billing charge from ticket 24 and Warranty claim from ticket 298; neither recovered. An urgency mark changes nothing about who answers: urgency checks keep high urgency safe.
+
+### Time to category, recorded
+
+_Recorded on the Apple M4 Mac with Gemini Nano 2025.8.8.1141 · from the start of each request to its category, as each model recorded it that night._
+
+It is the model’s own speed, the same for every policy that replays that recording; time to first answer, above, is what each policy made of it.
+
+| Recording                                       | Model                                    | Time to category                              |
+| ----------------------------------------------- | ---------------------------------------- | --------------------------------------------- |
+| Arrival order                                   | Gemini Nano, on the device               | 6.99 s median · 9 in 10 within 8.91 s (n=296) |
+| Shuffled order                                  | Gemini Nano, on the device               | 6.10 s median · 9 in 10 within 7.05 s (n=296) |
+| Second recording                                | Gemini Nano, on the device               | 5.77 s median · 9 in 10 within 6.60 s (n=297) |
+| The inattentive agent’s run                     | Gemini Nano, on the device               | 5.50 s median · 9 in 10 within 6.31 s (n=297) |
+| Prefer on device’s run, with no example tickets | Gemini Nano, on the device               | 3.93 s median · 9 in 10 within 4.83 s (n=298) |
+| Every run’s cloud calls                         | Gemini in the cloud (`gemini-3.8-flash`) | 1.70 s median · 9 in 10 within 3.68 s (n=330) |
+
+### Time to category, live
+
+Measured once, live, and never merged with the recorded figures above.
+
+| Measure                         | Median | n   | Where and when                                                                 | Versions                                                                                               |
+| ------------------------------- | ------ | --- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Time to category, on the device | 3.4 s  | 14  | the deployed app, in Chrome with real Gemini Nano, Nov 23, 2026, on a Mac16,12 | versions at the time of measurement unknown: Chrome changed after it (now Google Chrome 158.0.8127.38) |
+
+The 14 answers mix Nano’s practice samples on tickets the cloud answered, Local only answers and page handoffs. The model was already loaded: the warm-up before them followed a page reopen, not a fresh Chrome start. The versions were read from this computer’s disk on Nov 28, 2026.
+
+### How to read these numbers
+
+- Cloud calls are compared with Always cloud’s replay of the same tickets: 306 calls for 300 tickets, 6 of them retries after the 8 s deadline. Savings are estimated at list price on Nov 21, 2026, from typical token counts for each kind of call; they aren’t a bill.
+- Wrong on the device counts, among the answers in the local share, those whose category or key fields didn’t match the final answer: the rule Ratchet’s trust uses. Similar tickets only answers with every field empty, so by category alone it was wrong on 42 of 216. Ratchet, inattentive agent’s simulated agent copied 228 answers it was shown, 5 of them wrong.
+- Ratchet scores Nano only on tickets whose similar past tickets agree on a category; Prefer on device is scored on every ticket Nano answered.
+- Local share counts the tickets whose shown answer came from the device and passed every test the policy runs; a policy with no tests counts every on-device answer.
+- Shown below high, unchecked counts the tickets with words like “charged twice” or “by Friday” (85 of the 300) whose on-device answer showed urgency below high, with no cloud urgency check.
+- Every rate carries its n and its 95% Wilson interval, written “likely lo–hi%”; a zero reads “observed 0 in n”, and below 10 tickets only the count is given.
 <!-- ratchet:evaluation:end -->
 
 ## License
