@@ -8,7 +8,7 @@
 // arm and stays. Pure geometry lives in curve-geometry.ts and every word in lab-text.ts; this file
 // only draws them. No Firebase.
 import type { SeriesPoint } from '@ratchet/router';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { tooltipLeft } from '../ui/charts/chart-marks.ts';
 import { ChartTooltip } from '../ui/charts/chart-tooltip.tsx';
 import { TermHelp } from '../workspace/term-help.tsx';
@@ -91,18 +91,20 @@ export function useLayout(): Layout {
   return layout;
 }
 
-// The width of an element's content, kept current: a plot fills it.
+// The width of an element's content, kept current: a plot fills it. The ref is one function for the
+// chart's life: a new one on every render would be called with null and then the element again,
+// building a new observer and reading the width at every redraw, every animation frame of a replay.
 export function useWidth(): [(element: HTMLDivElement | null) => void, number] {
   const [width, setWidth] = useState(0);
   const observer = useRef<ResizeObserver | null>(null);
-  const ref = (element: HTMLDivElement | null) => {
+  const ref = useCallback((element: HTMLDivElement | null) => {
     observer.current?.disconnect();
     observer.current = null;
     if (element === null) return;
     setWidth(Math.floor(element.clientWidth));
     observer.current = new ResizeObserver(() => setWidth(Math.floor(element.clientWidth)));
     observer.current.observe(element);
-  };
+  }, []);
   return [ref, width];
 }
 

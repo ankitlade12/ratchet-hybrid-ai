@@ -743,6 +743,38 @@ test.describe('the comparison’s honest states', () => {
   }
 });
 
+// A chart watches its plot's width with one ResizeObserver for as long as it is on the page. A ref
+// that is new on every render is torn down and set up again each time the chart redraws, which is
+// every animation frame while the replays stream: a new observer, and a width read, per chart per
+// frame. This counts the observers the page builds.
+test.describe('the charts’ width observers', () => {
+  test('are built once per chart, not once per redraw, while the replays stream', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const Native = globalThis.ResizeObserver;
+      const seen = { built: 0 };
+      Object.assign(globalThis, { __resizeObservers: seen });
+      globalThis.ResizeObserver = class extends Native {
+        constructor(callback: ResizeObserverCallback) {
+          super(callback);
+          seen.built += 1;
+        }
+      };
+    });
+    await page.goto(`${LAB}?all=1`);
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
+    // The learning curve and the five small multiples.
+    const charts = await page.locator('.lab-curve-plot, .small-multiple-plot').count();
+    expect(charts).toBe(6);
+    const built = await page.evaluate(
+      () =>
+        (globalThis as { __resizeObservers?: { built: number } }).__resizeObservers?.built ?? -1,
+    );
+    expect(built).toBe(charts);
+  });
+});
+
 // ---- The lab is reachable and fits the panel (plan 05-05 Task 3; 05-UI-SPEC §7.2, §7.3, §8) ----
 
 test.describe('the lab in the navs and the panel', () => {
