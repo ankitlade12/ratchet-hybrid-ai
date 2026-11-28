@@ -62,11 +62,13 @@ export function forbiddenPath(path: string): string | null {
 }
 
 // Attribution to an AI tool in a commit message, in any case: a Co-Authored-By trailer line, the
-// vendor's no-reply address, or the "Generated with Claude" line (its link bracket included).
+// vendor's no-reply address, the "Generated with Claude" line (its link bracket included), or a
+// link to a Claude session (code, chat or share).
 const TRAILER_RULES: readonly { rule: string; pattern: RegExp }[] = [
   { rule: 'co-authored-by', pattern: /^[ \t]*co-authored-by[ \t]*:/im },
   { rule: 'anthropic-noreply', pattern: /noreply@anthropic\.com/i },
   { rule: 'generated-with-claude', pattern: /generated with\W*claude/i },
+  { rule: 'claude-session-link', pattern: /claude\.ai\/(?:code|chat|share)\//i },
 ];
 
 // The attribution rules a commit message breaks, in rule order.

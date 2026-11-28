@@ -139,16 +139,24 @@ describe('trailerFindings', () => {
     ['🤖 Generated with [Claude Code](https://claude.com/claude-code)', ['generated-with-claude']],
     ['generated with claude', ['generated-with-claude']],
     ['GENERATED WITH CLAUDE', ['generated-with-claude']],
+    ['Session: https://claude.ai/code/session_01AbCdEf', ['claude-session-link']],
+    ['https://claude.ai/chat/0b1c2d3e-aaaa-bbbb-cccc-111122223333', ['claude-session-link']],
+    [
+      'see claude.ai/share/0b1c2d3e-aaaa-bbbb-cccc-111122223333 for the thread',
+      ['claude-session-link'],
+    ],
+    ['HTTPS://CLAUDE.AI/CODE/SESSION_01ABCDEF', ['claude-session-link']],
   ])('finds %s', (trailer, rules) => {
     expect(trailerFindings(`fix: a change\n\nWhy it changed.\n\n${trailer}\n`)).toEqual(rules);
   });
 
   it('names every form in one attribution block', () => {
-    const block = `🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <${ANTHROPIC_NOREPLY}>`;
+    const block = `🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <${ANTHROPIC_NOREPLY}>\n\nhttps://claude.ai/code/session_01AbCdEf`;
     expect(trailerFindings(`feat: a change\n\n${block}\n`)).toEqual([
       'co-authored-by',
       'anthropic-noreply',
       'generated-with-claude',
+      'claude-session-link',
     ]);
   });
 
@@ -158,6 +166,9 @@ describe('trailerFindings', () => {
     'docs: the release notes say that no co-authored-by line is added',
     'chore: generated with care from the recordings',
     `chore: the reply address is noreply at the vendor's domain`,
+    'docs: the Claude Code docs live at https://code.claude.com/docs',
+    'docs: sign in at https://claude.ai/login, then open the code tab',
+    'chore: a claude.ai/codex-style name is not a session link',
   ])('passes %s', (message) => {
     expect(trailerFindings(message)).toEqual([]);
   });
@@ -201,6 +212,18 @@ describe('check-public-repo on a throwaway repository', () => {
 
     const result = runGate(repo, home);
     expect(result.stderr).toMatch(/^FAIL co-authored-by commit [0-9a-f]{7,}$/m);
+    expect(result.stdout).not.toContain('PASS');
+    expect(result.status).toBe(1);
+  });
+
+  it('fails a Claude session link in a commit master reaches', () => {
+    const home = tempDir();
+    const repo = newRepo(home);
+    commit(repo, home, { 'README.md': '# Demo\n' }, 'docs: a readme');
+    commit(repo, home, {}, 'chore: an aside', 'Session: https://claude.ai/code/session_01AbCdEf');
+
+    const result = runGate(repo, home);
+    expect(result.stderr).toMatch(/^FAIL claude-session-link commit [0-9a-f]{7,}$/m);
     expect(result.stdout).not.toContain('PASS');
     expect(result.status).toBe(1);
   });
