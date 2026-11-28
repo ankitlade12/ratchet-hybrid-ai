@@ -59,14 +59,18 @@ beforeAll(async () => {
 }, 120_000);
 
 // The cells of a table's row whose first cell is the name.
-function rowOf(section: string, heading: string, name: string): string[] {
-  const block = section.slice(section.indexOf(heading));
-  const line = block.split('\n').find((text) => text.startsWith(`| ${name} |`));
-  if (line === undefined) throw new Error(`no row ${name} under ${heading}`);
-  return line
+// A table line's cells, without the padding that aligns the columns.
+const cellsOf = (line: string): string[] =>
+  line
     .slice(2, -2)
     .split(' | ')
     .map((cell) => cell.trim());
+
+function rowOf(section: string, heading: string, name: string): string[] {
+  const block = section.slice(section.indexOf(heading));
+  const line = block.split('\n').find((text) => text.startsWith('| ') && cellsOf(text)[0] === name);
+  if (line === undefined) throw new Error(`no row ${name} under ${heading}`);
+  return cellsOf(line);
 }
 
 describe('the caption', () => {
@@ -131,8 +135,22 @@ describe('the policy tables', () => {
           (line) =>
             line.startsWith('| ') && !line.startsWith('| Policy') && !line.startsWith('| ---'),
         )
-        .map((line) => line.slice(2, line.indexOf(' |')));
+        .map((line) => cellsOf(line)[0]);
       expect(listed, heading).toEqual(names);
+    }
+  });
+
+  it('are laid out as the repo’s formatter lays out Markdown: every column as wide as its widest cell', () => {
+    const tables = evaluationSection(input)
+      .split('\n\n')
+      .filter((block) => block.startsWith('| '));
+    expect(tables).toHaveLength(2);
+    for (const block of tables) {
+      const lines = block.trimEnd().split('\n');
+      // Each line as long as the head, and its bars at the head's columns.
+      const bars = (line: string) => [...line].flatMap((char, at) => (char === '|' ? [at] : []));
+      for (const line of lines) expect(bars(line)).toEqual(bars(lines[0] ?? ''));
+      expect(lines[1]).toMatch(/^\| -{3,}( \| -{3,})* \|$/);
     }
   });
 

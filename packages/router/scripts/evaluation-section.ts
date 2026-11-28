@@ -314,9 +314,25 @@ function timing(latency: Latency, none: string): string {
 
 const escapeCell = (text: string): string => text.replaceAll('|', '\\|');
 
+// A cell's width in characters. Every character the section prints is one column wide.
+const widthOf = (text: string): number => [...text].length;
+
+// A table laid out as the repo's formatter lays it out (Biome formats Markdown), so `npm run lint`
+// never rewrites what eval wrote: every column as wide as its widest cell, cells padded on the right,
+// and the rule under the head drawn in dashes across each column.
 function table(head: readonly string[], rows: readonly (readonly string[])[]): string {
-  const line = (cells: readonly string[]) => `| ${cells.map(escapeCell).join(' | ')} |`;
-  return [line(head), line(head.map(() => '---')), ...rows.map(line)].join('\n');
+  const cells = [head, ...rows].map((row) => row.map(escapeCell));
+  const widths = head.map((_, column) =>
+    Math.max(3, ...cells.map((row) => widthOf(row[column] ?? ''))),
+  );
+  const pad = (text: string, width: number): string =>
+    `${text}${' '.repeat(width - widthOf(text))}`;
+  const line = (row: readonly string[]) =>
+    `| ${widths.map((width, column) => pad(row[column] ?? '', width)).join(' | ')} |`;
+  const [first = [], ...rest] = cells;
+  return [line(first), line(widths.map((width) => '-'.repeat(width))), ...rest.map(line)].join(
+    '\n',
+  );
 }
 
 // ---- The section ----
