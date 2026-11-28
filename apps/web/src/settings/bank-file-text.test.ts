@@ -249,7 +249,12 @@ function previewOf(over: Partial<ImportPreview> = {}): ImportPreview {
     excludedInFile: 6,
     flaggedNow: 0,
     trust: [],
-    device: { examples: 12, triage: snapshot(13, 11), urgency: snapshot(0), parts: PARTS_158 },
+    device: {
+      examples: 12,
+      triage: { bound: 0.84, n: 13, agree: 11, demoted: [] },
+      urgency: snapshot(0),
+      parts: PARTS_158,
+    },
     refused: null,
     ...over,
   };

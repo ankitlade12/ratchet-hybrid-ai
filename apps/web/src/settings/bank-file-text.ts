@@ -3,7 +3,12 @@
 // way and the tests pin it. The limits come from the validator's constants, never typed into copy.
 // Pure: the Workspace's formats and the router's bank-file module.
 
-import type { ResetPart, VersionKeyParts } from '@ratchet/router';
+import {
+  type ResetPart,
+  type TrustSnapshot,
+  type VersionKeyParts,
+  versionKeyParts,
+} from '@ratchet/router';
 import {
   MAX_EXAMPLE_CHARS,
   MAX_IMPORT_BYTES,
@@ -12,7 +17,9 @@ import {
 } from '@ratchet/router/bank-file';
 import type { ImportPreview } from '../app/bank-file-actions.ts';
 import type { Surface } from '../platform/embed.ts';
-import { formatCount, plural } from '../workspace/format.ts';
+import { formatCount, modelDisplayName, plural } from '../workspace/format.ts';
+import { trustText } from '../workspace/receipt-text.ts';
+import { trustNumbers } from '../workspace/trust-numbers.ts';
 
 // §12.1: the actions row, in order.
 export const EXPORT_BUTTON = 'Export the example bank';
@@ -170,24 +177,73 @@ export function exportedOn(exportedAt: string): string {
   return Number.isNaN(when.getTime()) ? 'on an unknown date' : DAY.format(when);
 }
 
-// RED stubs for plan 05-02 Task 2: deliberately wrong, so the tests fail on their assertions.
+// The parts of a version key, in the fixed order the preview names them in.
+const PART_ORDER: readonly ResetPart[] = [
+  'chromeMajor',
+  'browserBrand',
+  'teacherModelId',
+  'groupHash',
+];
+
+function joinParts(phrases: readonly string[]): string {
+  if (phrases.length <= 1) return phrases.join('');
+  return `${phrases.slice(0, -1).join(', ')} and ${phrases.at(-1)}`;
+}
+
+// An unknown model reads as its ID, since "the cloud model the cloud model" says nothing.
+function modelName(id: string): string {
+  const name = modelDisplayName(id);
+  return name === 'the cloud model' ? id : name;
+}
+
+// §12.3: why the file's trust doesn't apply: what it was measured on, set against what this device
+// runs, naming only the parts that differ (UI-SPEC §12.3's table). With no part to name, the plain
+// sentence.
 export function trustDiffersLine(
-  _file: VersionKeyParts | null,
-  _device: VersionKeyParts | null,
-  _differs: readonly ResetPart[],
+  file: VersionKeyParts | null,
+  device: VersionKeyParts | null,
+  differs: readonly ResetPart[],
 ): string {
-  return '';
+  if (file === null || device === null || differs.length === 0) return TRUST_DIFFERS_LINE;
+  // For each part: what the file was measured on, and what this device runs.
+  const phrases: Record<ResetPart, readonly [string, string]> = {
+    chromeMajor: [`Chrome ${file.chromeMajor}`, `Chrome ${device.chromeMajor}`],
+    browserBrand: [`another browser (${file.browserBrand})`, device.browserBrand],
+    teacherModelId: [
+      `the cloud model ${modelName(file.teacherModelId)}`,
+      modelName(device.teacherModelId),
+    ],
+    groupHash: ['another version of Ratchet’s instructions', 'this version'],
+  };
+  const named = PART_ORDER.filter((part) => differs.includes(part)).map((part) => phrases[part]);
+  const there = named.map(([measured]) => measured);
+  const here = named.map(([, runs]) => runs);
+  return `The file’s trust doesn’t apply here: it was measured on ${joinParts(there)}, and this device runs ${joinParts(here)}. Trust restarts at n=0, and the file’s examples still help Nano.`;
 }
 
-export function flaggedLine(_count: number): string {
-  return '';
+// A trust record that applies beside one that doesn't: only a file edited by hand holds both.
+export const TRUST_MIXED_NOTE =
+  'The rest of the file’s trust doesn’t apply here, so it restarts at n=0.';
+
+// Examples the import's own check flags though the file did not (§12.3, §19.5).
+export function flaggedLine(count: number): string {
+  return count === 1
+    ? '1 example looks like instructions to Nano, so it stays excluded.'
+    : `${formatCount(count)} examples look like instructions to Nano, so they stay excluded.`;
 }
 
-export const SEED_REFUSED_LINE = '';
-export function seedRefusalNotice(_reason: 'teacher' | 'prompt'): string {
-  return '';
+// A sample inbox made with another cloud model or other instructions has no trust to give this build
+// (D-24): the same refusal notice as any file, with its own reason.
+export function seedRefusalNotice(reason: 'teacher' | 'prompt'): string {
+  const why =
+    reason === 'teacher'
+      ? 'it was made with a different cloud model than this one uses'
+      : 'it was made with another version of Ratchet’s instructions';
+  return `This file can’t be imported: ${why}. Nothing changed.`;
 }
 
+// The preview's content (§12.3), line by line: what the file holds, what this device holds, what
+// happens to trust, and what is replaced (only when this device has examples).
 export type PreviewLines = {
   inFile: string[];
   onDevice: string;
@@ -196,16 +252,59 @@ export type PreviewLines = {
 };
 
 export function previewLines(
-  _preview: ImportPreview,
-  _policy: { tau: number; window: number },
+  preview: ImportPreview,
+  policy: { tau: number; window: number },
 ): PreviewLines {
-  return { inFile: [], onDevice: '', outcome: '', replaces: null };
+  const textOf = (snapshot: TrustSnapshot) =>
+    trustText(trustNumbers(snapshot, policy.tau, policy.window), policy.tau);
+  const inFile = [
+    fileExamplesLine(
+      preview.file.examples.length,
+      preview.excludedInFile,
+      exportedOn(preview.file.exportedAt),
+    ),
+    fileTrustLine(preview.trust.map(({ group, snapshot }) => ({ group, n: snapshot.n }))),
+  ];
+  if (preview.flaggedNow > 0) inFile.push(flaggedLine(preview.flaggedNow));
+  const applied = preview.trust.filter((record) => record.applies);
+  const unapplied = preview.trust.filter((record) => !record.applies);
+  const appliesLine = trustAppliesLine(
+    applied.map(({ group, snapshot }) => ({ group, text: textOf(snapshot) })),
+  );
+  let outcome: string;
+  if (preview.trust.length === 0) outcome = TRUST_NONE_LINE;
+  else if (unapplied.length === 0) outcome = appliesLine;
+  else if (applied.length > 0) outcome = `${appliesLine} ${TRUST_MIXED_NOTE}`;
+  else {
+    const first = unapplied[0];
+    outcome = trustDiffersLine(
+      first === undefined ? null : (versionKeyParts(first.versionKey)?.parts ?? null),
+      preview.device.parts,
+      PART_ORDER.filter((part) => unapplied.some((record) => record.differs.includes(part))),
+    );
+  }
+  return {
+    inFile,
+    onDevice: deviceLine(preview.device.examples, textOf(preview.device.triage)),
+    outcome,
+    replaces: preview.device.examples > 0 ? replacesLine(preview.device.examples) : null,
+  };
 }
 
+// §12.1, D-23: in the side panel the first two actions give way to one line and a link that opens
+// Settings in a tab, because a download and a file picker can't be counted on inside the panel's
+// frame. The link keeps no ?surface hint, so the tab is a tab, and the example bank's anchor.
 export type TransferActions =
   | { kind: 'buttons' }
   | { kind: 'panel'; line: string; link: string; hiddenNote: string; href: string };
 
-export function transferActions(_surface: Surface): TransferActions {
-  return { kind: 'buttons' };
+export function transferActions(surface: Surface): TransferActions {
+  if (surface !== 'panel') return { kind: 'buttons' };
+  return {
+    kind: 'panel',
+    line: 'To export or import the example bank, open Settings in a tab.',
+    link: 'Open Settings in a tab',
+    hiddenNote: ' (opens in a new tab)',
+    href: '/app/settings#example-bank',
+  };
 }

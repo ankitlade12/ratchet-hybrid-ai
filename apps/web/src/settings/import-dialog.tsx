@@ -12,26 +12,17 @@ import {
   type ImportOutcome,
   type ImportPreview,
 } from '../app/bank-file-actions.ts';
-import { trustText } from '../workspace/receipt-text.ts';
-import { trustNumbers } from '../workspace/trust-numbers.ts';
 import {
   CUSTOMER_DATA_STAYS,
-  deviceLine,
-  exportedOn,
-  fileExamplesLine,
-  fileTrustLine,
   IMPORT_FAILED,
   IMPORT_TITLE,
   KEEP_BANK,
   OTHER_TABS_UPDATE,
   PREVIEW_DEVICE,
   PREVIEW_FILE,
+  previewLines,
   REPLACE_BANK,
   REPLACING_BANK,
-  replacesLine,
-  TRUST_DIFFERS_LINE,
-  TRUST_NONE_LINE,
-  trustAppliesLine,
 } from './bank-file-text.ts';
 
 export type ImportDialogProps = {
@@ -80,11 +71,7 @@ export function ImportDialog({ runtime, preview, open, onClose }: ImportDialogPr
     dialog.current?.close();
   }
 
-  const { tau, window } = runtime.policy.snapshot();
-  const text = (snapshot: ImportPreview['device']['triage']) =>
-    trustText(trustNumbers(snapshot, tau, window), tau);
-  const applied = preview?.trust.filter((record) => record.applies) ?? [];
-  const holdsTrust = (preview?.trust.length ?? 0) > 0;
+  const lines = preview === null ? null : previewLines(preview, runtime.policy.snapshot());
   const hasData =
     preview !== null &&
     (preview.device.examples > 0 || preview.device.triage.n > 0 || preview.device.urgency.n > 0);
@@ -104,47 +91,22 @@ export function ImportDialog({ runtime, preview, open, onClose }: ImportDialogPr
       <h2 id={titleId} class="clear-dialog-title">
         {IMPORT_TITLE}
       </h2>
-      {preview !== null && (
+      {preview !== null && lines !== null && (
         <>
           <div id={bodyId} class="dialog-facts">
             <section class="dialog-facts-group" aria-label={PREVIEW_FILE}>
               <h3 class="dialog-facts-head">{PREVIEW_FILE}</h3>
-              <p>
-                {fileExamplesLine(
-                  preview.file.examples.length,
-                  preview.excludedInFile,
-                  exportedOn(preview.file.exportedAt),
-                )}
-              </p>
-              <p>
-                {fileTrustLine(
-                  preview.trust.map((record) => ({
-                    group: record.group,
-                    n: record.snapshot.n,
-                  })),
-                )}
-              </p>
+              {lines.inFile.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
             </section>
             <section class="dialog-facts-group" aria-label={PREVIEW_DEVICE}>
               <h3 class="dialog-facts-head">{PREVIEW_DEVICE}</h3>
-              <p>{deviceLine(preview.device.examples, text(preview.device.triage))}</p>
+              <p>{lines.onDevice}</p>
             </section>
           </div>
-          <p class="clear-dialog-body">
-            {!holdsTrust
-              ? TRUST_NONE_LINE
-              : applied.length > 0
-                ? trustAppliesLine(
-                    applied.map((record) => ({
-                      group: record.group,
-                      text: text(record.snapshot),
-                    })),
-                  )
-                : TRUST_DIFFERS_LINE}
-          </p>
-          {preview.device.examples > 0 && (
-            <p class="bank-dialog-note">{replacesLine(preview.device.examples)}</p>
-          )}
+          <p class="clear-dialog-body">{lines.outcome}</p>
+          {lines.replaces !== null && <p class="bank-dialog-note">{lines.replaces}</p>}
           <p class="bank-dialog-note">{CUSTOMER_DATA_STAYS}</p>
           <p class="bank-dialog-note">{OTHER_TABS_UPDATE}</p>
         </>

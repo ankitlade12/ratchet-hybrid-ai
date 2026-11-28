@@ -9,7 +9,6 @@
 // chosen file before anything changes, then shows a preview of what it would replace, or a notice
 // that says why it was refused (§12.3).
 import type { BankEntry } from '@ratchet/router';
-import type { RefusalCode } from '@ratchet/router/bank-file';
 import { useId, useRef, useState } from 'preact/hooks';
 import { createIdbExampleStore, type IdbExampleStore } from '../adapters/examples-store.ts';
 import { bankActions, type ClearOutcome } from '../app/bank-actions.ts';
@@ -34,6 +33,8 @@ import {
   IMPORT_READING,
   importedStatus,
   refusalNotice,
+  seedRefusalNotice,
+  transferActions,
 } from './bank-file-text.ts';
 import { ReadFailed, SkeletonRows } from './card-states.tsx';
 import { ClearBankDialog } from './clear-bank-dialog.tsx';
@@ -170,7 +171,11 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
   const [importOpen, setImportOpen] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [reading, setReading] = useState(false);
-  const [refusal, setRefusal] = useState<RefusalCode | null>(null);
+  // The notice under the actions row when a file is refused (E31), its sentence ready to show.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // Where this page runs, from the frame tree (the runtime's surfaceOf(window)) and never the URL
+  // (D-23): in the side panel, export and import give way to a link that opens Settings in a tab.
+  const transfer = transferActions(runtime?.surface ?? 'tab');
   const [status, setStatus] = useState<ClearOutcome['kind'] | null>(null);
   // The exported and imported statuses: a sentence, said in the polite region as it appears.
   const [note, setNote] = useState<string | null>(null);
@@ -220,10 +225,15 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
     try {
       const result = await readImportFile(file);
       if (!result.ok) {
-        setRefusal(result.code);
+        setRefusal(refusalNotice(result.code));
         return;
       }
-      setPreview(await importPreview(runtime, result));
+      const next = await importPreview(runtime, result);
+      if (next.refused !== null) {
+        setRefusal(seedRefusalNotice(next.refused));
+        return;
+      }
+      setPreview(next);
       setImportOpen(true);
     } finally {
       setReading(false);
@@ -310,39 +320,51 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
       {listing !== null && runtime !== null && (
         <>
           <div class="settings-actions bank-actions">
-            <button
-              ref={exportTrigger}
-              type="button"
-              class="button button-secondary"
-              aria-disabled={empty ? 'true' : undefined}
-              aria-describedby={empty ? exportReasonId : undefined}
-              onClick={() => {
-                if (empty) return;
-                setExportOpen(true);
-              }}
-            >
-              {EXPORT_BUTTON}
-            </button>
-            <button
-              ref={importTrigger}
-              type="button"
-              class="button button-secondary"
-              aria-busy={reading ? 'true' : undefined}
-              onClick={() => {
-                if (!reading) picker.current?.click();
-              }}
-            >
-              {reading ? IMPORT_READING : IMPORT_BUTTON}
-            </button>
-            <input
-              ref={picker}
-              type="file"
-              class="visually-hidden"
-              accept=".json,application/json"
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={(event) => void chosen(event.currentTarget)}
-            />
+            {transfer.kind === 'panel' ? (
+              <p class="bank-panel-line">
+                {transfer.line}{' '}
+                <a href={transfer.href} target="_blank" rel="noopener noreferrer">
+                  {transfer.link}
+                  <span class="visually-hidden">{transfer.hiddenNote}</span>
+                </a>
+              </p>
+            ) : (
+              <>
+                <button
+                  ref={exportTrigger}
+                  type="button"
+                  class="button button-secondary"
+                  aria-disabled={empty ? 'true' : undefined}
+                  aria-describedby={empty ? exportReasonId : undefined}
+                  onClick={() => {
+                    if (empty) return;
+                    setExportOpen(true);
+                  }}
+                >
+                  {EXPORT_BUTTON}
+                </button>
+                <button
+                  ref={importTrigger}
+                  type="button"
+                  class="button button-secondary"
+                  aria-busy={reading ? 'true' : undefined}
+                  onClick={() => {
+                    if (!reading) picker.current?.click();
+                  }}
+                >
+                  {reading ? IMPORT_READING : IMPORT_BUTTON}
+                </button>
+                <input
+                  ref={picker}
+                  type="file"
+                  class="visually-hidden"
+                  accept=".json,application/json"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(event) => void chosen(event.currentTarget)}
+                />
+              </>
+            )}
             <button
               ref={trigger}
               type="button"
@@ -359,7 +381,7 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
               Clear the example bank
             </button>
           </div>
-          {empty && (
+          {empty && transfer.kind === 'buttons' && (
             <p id={exportReasonId} class="disabled-reason">
               {EXPORT_EMPTY}
             </p>
@@ -371,7 +393,7 @@ export function BankSection({ runtime, changes, onChanged }: BankSectionProps) {
           )}
           {refusal !== null && (
             <div class="notice notice-caution" role="status">
-              <p>{refusalNotice(refusal)}</p>
+              <p>{refusal}</p>
               <button
                 type="button"
                 class="text-button"

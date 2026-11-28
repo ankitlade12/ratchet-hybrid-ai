@@ -124,6 +124,14 @@
   gap: var(--space-2);
 }
 
+/* §12.1 in the side panel: the one line, its link inline, 13px like the rest of the card's lines. */
+.bank-panel-line {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
 /* §12.2, §12.3: export and import dialogs share the clear dialog's frame. The import preview takes
    480px, the width its two columns of facts need. */
 .bank-dialog-wide {

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Browser, Page } from '@playwright/test';
+import { POLICY } from '../../packages/router/src/policy.ts';
 import { bankSize, expect, fakeNano, type NanoConfig, script, test } from './fixtures.ts';
 
 // Export and import of the example bank (UI-SPEC §12; BANK-04, D-20 to D-23) in the test build,
@@ -74,6 +75,127 @@ function offOrigin(page: Page, origin: string): string[] {
     if (url.protocol.startsWith('http') && url.origin !== origin) seen.push(url.origin);
   });
   return seen;
+}
+
+const LOCK = JSON.parse(
+  readFileSync(new URL('../../packages/router/prompts.lock.json', import.meta.url), 'utf8'),
+) as { groups: { triage: { hash: string }; urgency: { hash: string } } };
+
+type Held = { examples: number; trust?: { triage: number; urgency: number } };
+
+// Writes this browser's example bank straight into the app's IndexedDB: `examples` confirmed
+// examples and, when asked, Nano's triage and urgency trust with every outcome agreeing, under the
+// version keys the app derives (platform/version-keys.ts), as screens.spec.ts's seedTrust does. The
+// app opens the database first; the next navigation reads what was written.
+async function writeBank(page: Page, held: Held): Promise<void> {
+  await script(page, { availability: 'unavailable', calls: [] });
+  await page.goto('/app');
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await indexedDB.databases()).some((db) => db.name === 'ratchet')),
+    )
+    .toBe(true);
+  await page.evaluate(
+    async ({ held, hashes, teacher }) => {
+      type Brands = { userAgentData?: { brands?: { brand: string; version: string }[] } };
+      const part = (value: string | undefined) => {
+        const text = (value ?? '').trim().replaceAll('|', '-');
+        return text === '' ? 'unknown' : text;
+      };
+      const brands = (navigator as Navigator & Brands).userAgentData?.brands ?? [];
+      const entry =
+        brands.find((item) => item.brand === 'Google Chrome') ??
+        brands.find((item) => item.brand === 'Chromium') ??
+        brands.find((item) => !item.brand.trim().startsWith('Not'));
+      const major = part(entry?.version.split('.')[0]);
+      const brand = entry === undefined ? 'unknown' : part(entry.brand);
+      const key = (group: 'triage' | 'urgency') =>
+        [group, part(teacher), hashes[group], major, brand, 'modelVersion-unreported'].join('|');
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('ratchet');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const tx = db.transaction(['examples', 'trust'], 'readwrite');
+      for (let index = 0; index < held.examples; index += 1) {
+        tx.objectStore('examples').put({
+          id: `held-${index}`,
+          ticketId: `held-${index}`,
+          task: 'triage',
+          inputText: `Parcel ${index} arrived damaged\nHi, order ${index} came with a dented box and a cracked lid.`,
+          output: {
+            category: 'damaged_item',
+            urgency: 'medium',
+            sentiment: 'negative',
+            order_id: '',
+            product: 'kettle',
+            customer_name: '',
+            amount: '',
+          },
+          source: 'agent',
+          createdAt: index,
+          uses: 0,
+          agreeCount: 0,
+          disagreeCount: 0,
+          excluded: false,
+          version: key('triage'),
+        });
+      }
+      for (const group of ['triage', 'urgency'] as const) {
+        const n = held.trust?.[group] ?? 0;
+        if (n === 0) continue;
+        const ring = Array.from({ length: n }, (_, index) => ({
+          ticketId: `held-outcome-${index}`,
+          category: 'damaged_item',
+          agree: true,
+          at: index,
+        }));
+        tx.objectStore('trust').put({
+          fieldGroup: group,
+          versionKey: key(group),
+          state: { ring, byCategory: {}, demoted: [], streak: {} },
+        });
+      }
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    {
+      held,
+      hashes: { triage: LOCK.groups.triage.hash, urgency: LOCK.groups.urgency.hash },
+      teacher: POLICY.cloud_model_id.default,
+    },
+  );
+}
+
+// Exports from Settings with the trust record on or off, and returns the file's name and text.
+async function exportFile(
+  page: Page,
+  includeTrust: boolean,
+  outputPath: (name: string) => string,
+): Promise<{ name: string; text: string }> {
+  await bank(page).getByRole('button', { name: 'Export the example bank' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export the example bank' });
+  await expect(dialog).toBeVisible();
+  if (includeTrust)
+    await dialog.getByRole('checkbox', { name: 'Include the trust record' }).check();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('button', { name: 'Download the file' }).click(),
+  ]);
+  const name = download.suggestedFilename();
+  const saved = outputPath(name);
+  await download.saveAs(saved);
+  await expect(dialog).toBeHidden();
+  return { name, text: readFileSync(saved, 'utf8') };
+}
+
+function pick(page: Page, name: string, text: string): Promise<void> {
+  return page
+    .locator('input[type="file"]')
+    .setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) });
 }
 
 test('exports the bank with its warning, then imports the file into a fresh browser', async ({
@@ -198,4 +320,142 @@ test('exports the bank with its warning, then imports the file into a fresh brow
   // Neither step sent anything off the app's own origin.
   expect(sent).toEqual([]);
   expect(thereSent).toEqual([]);
+});
+
+test('refuses a file that is not JSON and a version 2 file, each with its reason, changing nothing', async ({
+  page,
+}) => {
+  await writeBank(page, { examples: 3 });
+  await page.goto('/app/settings');
+  await expect(
+    bank(page).getByText('3 examples on this device · 0 excluded', { exact: true }),
+  ).toBeVisible();
+
+  await pick(page, 'notes.json', 'These are my notes, not an example bank.');
+  const refusal = bank(page).locator('.notice[role="status"]');
+  await expect(refusal).toContainText(
+    'This file can’t be imported: it isn’t a Ratchet example bank file. Nothing changed.',
+  );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await bankSize(page)).toBe(3);
+
+  // "Choose another file" opens the picker again; a file from a newer Ratchet is refused too.
+  const newer = JSON.stringify({
+    format: 'ratchet-example-bank',
+    version: 2,
+    exportedAt: '2026-11-25T18:00:00.000Z',
+    containsCustomerData: true,
+    warning: 'This file holds customers’ ticket text.',
+    source: 'export',
+    examples: [],
+  });
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    refusal.getByRole('button', { name: 'Choose another file' }).click(),
+  ]);
+  await chooser.setFiles({
+    name: 'newer.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(newer),
+  });
+  await expect(refusal).toContainText(
+    'This file can’t be imported: it was made by a newer version of Ratchet. Nothing changed.',
+  );
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await bankSize(page)).toBe(3);
+  await expect(
+    bank(page).getByText('3 examples on this device · 0 excluded', { exact: true }),
+  ).toBeVisible();
+});
+
+test('an export with the trust record, imported on the same browser, takes its trust from the file', async ({
+  page,
+}, testInfo) => {
+  await writeBank(page, { examples: 3, trust: { triage: 13, urgency: 5 } });
+  await page.goto('/app/settings');
+  await expect(
+    bank(page).getByText('3 examples on this device · 0 excluded', { exact: true }),
+  ).toBeVisible();
+
+  const { name, text } = await exportFile(page, true, (n) => testInfo.outputPath(n));
+  const file = JSON.parse(text) as { trust?: { group: string; state: { ring: unknown[] } }[] };
+  expect(file.trust?.map((record) => [record.group, record.state.ring.length])).toEqual([
+    ['triage', 13],
+    ['urgency', 5],
+  ]);
+  await expect(
+    bank(page).getByText(
+      `Exported 3 examples to ${name}, with the trust record. The file holds customers’ ticket text.`,
+      { exact: true },
+    ),
+  ).toBeVisible();
+
+  await pick(page, name, text);
+  const preview = page.getByRole('dialog', { name: 'Replace this device’s example bank?' });
+  await expect(preview).toBeVisible();
+  await expect(
+    preview.getByText('Trust record for triage (n=13) and urgency (n=5)', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    preview.getByText(/^Trust comes from the file: triage .+ \(n=13\), urgency .+ \(n=5\)\.$/),
+  ).toBeVisible();
+  await expect(
+    preview.getByText('3 examples here are deleted and replaced.', { exact: true }),
+  ).toBeVisible();
+  // This device holds examples and trust: replacing them is the destructive choice.
+  const replace = preview.getByRole('button', { name: 'Replace the example bank' });
+  await expect(replace).toHaveClass(/button-destructive/);
+  await replace.click();
+  await expect(preview).toBeHidden();
+
+  await expect(
+    bank(page).getByText('Imported 3 examples. Trust came from the file (triage n=13).', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(await bankSize(page)).toBe(3);
+  // Trust came from the file, so nothing is re-proved.
+  await expect(page.getByText(/You imported an example bank/)).toHaveCount(0);
+});
+
+test('a 2,000-example bank exports, and imports into a fresh browser with all 2,000', async ({
+  page,
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  await writeBank(page, { examples: 2000 });
+  await page.goto('/app/settings');
+  await expect(
+    bank(page).getByText('2,000 examples on this device · 0 excluded', { exact: true }),
+  ).toBeVisible();
+
+  const { name, text } = await exportFile(page, false, (n) => testInfo.outputPath(n));
+  expect((JSON.parse(text) as { examples: unknown[] }).examples).toHaveLength(2000);
+  await expect(
+    bank(page).getByText(
+      `Exported 2,000 examples to ${name}. The file holds customers’ ticket text.`,
+      {
+        exact: true,
+      },
+    ),
+  ).toBeVisible();
+
+  const there = await freshBrowser(browser, baseURL);
+  await there.goto('/app/settings');
+  await expect(
+    bank(there).getByText('0 examples on this device · 0 excluded', { exact: true }),
+  ).toBeVisible();
+  await pick(there, name, text);
+  const preview = there.getByRole('dialog', { name: 'Replace this device’s example bank?' });
+  await expect(preview).toBeVisible({ timeout: 15_000 });
+  await expect(preview.getByText(/^2,000 examples, 0 of them excluded · exported /)).toBeVisible();
+  await preview.getByRole('button', { name: 'Replace the example bank' }).click();
+  await expect(
+    bank(there).getByText('Imported 2,000 examples. Trust restarts at n=0.', { exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(
+    bank(there).getByText('2,000 examples on this device · 0 excluded', { exact: true }),
+  ).toBeVisible();
+  expect(await bankSize(there)).toBe(2000);
 });

@@ -15,9 +15,9 @@ import {
   type ResetPart,
   shouldAutoExclude,
   type TrustSnapshot,
-  type TrustState,
   trustSnapshot,
   type VersionKeyParts,
+  versionKeyParts,
 } from '@ratchet/router';
 import {
   BANK_FILE_FORMAT,
@@ -29,11 +29,13 @@ import {
   bankFileName,
   exportable,
   MAX_IMPORT_BYTES,
+  rekeySeed,
   serializeBankFile,
+  trustFit,
   type ValidateResult,
   validateBankFile,
 } from '@ratchet/router/bank-file';
-import { createIdbExampleStore } from '../adapters/examples-store.ts';
+import { createIdbExampleStore, type SeedRecord } from '../adapters/examples-store.ts';
 import { reportFailure } from '../platform/errors.ts';
 import type { WorkspaceRuntime } from './runtime.ts';
 import { bankImportedNotice, loadTrustNotices } from './trust-notices.ts';
@@ -167,20 +169,30 @@ export type ImportPreview = {
 
 type Valid = Extract<ValidateResult, { ok: true }>;
 
-// What the file holds and what it would replace; reads the bank and trust, changes nothing.
+// What the file holds and what it would replace; reads the bank and trust, changes nothing. Ratchet's
+// sample inbox is moved to this browser's keys first (a seed whose cloud model or instructions differ
+// is refused, with nothing to apply); a file already moved is moved again to no effect.
 export async function importPreview(
   runtime: BankFileRuntime,
   valid: Pick<Valid, 'file' | 'flaggedNow'>,
 ): Promise<ImportPreview> {
-  const { file, flaggedNow } = valid;
+  const { flaggedNow } = valid;
+  const keys = { triage: runtime.versionKeys.triage, urgency: runtime.versionKeys.urgency };
+  let file = valid.file;
+  let refused: ImportPreview['refused'] = null;
+  if (file.source === 'seed') {
+    const moved = rekeySeed(file, keys);
+    if (moved.ok) file = moved.file;
+    else refused = moved.reason;
+  }
   const { window } = runtime.policy.snapshot();
-  const trust = (file.trust ?? []).map(
-    ({ group, versionKey, state }): PreviewTrust => ({
-      group,
-      versionKey,
-      snapshot: trustSnapshot(state, window),
-      applies: versionKey === runtime.versionKeys[group],
-      differs: [],
+  const trust = trustFit(file, keys).map(
+    (fit): PreviewTrust => ({
+      group: fit.record.group,
+      versionKey: fit.record.versionKey,
+      snapshot: trustSnapshot(fit.record.state, window),
+      applies: fit.applies,
+      differs: fit.applies ? [] : fit.differs,
     }),
   );
   const [examples, triage, urgency] = await Promise.all([
@@ -193,8 +205,13 @@ export async function importPreview(
     excludedInFile: file.examples.filter((example) => example.excluded).length,
     flaggedNow,
     trust,
-    device: { examples, triage, urgency, parts: null },
-    refused: null,
+    device: {
+      examples,
+      triage,
+      urgency,
+      parts: versionKeyParts(runtime.versionKeys.triage)?.parts ?? null,
+    },
+    refused,
   };
 }
 
@@ -230,25 +247,42 @@ export async function applyImport(
   runtime: BankFileRuntime,
   preview: ImportPreview,
 ): Promise<ImportOutcome> {
+  // A sample inbox made with another cloud model or other instructions has nothing that applies.
+  if (preview.refused !== null) return { kind: 'failed' };
+  const { file } = preview;
+  const now = runtime.clock.now();
   const applied = preview.trust.filter((record) => record.applies);
-  const trustRecords = new Map<string, TrustState>(
-    (preview.file.trust ?? []).map((record) => [record.versionKey, record.state]),
-  );
+  const states = new Map((file.trust ?? []).map((record) => [record.versionKey, record.state]));
+  const records = applied.flatMap(({ group, versionKey }) => {
+    const state = states.get(versionKey);
+    return state === undefined ? [] : [{ group, versionKey, state }];
+  });
   const restarts = applied.length === 0;
+  // The sample inbox leaves its mark (D-26): which examples and outcomes are its own, so every place
+  // that shows trust can say it is seeded until they leave the window. Any other file clears it.
+  const seed: SeedRecord | null =
+    file.source === 'seed' && file.provenance !== undefined
+      ? {
+          loadedAt: now,
+          versionKeys: { triage: runtime.versionKeys.triage, urgency: runtime.versionKeys.urgency },
+          exampleIds: file.examples.map((example) => example.ticketId),
+          outcomeTicketIds: [
+            ...new Set(records.flatMap((record) => record.state.ring.map((o) => o.ticketId))),
+          ],
+          provenance: file.provenance,
+        }
+      : null;
   let count: number;
   try {
     await createIdbExampleStore(runtime.db).replaceAll({
-      examples: preview.file.examples,
-      trust: applied.flatMap(({ group, versionKey }) => {
-        const state = trustRecords.get(versionKey);
-        return state === undefined ? [] : [{ group, versionKey, state }];
-      }),
-      seed: null,
-      excludedByYou: excludedByYou(preview.file.examples),
+      examples: file.examples,
+      trust: records,
+      seed,
+      excludedByYou: excludedByYou(file.examples),
       versionKeys: runtime.versionKeys,
-      notice: restarts ? bankImportedNotice(runtime.clock.now()) : null,
+      notice: restarts ? bankImportedNotice(now) : null,
     });
-    count = preview.file.examples.length;
+    count = file.examples.length;
   } catch (error) {
     reportFailure('example bank import', error);
     return { kind: 'failed' };
