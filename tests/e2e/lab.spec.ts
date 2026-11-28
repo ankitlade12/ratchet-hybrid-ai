@@ -142,12 +142,12 @@ test.describe('the replay lab, recorded mode', () => {
     const playing = page.locator('.lab-playing');
     for (const part of expectedHead()) await expect(playing).toContainText(part);
 
-    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 60_000 });
     // It said it was loading, then which ticket it was on, then Done.
     const said = await statuses();
     expect(said[0]).toBe('Loading and checking the replay data…');
     expect(said.some((line) => /^Replaying Ratchet · ticket \d+ of 300$/.test(line))).toBe(true);
-    expect(said.at(-1)).toBe('Done');
+    expect(said.at(-1)).toMatch(/^Done/);
     await expect(arm(page)).toContainText('Recorded · Arrival order');
 
     // The browser's digest is Node's.
@@ -233,7 +233,10 @@ test.describe('the replay lab, recorded mode', () => {
       ['Cloud model', 'Gemini 3.8 Flash'],
       ['Recorded', expect.stringMatching(/^Nov 21, 10:30 PM – Nov 22, 2:08 AM, 2026 \(UTC\)$/)],
       ['Tickets', 'ratchet-tickets-300 and 30 held-out tickets, synthetic'],
-      ['Checked', 'every file matches the published list'],
+      [
+        'Checked',
+        'every file matches the published list; 3 of 3 replays match the published evaluation',
+      ],
     ]);
     await expect(method.locator('.lab-bases')).toContainText(
       'Savings are estimated at list price on Nov 21, 2026. Ratchet scores Nano only on tickets whose similar past tickets agree on a category',
@@ -259,7 +262,7 @@ test.describe('the replay lab, recorded mode', () => {
   }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`${LAB}?surface=panel`);
-    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 60_000 });
     const curve = page.locator('section.lab-curve');
     const svg = curve.locator('svg.curve-svg');
     const label = svg.getByText('Volt line from ticket 201');
@@ -292,7 +295,7 @@ test.describe('the replay lab, recorded mode', () => {
     );
     expect(await databases(page)).not.toContain('ratchet');
     await slowDown(page, 1);
-    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 60_000 });
     expect(await databases(page)).not.toContain('ratchet');
     expect(seen.google).toEqual([]);
     expect(seen.datasets).toEqual([]);
@@ -341,7 +344,7 @@ test.describe('the replay lab chunk', () => {
     await expect(page.getByText('Checking on-device AI…')).toHaveCount(0);
     await expect(page.locator('.strip-state')).toHaveCount(0);
     release();
-    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 60_000 });
     await expect(page.locator('.lab-skeleton')).toHaveCount(0);
   });
 
@@ -431,7 +434,7 @@ test.describe('the replay lab’s honest states', () => {
     await expect(page.locator('.lab-playing')).toHaveCount(0);
     tampered = false;
     await card.getByRole('button', { name: 'Try again' }).click();
-    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 60_000 });
     await expect(page.getByRole('alert').filter({ hasText: 'manifest' })).toHaveCount(0);
   });
 
@@ -455,7 +458,7 @@ test.describe('the replay lab’s honest states', () => {
     await expect(strip.getByText('Offline', { exact: true })).toBeVisible();
     await page.unroute(MANIFEST);
     await context.setOffline(false);
-    await expect(status(page)).toHaveText('Done', { timeout: 60_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 60_000 });
     await expect(strip.getByText('Offline', { exact: true })).toHaveCount(0);
     expect(seen.google).toEqual([]);
   });

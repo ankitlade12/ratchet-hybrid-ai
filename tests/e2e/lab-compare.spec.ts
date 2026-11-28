@@ -69,7 +69,7 @@ test.describe('the default comparison', () => {
     const seen = watch(page);
     const started = Date.now();
     await page.goto(LAB);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     const wall = Date.now() - started;
 
     // The three sheets, in order, by name.
@@ -228,7 +228,7 @@ test.describe('the default comparison', () => {
     for (const name of ['Ratchet', 'Always cloud', 'Prefer on device'])
       await expect(sheet(page, name).locator('.arm-state')).toHaveText('Waiting');
     release();
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     await expect(page.locator('section.arm-sheet .sheet-skeleton')).toHaveCount(0);
   });
 });
@@ -273,7 +273,7 @@ test.describe('the other five, the runs and the cache', () => {
   }) => {
     const seen = watch(page);
     await page.goto(LAB);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     const others = page.getByRole('checkbox', { name: 'Show the other 5 policies' });
     await others.check();
     await expect(page).toHaveURL(/\?all=1$/);
@@ -281,7 +281,7 @@ test.describe('the other five, the runs and the cache', () => {
     await expect(section).toContainText(
       'Each small chart shows the local share, each point covering the last 50 tickets. Thick line: the policy. Thin line: Ratchet, for reference.',
     );
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await sheetNames(page, '.lab-others .arm-sheets')).toEqual(OTHER_NAMES);
     await expect(section.locator('.small-multiple svg')).toHaveCount(5);
     await expect(section.locator('.small-multiple-caption').first()).toContainText(
@@ -303,7 +303,7 @@ test.describe('the other five, the runs and the cache', () => {
     await expect(page.getByRole('region', { name: 'The other 5 policies' })).toHaveCount(0);
     await expect(page).toHaveURL(/\/app\/lab$/);
     await others.check();
-    await expect(status(page)).toHaveText('Done');
+    await expect(status(page)).toHaveText(/^Done/);
     await expect(row(sheet(page, 'Tests, no examples'), 'R2')).toHaveText(before ?? '');
     for (const pair of [
       'cascade-no-learning:zeroshot',
@@ -322,10 +322,10 @@ test.describe('the other five, the runs and the cache', () => {
     page,
   }) => {
     await page.goto(LAB);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     await page.getByRole('radio', { name: 'Shuffled order' }).check();
     await expect(page).toHaveURL(/\?run=shuffled$/);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await sheetNames(page)).toEqual(['Ratchet · shuffled order', 'Ratchet · arrival order']);
     expect(await curveArms(page)).toEqual(['ratchet|stream', 'ratchet|shuffled']);
     const curve = page.locator('section.lab-curve');
@@ -351,7 +351,7 @@ test.describe('the other five, the runs and the cache', () => {
 
   test('opens the second recording and the other five from the URL', async ({ page }) => {
     await page.goto(`${LAB}?run=second`);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await sheetNames(page)).toEqual([
       'Ratchet · second recording',
       'Ratchet · first recording',
@@ -364,7 +364,7 @@ test.describe('the other five, the runs and the cache', () => {
       'On a second recording, Ratchet’s local share was 103 of 300 tickets (103 on the first), with Nano matching 160 of 167 final answers (160 of 167).',
     );
     await page.goto(`${LAB}?all=1`);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await sheetNames(page, '.lab-others .arm-sheets')).toEqual(OTHER_NAMES);
     await expect(page.getByRole('checkbox', { name: 'Show the other 5 policies' })).toBeChecked();
     await page.goto(`${LAB}?run=elsewhere&all=1`);
@@ -386,7 +386,7 @@ test.describe('the other five, the runs and the cache', () => {
       0,
     );
     await slowDown(page, 1);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await curveArms(page)).toEqual(['ratchet|stream', 'ratchet|shuffled']);
     await expect(sheet(page, 'Ratchet · shuffled order').locator('.arm-state')).toHaveText(
       'Recorded · Shuffled order',
@@ -395,7 +395,7 @@ test.describe('the other five, the runs and the cache', () => {
 
   test('replays the shown pairs again from scratch, waiting while it runs', async ({ page }) => {
     await page.goto(LAB);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await measures(page, 'ratchet:stream')).toBe(1);
     await slowDown(page, 10);
     const again = page.getByRole('button', { name: 'Replay again' });
@@ -404,14 +404,14 @@ test.describe('the other five, the runs and the cache', () => {
     await expect(again).toHaveAttribute('aria-disabled', 'true');
     await expect(page.locator('.lab-controls')).toContainText('Wait for this replay to finish.');
     await slowDown(page, 1);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await measures(page, 'ratchet:stream')).toBe(2);
     await expect(again).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   test('gives the curve and the sheets as tables', async ({ page }) => {
     await page.goto(LAB);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     const curve = page.locator('section.lab-curve');
     await curve.getByRole('button', { name: 'Show as table' }).click();
     const local = curve.getByRole('table', {
@@ -671,7 +671,7 @@ test.describe('the lab in the navs and the panel', () => {
     await expect(
       page.getByRole('banner').getByRole('link', { name: 'Replay lab' }),
     ).toHaveAttribute('aria-current', 'page');
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     // The lab's strip holds no on-device item: the lab never probes Nano.
     await expect(page.getByRole('banner').locator('.strip-state')).toHaveCount(0);
     await expect(page.getByRole('banner')).not.toContainText('On-device AI');
@@ -684,7 +684,7 @@ test.describe('the lab in the navs and the panel', () => {
     const seen = watch(page);
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(`${LAB}?surface=panel`);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     // The stacked controls: the run selector is a Select labeled "Run".
     const run = page.getByRole('combobox', { name: 'Run' });
     await expect(run).toBeVisible();
@@ -724,7 +724,7 @@ test.describe('the lab in the navs and the panel', () => {
     await page.keyboard.press('Escape');
     await run.selectOption('shuffled');
     await expect(page).toHaveURL(/\?surface=panel&run=shuffled$/);
-    await expect(status(page)).toHaveText('Done', { timeout: 90_000 });
+    await expect(status(page)).toHaveText(/^Done/, { timeout: 90_000 });
     expect(await sheetNames(page)).toEqual(['Ratchet · shuffled order', 'Ratchet · arrival order']);
     expect(seen.google).toEqual([]);
   });

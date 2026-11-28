@@ -1,0 +1,116 @@
+{
+  "format": "ratchet-eval-digests",
+  "version": 1,
+  "sourceCommit": {
+    "head": "39c5e8a545709cc428af8055658a89b0cebfc89b",
+    "dirty": false
+  },
+  "pairs": [
+    {
+      "policy": "always-cloud",
+      "run": "stream",
+      "events": "4aa678d77bcb279d7e9f075c1d749cd091d9287139699f156addca2821c61772",
+      "report": "d22733cefac770461b05c825994c5c6a7288761f7aa24c99fef3d3bc39b62064"
+    },
+    {
+      "policy": "bank-no-gates",
+      "run": "stream",
+      "events": "49674feadd1fa0130f34bab8eb13dcafb3cd039ea6ea06e45dc2992060104b76",
+      "report": "404055d8b4c198efeadd40dc89536f921e7a50ccadf8cd7fb6624f841e00c57f"
+    },
+    {
+      "policy": "vote-only",
+      "run": "stream",
+      "events": "30d992c668784692391fc79e28fc7c3bcf466a62a6ddec51a2ad0f5f2914f214",
+      "report": "e240283140fa9fdc1e3ee47d20fc599652aa212115ded8606d5e066b97171ebd"
+    },
+    {
+      "policy": "ratchet-no-shadow",
+      "run": "stream",
+      "events": "0edf8049e5b4bfc00639c9044eb2543cb7d130667e224a8945d6ddc4cc37f053",
+      "report": "d7518c869053e792c377a1700880cd58ebb60a8d4edd71dcc0a879499958a0e6"
+    },
+    {
+      "policy": "ratchet",
+      "run": "stream",
+      "events": "4c6b7fd3b5b29c3f632a393bc8b9fa5d0f92dceb4b9aa8fda830de286e39a7c6",
+      "report": "af3eb7755a23232a38fc414b611c9f64ac7b7c9b66af3e4735cede3db2344b26"
+    },
+    {
+      "policy": "ratchet",
+      "run": "shuffled",
+      "events": "124094b53f003d00a11dc23808fe7ba6b749d0c7f06eed2466bbd8e78eedbbc1",
+      "report": "12b0490ee5c866c47d1814f92da5e8188f3457ea149da85a406d8607190431a3"
+    },
+    {
+      "policy": "ratchet",
+      "run": "stream-repeat",
+      "events": "6016c4e957b64aef1c6e6c8b1d012ef582949df4a63b28898d090bb65c16feaa",
+      "report": "f8e8e3173794a8589c3bbeb2e24fbdc079fdac92cec29201acadb45e4a3492f5"
+    },
+    {
+      "policy": "firebase-default",
+      "run": "zeroshot",
+      "events": "c465b11182388c8c995911c34a8eb2cedb76690b8fba6d60e72950743ed32521",
+      "report": "f48690bd7b94030038742b25e790bd8241f1d3b96c3af2eed4ec6a3cc810cdea"
+    },
+    {
+      "policy": "cascade-no-learning",
+      "run": "zeroshot",
+      "events": "8fe9bfe66235deeb8e74af664fe24b08b72e80c9077a4c2f2e437cb41f1e6bba",
+      "report": "235ce22055596ad55305abc2bc23a2f680552204f6377da5796c949bf76d0abd"
+    },
+    {
+      "policy": "inattentive",
+      "run": "inattentive",
+      "events": "e564a47a8bccecd57cbc83665012f1ddf35960ac73d8d6392f8309ebc5b4174c",
+      "report": "747a76505af02c7b8ee928d62f5fc54762fd66d188c4a85913634524d52af336"
+    },
+    {
+      "policy": "ratchet",
+      "run": "frozen",
+      "events": "446a923a60f82faebf9f9aa9977ed3c0d8d021778b21c759a3b6cb652f857d78",
+      "report": "bb8b5ade262a8f27b99f1c9b6af78fb37943b311f8c586bab107fa75066fe061"
+    },
+    {
+      "policy": "ratchet-no-shadow",
+      "run": "frozen",
+      "events": "4044bdae1bbece4d4086fb2d93a7f735559685a88d5c95916810beb046af7819",
+      "report": "07deade8fbb5ea380e432b3506e4125e659f4780707235920c367cbc19722a60"
+    },
+    {
+      "policy": "bank-no-gates",
+      "run": "frozen",
+      "events": "974afe4c363c0d08c94c753756cf6bdd0ebfadc388acbd66a0b1b0f77f7a6247",
+      "report": "a1ddb19f8a347e806a7cb760918317957f1bce62fae1bc68d5741cb9b0c903bd"
+    },
+    {
+      "policy": "vote-only",
+      "run": "frozen",
+      "events": "db6fdc35e9f297a23c3d0155b09990a5ac075421b6db51c9a4c8aae85de405db",
+      "report": "db52a09c6a2133d36338546f79603293a1ad38b3665f5de26cc7071985d46d8e"
+    },
+    {
+      "policy": "firebase-default",
+      "run": "frozen",
+      "events": "01f0dbefe966aa356aceb439cf96f5a973d4d90d7ad2c0c6dcd897ea9218872e",
+      "report": "f1bd20873eb6cb2d7f2c98a0e8ff2214f207286e247d11a699202da345a0e71e"
+    },
+    {
+      "policy": "cascade-no-learning",
+      "run": "frozen",
+      "events": "7beecc1ce764eac2f26e2b2decb5b83b55f521d80cc7925b0f98939fde66dd38",
+      "report": "d78424ee435ad1650a54dbc9621fc6dde9ba601d807029ff4fd6d68e1cb0a2ca"
+    },
+    {
+      "policy": "always-cloud",
+      "run": "frozen",
+      "events": "d9a092a6e044aa583a6ccf064e6e49ff7092bd3891c3ac194c6c7871905170ff",
+      "report": "d998a5a258820ea389a15826220475fecae2b7a26d9f00432c699c1e0f017fcf"
+    }
+  ],
+  "seed": {
+    "name": "seed.json",
+    "sha256": "e0019a8763fe87d736f9b0d2dec5891892dddf21dc322d60156591d4a0271bfa"
+  }
+}
