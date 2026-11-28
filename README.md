@@ -6,26 +6,53 @@ Each request goes either to Gemini Nano on the device or to cloud Gemini, both t
 
 Ratchet is an entry in the #BuildHybridAI 2026 hackathon (Web/Chrome).
 
-## Setup
+**Live app:** [ratchet-hybrid-ai.web.app](https://ratchet-hybrid-ai.web.app) · **Replay lab:** [ratchet-hybrid-ai.web.app/app/lab](https://ratchet-hybrid-ai.web.app/app/lab)
 
-Every command runs through [mise](https://mise.jdx.dev), which pins Node 24 and Java 21 for this repo only, so the machine's other Node versions stay untouched.
+## Try it
 
-```sh
-brew install mise
-mise install
-mise x -- npm ci
-mise x -- npm run verify
-mise x -- npm run smoke:emulator
+1. **Watch it learn in the [Replay lab](https://ratchet-hybrid-ai.web.app/app/lab).** The lab replays recorded model outputs through the same router, on storage of its own, and labels what it shows as recorded. It runs Ratchet against Always cloud and Prefer on device on 300 synthetic tickets, through the new product line that arrives at ticket 201, and again in a shuffled order. It calls no model and sends nothing anywhere.
+2. **Work a ticket live** at [ratchet-hybrid-ai.web.app](https://ratchet-hybrid-ai.web.app), with one of the Workspace's sample tickets or text of your own.
+   - Without Gemini Nano, Ratchet runs cloud-only, and that is a complete product. App Check is enforced, so first paste the judge token from the Devpost judges' notes into **Settings → Judge access**.
+   - With Nano in desktop Chrome, turn on **Local only** (or turn Wi-Fi off): the on-device answer shows at once, labeled unverified.
+   - Nano answers on its own only once the low end of its trust range reaches 90%. With none wrong, that takes 21 agreeing tickets, a count computed with `lowerBound` in [packages/router/src/core/trust.ts](packages/router/src/core/trust.ts).
+3. **Open the side panel.** Download the extension zip from this repository's [latest release](../../releases/latest) and unzip it, or build it (see Setup). In `chrome://extensions`, turn on Developer mode, choose **Load unpacked** and pick the folder. Then select text on any page and press ⌘⇧Y (Ctrl+Shift+Y on Windows and Linux), or right-click it and choose **Triage with Ratchet**.
+4. **What to look at:** the receipt under each answer (who answered, where the text went, and trust with its n), **Explain this answer**, the practice meter, **Changed after review**, the Dashboard and the [privacy page](https://ratchet-hybrid-ai.web.app/app/privacy).
+
+## How it works
+
+`packages/router` is the policy engine: pure TypeScript, with no Firebase or UI code. For every ticket it can, it asks Gemini Nano on the device, then decides whose answer to show.
+
+- **Three gates.** Before the device call: the kill switch, Nano available, a prompt that fits the device, a large enough example bank, and the trust bound. As the category streams in: at least 2 of the 3 most similar past tickets must share Nano's category, and that category must not be demoted. At the final parse: valid JSON with known values, and every field found in the ticket's own text, so an invented order ID never passes. If any gate fails, the cloud answers and Nano's answer counts as practice.
+- **Trust per field group.** Triage, urgency and drafts each keep their own record of how often Nano matched the team's final answers. Trust is the low end of the likely range (the 10th percentile of a Beta distribution over the last 200 outcomes, by default), and it starts over when Chrome's major version, the cloud model or that group's instructions change.
+- **The example bank.** Reviewed tickets join a bank in this browser's IndexedDB, and BM25 retrieval (MiniSearch) picks the 3 most similar for Nano's prompt and the vote.
+- **The urgency cue check.** When a ticket has words like "charged twice" or "by Friday" and the on-device answer shows urgency below high, a cloud urgency check is queued, so a high-stakes ticket is never quietly downgraded.
+- **Shadow checks.** About 1 in 5 trusted on-device answers also gets a cloud double-check, so trust keeps being measured.
+- **A durable job queue.** Checks and retries wait in IndexedDB while the browser is offline and run on reconnect.
+
+Ratchet uses Firebase AI Logic on both tiers, through two explicit models: `ONLY_ON_DEVICE` (Gemini Nano through Chrome's Prompt API, with a response schema) and `ONLY_IN_CLOUD` (`gemini-3.8-flash` at thinking level LOW). The router picks the route, never the SDK, and each receipt reads the SDK's own `inferenceSource`. The rest of Firebase:
+
+- **App Check** with reCAPTCHA Enterprise guards every AI Logic call. Judges get a token at run time; none is built in.
+- **Auth** gives each Workspace visitor an anonymous account, and Google sign-in links it to join a team, through a normal tab when it starts in the side panel.
+- **Firestore** holds the team structure (members, roles, invite codes and the team policy) and hourly counts, never ticket text or answers. Security rules carry the team logic, with no server code.
+- **Remote Config** holds the policy's bounds, the kill switch for on-device answers and the pinned model IDs, with a real-time listener.
+- **Hosting** serves the app as a PWA, whose precache service worker lets it load and triage offline.
+
+The extension in `apps/extension` is a thin MV3 shell: its side panel frames the hosted app, and `packages/bridge` checks the origin of every `postMessage` between the two.
+
+```mermaid
+flowchart TD
+  ticket["Ticket, pasted or handed over from any page"] --> nano["Gemini Nano on the device<br/>(ONLY_ON_DEVICE)"]
+  nano --> gates{"Three gates: trust and the bank,<br/>the example vote, a valid grounded answer"}
+  gates -->|all pass| local["Nano answers"]
+  gates -->|any fails| cloud["Gemini in the cloud answers<br/>(ONLY_IN_CLOUD), and Nano's answer is practice"]
+  local -.->|about 1 in 5, or an urgency cue| check["Queued cloud double-check<br/>or urgency check"]
+  local --> receipt["Answer with its receipt"]
+  cloud --> receipt
+  receipt --> review["The agent confirms, corrects or copies"]
+  review --> bank[("Example bank and trust per field group,<br/>in this browser")]
+  check --> bank
+  bank --> gates
 ```
-
-`mise install` installs the runtimes pinned in `mise.toml`. `verify` refuses any Node but 24 first, then type-checks, lints, tests and builds every workspace, and checks that no build output contains an App Check debug token. `smoke:emulator` starts the Firestore emulator under Java 21 and checks that it answers; its first run downloads the emulator once.
-
-## Workspaces
-
-- `apps/web`: the hosted app (Preact and Vite, with a precache service worker), served by Firebase Hosting.
-- `apps/extension`: the Chrome extension shell, whose side panel frames the hosted app.
-- `packages/bridge`: the origin-checked `postMessage` contract between the app and the extension.
-- `packages/router`: the policy engine that routes each request between Gemini Nano and cloud Gemini.
 
 ## Evaluation
 
@@ -152,6 +179,69 @@ The 14 answers mix Nano’s practice samples on tickets the cloud answered, Loca
 - Every rate carries its n and its 95% Wilson interval, written “likely lo–hi%”; a zero reads “observed 0 in n”, and below 10 tickets only the count is given.
 <!-- ratchet:evaluation:end -->
 
+### The data
+
+The evaluation runs on `ratchet-tickets-300`, 300 synthetic support tickets, plus 30 frozen held-out tickets, all generated with controlled gold: each ticket's labels came first, and its text was written to carry them. The category gold is the generation spec. The urgency gold was relabeled blind by Claude, an AI assistant, from each ticket's text alone, with the spec and every model output hidden; no human labeled these tickets. The tickets and their card, [DATASET.md](apps/web/public/datasets/DATASET.md), are released under Apache 2.0. To rerun the evaluation from the committed recordings, run `mise x -- npm run eval`; `npm run verify` fails when this section no longer matches them.
+
+## Measured SDK findings
+
+Each finding says what was measured, on what, when and over how many. The live figure stays apart from the recorded replay's figures above and is never merged with them.
+
+- **On-device time to category, live: 3.4 s median over 14 answers**, in the deployed app, in desktop Chrome with real Gemini Nano on an Apple M4 Mac (Mac16,12), Nov 23, 2026. The browser and model versions at that moment weren't recorded, and Chrome updated afterwards. The 14 answers mix Nano's practice samples on tickets the cloud answered, Local only answers and page handoffs, and the model was already loaded. The overnight recording's 6.99 s median (n=296, Chrome 157.0.8103.79, Nov 21–22) stays in its own table above.
+- **The cold first call, and the warm-up.** The first Nano call on a freshly loaded page took 15.6 s to category, and the next two took 2.4 s and 3.0 s (n=3, Chrome 157.0.8103.79, Nov 21, 2026). So the app warms the model as it opens; live on Nov 23, the last warm-up read 3.6 s cold and 3.1 s warm in Settings, after a page reopen with the model already loaded.
+- **Cloud latency.** Live through the whole app on localhost, from the Triage click to the first category chip: 2.3 s median, from 1.5 to 6.9 s (n=16, headless Chrome 157 driven by Playwright, Nov 22, 2026); each page's first ticket includes the App Check token exchange. Recorded overnight: 1.70 s median to category, 9 in 10 within 3.68 s (n=330, `gemini-3.8-flash` at thinking level LOW, Nov 21–22).
+- **Stalled cloud calls, and a resend.** In a probe of the deployed app on Nov 25, 2026, about 1 in 5 cloud calls stalled for 8 s or more, and the same request sent again answered in about 2.5 s; the probe's call count wasn't kept. Triage already falls back to the on-device answer after its 8 s deadline, and a stalled cloud draft is now sent once more before it's called unavailable.
+- **`responseJsonSchema` works in the cloud.** On all 5 tickets tried, the cloud tier returned JSON in the schema, with every key, and completed the category in its first streamed chunk (n=5, Chrome 157.0.8103.79 headless, firebase 13.3.0, `gemini-3.8-flash` at LOW, Nov 16, 2026).
+- **A locked screen pauses on-device work.** While the Mac's screen was locked, every Chrome process sat at 0% CPU, and a pending Nano call made no progress for over 15 minutes. In one run across hours of lock, 24 calls failed with runtime errors such as "The device is unable to create a session" (Chrome 157, Apple M4, Nov 15, 2026). Ratchet counts such errors as Nano being unavailable, never as disagreement, and retries them from its queue.
+- **The Prompt API works inside the side panel's cross-origin iframe.** Under the extension's `chrome-extension://` page, with `allow="language-model"` on the iframe, an `ONLY_ON_DEVICE` call answered on the device in both runs, in 626 ms and 17.6 s (n=2, Chrome 157, Nov 16, 2026).
+- **One storage partition, with host permissions.** With the extension's host permission for the hosted origin, the side panel and a normal tab shared IndexedDB, the anonymous Firebase session and the App Check token. With site access withheld, the panel had storage of its own (one run each, Chrome 157, Nov 16, 2026).
+- **Google sign-in can't finish in the side panel.** `linkWithPopup` from the panel's iframe failed with `auth/popup-closed-by-user`, although Google's popup completed and closed itself (n=1, Chrome 157, Nov 16, 2026). So the panel's Sign in opens the hosted app in a normal tab, and the panel picks up the session through the shared storage.
+- **Chrome and Node compute different last digits.** The same replay in headless Chrome and in Node 24.22.3 gave 33 of 5,859 trust bounds that differ in their last digits, because V8's `Math.pow`, `exp` and `log` differ between releases (Nov 26, 2026). So the lab's replay fingerprint rounds to 10 significant digits.
+
+## Privacy
+
+- **In this browser:** tickets, answers, drafts, the example bank and trust stay in the browser's storage for ratchet-hybrid-ai.web.app, which the side panel and tabs on the same computer share. Ticket and draft text is removed once a ticket is reviewed and no longer open; the example bank stays until you clear it in Settings.
+- **In Firestore:** the team's names, roles, invite codes, team policy and counts, never ticket text or answers.
+- **To Google's Gemini API:** ticket text and Ratchet's instructions, through Firebase AI Logic on the paid tier, only when an answer, a double-check, an urgency check or a draft runs in the cloud. The answer's receipt says so each time, and Local only keeps a ticket's text on the device.
+- **Google's terms, as the privacy page states them:** on the paid tier, what Ratchet sends is kept for a limited time to detect abuse and for legal requirements, and isn't used to improve Google's products.
+
+The privacy page lists everything Ratchet keeps, where, who can read it and for how long: <https://ratchet-hybrid-ai.web.app/app/privacy>.
+
+## Prior work
+
+Ratchet builds on known ideas and doesn't claim to have invented cascades. The closest prior work is Inter-Cascade (arXiv 2509.22984), in which a strong model teaches a weak one through retrieved strategies, between cloud models; in Ratchet the student is on the device, and the bank stays there. Few-shot knowledge distillation stores a big model's answers as examples for a cheaper model; Ratchet adds trust per field group, the gates and live verification. FrugalGPT, AutoMix and RouteLLM route between cloud models on a server; Ratchet routes across the boundary between the device and the cloud, in the browser. HybridInfer (arXiv 2609.30270) uses reinforcement learning to route across device, edge and cloud by thermal state; Ratchet is a product that learns from the team's own final answers. Firebase AI Logic's own hybrid modes route by device capability and connectivity; Ratchet sits on top of them and routes by measured agreement.
+
+## Setup
+
+Every command runs through [mise](https://mise.jdx.dev), which pins Node 24 and Java 21 for this repo only, so the machine's other Node versions stay untouched.
+
+```sh
+brew install mise
+mise install
+mise x -- npm ci
+mise x -- npm run verify
+mise x -- npm run smoke:emulator
+```
+
+`mise install` installs the runtimes pinned in `mise.toml`. `verify` refuses any Node but 24 first, then type-checks, lints, tests and builds every workspace, and checks that no build output contains an App Check debug token. `smoke:emulator` starts the Firestore emulator under Java 21 and checks that it answers; its first run downloads the emulator once.
+
+```sh
+mise x -- npm run test:rules
+mise x -- npm run build -w apps/extension
+mise x -- npm run eval
+```
+
+`test:rules` runs the Firestore security-rules suite against the emulator, under the Java 21 that mise pins. `build -w apps/extension` builds the side-panel shell into `apps/extension/dist`, ready for Load unpacked; its manifest pins the extension ID the hosted app trusts. `eval` replays the committed recordings through the router and rewrites the reports and the evaluation section, and `verify` runs it with `--check`.
+
+The repo is wired to the public web config of the `ratchet-hybrid-ai` Firebase project, in `apps/web/src/platform/firebase-config.ts`. App Check is enforced there, so `npm run dev -w apps/web` serves the app locally, but its cloud calls need an App Check debug token registered to that project. A fork needs a Firebase project of its own.
+
+## Workspaces
+
+- `apps/web`: the hosted app (Preact and Vite, with a precache service worker), served by Firebase Hosting.
+- `apps/extension`: the Chrome extension shell, whose side panel frames the hosted app.
+- `packages/bridge`: the origin-checked `postMessage` contract between the app and the extension.
+- `packages/router`: the policy engine that routes each request between Gemini Nano and cloud Gemini.
+
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0, for the code and the dataset alike. See [LICENSE](LICENSE).
