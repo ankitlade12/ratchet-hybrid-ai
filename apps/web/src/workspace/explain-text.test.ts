@@ -668,9 +668,10 @@ const EVENT_TYPES = [
 type Unscanned = Exclude<TicketEvent['type'], (typeof EVENT_TYPES)[number]>;
 const everyEventScanned: [Unscanned] extends [never] ? true : false = true;
 
-// Product words that happen to be identifiers too: "answer" is the product's own word, and the
-// offline reason's short form is the plain word "offline".
-const ENGLISH_IDENTIFIERS = new Set<string>(['answer', 'offline']);
+// Product words that happen to be identifiers too: "answer" is the product's own word, the offline
+// reason's short form is the plain word "offline", and the replay lab's "Wrong on the device"
+// explainer says in plain words that nothing flagged a wrong answer on screen (05-UI-SPEC §19.3).
+const ENGLISH_IDENTIFIERS = new Set<string>(['answer', 'offline', 'flagged']);
 
 function forbiddenIn(text: string): string[] {
   const found: string[] = [];
@@ -793,7 +794,7 @@ describe('the glossary (UI-SPEC §9.13)', () => {
     expect(glossaryEntry('On-device AI').question).toBe('What is on-device AI?');
   });
 
-  test('every term of UI-SPEC §9.13, and the two of 05-UI-SPEC §19.3, is there, with no placeholder left', () => {
+  test('every term of UI-SPEC §9.13 and of 05-UI-SPEC §19.3 is there, with no placeholder left', () => {
     expect(Object.keys(GLOSSARY).sort()).toEqual(
       [
         'Cloud double-check',
@@ -807,10 +808,34 @@ describe('the glossary (UI-SPEC §9.13)', () => {
         'Trust basis',
         'Unverified',
         'Urgency check',
+        // The replay lab's (plan 05-05).
+        'Recorded replay',
+        'Learning curve',
+        'From ticket 201',
+        'Who answered',
+        'Local share',
+        'Matched the final answer',
+        'Wrong on the device',
+        'Shown below high, unchecked',
+        'Cloud calls',
+        'Time to first answer',
+        'Time to category',
+        'Categories Nano kept missing',
+        'Held-out tickets',
+        'Prefer on device',
+        'Matches the published evaluation',
       ].sort(),
     );
+    // The lab's values, where its terms take them (a term without them leaves out the sentence).
+    const values = {
+      span: 'Nov 21–22, 2026',
+      base: '306',
+      r: '6',
+      s: '8',
+      priceDate: 'Nov 21, 2026',
+    };
     for (const term of Object.keys(GLOSSARY) as GlossaryTerm[]) {
-      const entry = glossaryEntry(term);
+      const entry = glossaryEntry(term, values);
       expect(`${entry.title} ${entry.body}`).not.toMatch(/[{}]/);
       expect(entry.question).toMatch(/\?$/);
     }
