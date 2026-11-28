@@ -25,7 +25,7 @@ import { CATEGORY_LABELS } from '../workspace/labels.ts';
 export const LAB_TITLE = 'Replay lab';
 
 export const LAB_DESCRIPTION =
-  'Ratchet’s router replays recorded tickets here, or runs held-out ones live, on stores of its own. Nothing here touches your tickets or example bank.';
+  'Ratchet’s router replays recorded tickets here, on stores of its own. Nothing here touches your tickets or example bank.';
 
 // The playing line (D-11, AF-17): what plays is always said, in the first words of the line.
 export const PLAYING_LEAD = 'Recorded outputs, replayed';
@@ -337,7 +337,7 @@ export const RULES: Readonly<Record<PolicyName, string>> = {
     'No model: the category of the most similar past tickets answers, with every field left empty.',
   'ratchet-no-shadow': 'Ratchet without its cloud double-checks.',
   inattentive:
-    'Ratchet, with a simulated agent who copies the answer it’s shown and misses about 3 in 10 wrong ones.',
+    'Ratchet, with a simulated agent that copies the answer it’s shown and misses about 3 in 10 wrong ones.',
 };
 
 // An arm's place in a view: the lead (Ratchet, or the run being compared), a baseline the lead is

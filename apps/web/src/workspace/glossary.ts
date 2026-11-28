@@ -141,7 +141,7 @@ export const GLOSSARY = {
   'Time to category': {
     question: 'What is time to category?',
     title: 'Time to category.',
-    body: 'From a ticket’s arrival to its category, as each model recorded it that night: Gemini Nano on the device, Gemini in the cloud. It’s the model’s own speed, the same for every policy that uses that recording; time to first answer is what the policy made of it. Live mode shows this browser’s own times.',
+    body: 'From a ticket’s arrival to its category, as each model recorded it that night: Gemini Nano on the device, Gemini in the cloud. It’s the model’s own speed, the same for every policy that uses that recording; time to first answer is what the policy made of it.',
   },
   'Categories Nano kept missing': {
     question: 'What happens when Nano keeps missing a category?',

@@ -56,7 +56,7 @@ function stamps(overrides: Partial<StampsFile> = {}): StampsFile {
 describe('the head', () => {
   it('says what the lab does and that it touches nothing of the reader’s', () => {
     expect(LAB_DESCRIPTION).toBe(
-      'Ratchet’s router replays recorded tickets here, or runs held-out ones live, on stores of its own. Nothing here touches your tickets or example bank.',
+      'Ratchet’s router replays recorded tickets here, on stores of its own. Nothing here touches your tickets or example bank.',
     );
   });
 
