@@ -8,9 +8,9 @@
 import type { RangeAggregate } from '@ratchet/router';
 import { Fragment } from 'preact';
 import { useId, useRef, useState } from 'preact/hooks';
+import { AgreementWhisker } from '../ui/charts/agreement-whisker.tsx';
+import { ChartTooltip } from '../ui/charts/chart-tooltip.tsx';
 import { TermHelp } from '../workspace/term-help.tsx';
-import { AgreementWhisker } from './agreement-whisker.tsx';
-import { ChartTooltip } from './chart-tooltip.tsx';
 import {
   AGREEMENT_RANGE_HELP,
   FOREST_COLUMNS,

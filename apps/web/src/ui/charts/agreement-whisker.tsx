@@ -5,7 +5,8 @@
 // nothing is drawn. Positions are percentages, so one drawing is 240px in the tab and the row's full
 // width in the panel. Hidden from screen readers: the row's text carries it.
 import { type Ratio, wilson } from '@ratchet/router';
-import { diamondPoints, whiskerMarkerSide } from './timeline-geometry.ts';
+import { diamondPoints, whiskerMarkerSide } from './chart-marks.ts';
+import './charts.css';
 
 export type WhiskerArm = 'summary' | 'device' | 'cloud';
 

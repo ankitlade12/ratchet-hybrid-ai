@@ -3,6 +3,8 @@
 // gap between parts. A zero part draws nothing. It carries no text and is hidden from screen readers:
 // the lines under it state every figure. Its columns are fractions of the space left after the gaps,
 // so the gaps never take a part's share.
+import './charts.css';
+
 export type BarPart = { arm: 'device' | 'cloud' | 'rest'; value: number };
 
 export function SegmentedBar({ parts }: { parts: readonly BarPart[] }) {

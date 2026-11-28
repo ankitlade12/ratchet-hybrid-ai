@@ -1,8 +1,10 @@
 // ChartTooltip (04-UI-SPEC §10.1): the pointer's readout over a chart. It enhances and never gates:
 // pointer-only and hidden from screen readers, since each chart's summary, row text and table carry
 // the same values. The surface box with its outline, 2px corners and the overlay shadow, at most
-// 240px wide, placed by the caller (flipped at the edges, timeline-geometry's tooltipLeft). Values
+// 240px wide, placed by the caller (flipped at the edges, chart-marks' tooltipLeft). Values
 // lead and labels follow; each series is keyed by a short line in its colour.
+import './charts.css';
+
 export type TooltipKey = 'local' | 'agree' | 'device' | 'cloud';
 
 export type TooltipLine = {

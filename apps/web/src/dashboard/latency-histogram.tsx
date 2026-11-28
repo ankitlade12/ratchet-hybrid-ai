@@ -5,7 +5,7 @@
 // sit under it. Hidden from screen readers: the tier's line and the tile's table carry its numbers;
 // a pointer-only tooltip names a bucket's count.
 import { useState } from 'preact/hooks';
-import { ChartTooltip } from './chart-tooltip.tsx';
+import { ChartTooltip } from '../ui/charts/chart-tooltip.tsx';
 import { bucketTip, EDGE_LABELS } from './dashboard-text.ts';
 
 const SLOT = 24;

@@ -7,6 +7,7 @@
 import type { RangeAggregate } from '@ratchet/router';
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
+import { SegmentedBar } from '../ui/charts/segmented-bar.tsx';
 import { TermHelp } from '../workspace/term-help.tsx';
 import {
   ARM_LABELS,
@@ -22,7 +23,6 @@ import {
   WHERE_TEXT_WENT,
   WHO_ANSWERED,
 } from './dashboard-text.ts';
-import { SegmentedBar } from './segmented-bar.tsx';
 
 export type CountRecordProps = {
   range: RangeAggregate;

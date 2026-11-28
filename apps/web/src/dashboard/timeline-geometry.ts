@@ -9,6 +9,15 @@
 import { type HourPoint, type Ratio, wilson } from '@ratchet/router';
 import { formatCount } from '../workspace/format.ts';
 
+// The marks the charts share live with the chart primitives (plan 05-05, D-12); the timeline and
+// the forest rows still read them from here.
+export {
+  diamondPoints,
+  TOOLTIP_MAX,
+  tooltipLeft,
+  whiskerMarkerSide,
+} from '../ui/charts/chart-marks.ts';
+
 export type ChartSurface = 'tab' | 'panel';
 export type Series = 'local' | 'agree';
 
@@ -19,22 +28,6 @@ export function hourMarkerSide(tickets: number): number {
   if (tickets >= 10) return 8;
   if (tickets >= 5) return 6;
   return 4;
-}
-
-// The whisker's n ramp (03 §10), which the forest rows keep: 4 px below 20, 6 to 99, 8 to 199, 10
-// from 200.
-export function whiskerMarkerSide(n: number): number {
-  if (n >= 200) return 10;
-  if (n >= 100) return 8;
-  if (n >= 20) return 6;
-  return 4;
-}
-
-// A diamond whose box is a little wider than the square of the same size, as a forest plot draws its
-// pooled estimate: the timeline's agreement markers and the forest's summary rows.
-export function diamondPoints(x: number, y: number, side: number): string {
-  const half = side * 0.6;
-  return `${x},${y - half} ${x + half},${y} ${x},${y + half} ${x - half},${y}`;
 }
 
 // Three to six clean ticks from 0 to the total (steps of 1, 2 or 5 × 10^k): the smallest step that
@@ -242,13 +235,4 @@ export function nearestHour(hourXs: readonly number[], x: number): number {
     }
   });
   return best;
-}
-
-// Where a tooltip of this width starts: 12 px right of the pointer, flipped to its left when it
-// would run past the container's end (§10.1).
-export const TOOLTIP_MAX = 240;
-export function tooltipLeft(x: number, containerWidth: number, tip = TOOLTIP_MAX): number {
-  const right = x + 12;
-  if (right + tip <= containerWidth) return right;
-  return Math.max(0, x - 12 - tip);
 }

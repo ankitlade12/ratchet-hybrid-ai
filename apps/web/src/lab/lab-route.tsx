@@ -97,8 +97,6 @@ import { SmallMultiple } from './small-multiple.tsx';
 import { StateCard, type StateKind } from './state-card.tsx';
 import { OthersTable, OutcomeTables } from './table-view.tsx';
 import './lab.css';
-// The thin bar's, the agreement whisker's and the tooltip's styles, Phase 4's own (D-12).
-import '../dashboard/charts.css';
 
 // Where one pair stands: waiting its turn, replaying (with the series settled so far), done, or
 // failed without a substitute (E25).

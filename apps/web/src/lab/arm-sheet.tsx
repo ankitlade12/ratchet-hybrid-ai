@@ -9,8 +9,8 @@
 import type { PolicyName } from '@ratchet/router';
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
-import { AgreementWhisker } from '../dashboard/agreement-whisker.tsx';
-import { SegmentedBar } from '../dashboard/segmented-bar.tsx';
+import { AgreementWhisker } from '../ui/charts/agreement-whisker.tsx';
+import { SegmentedBar } from '../ui/charts/segmented-bar.tsx';
 import type { GlossaryValues } from '../workspace/glossary.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
 import {

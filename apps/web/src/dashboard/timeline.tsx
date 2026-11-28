@@ -7,9 +7,9 @@
 // comes from timeline-geometry.ts and every word from dashboard-text.ts; this only draws.
 import type { Ratio } from '@ratchet/router';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { ChartTooltip } from '../ui/charts/chart-tooltip.tsx';
 import { formatCount } from '../workspace/format.ts';
 import { TermHelp } from '../workspace/term-help.tsx';
-import { ChartTooltip } from './chart-tooltip.tsx';
 import {
   HIDE_TABLE,
   HOURS_CAPTION,

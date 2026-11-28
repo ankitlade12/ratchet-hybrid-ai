@@ -1,0 +1,180 @@
+/* The chart primitives the dashboard and the replay lab share (04-UI-SPEC §10; 05-UI-SPEC §10.1,
+   §10.4; D-12), inline SVG on the chart tokens: the thin segmented bar, the shared marks, the
+   pointer's tooltip with its keys, "Show as table" and its tables, and the agreement whisker. Rules
+   are 1px, intervals 2px, markers with a ring in the surface colour; chart text is 13px with tabular
+   figures and never sits on a band or a mark. Moved from dashboard/charts.css unchanged. */
+
+/* §10.2: the thin segmented bar. */
+.segmented-bar {
+  display: grid;
+  column-gap: 2px;
+  height: 8px;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segmented-bar-part.is-device {
+  background: var(--chart-local);
+}
+
+.segmented-bar-part.is-cloud {
+  background: var(--chart-cloud);
+}
+
+.segmented-bar-part.is-rest {
+  background: var(--color-rule);
+}
+
+/* Shared chart marks. */
+.chart-grid {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+
+.chart-axis,
+.chart-crosshair,
+.chart-leader {
+  stroke: var(--chart-axis);
+  stroke-width: 1;
+}
+
+/* §10.1: the pointer's tooltip. */
+.chart-tooltip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  max-width: 240px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: var(--rule-outline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
+.chart-tooltip-line {
+  margin: 0;
+}
+
+.chart-tooltip-line.is-head {
+  font-weight: var(--weight-strong);
+}
+
+.chart-tooltip-line.is-secondary {
+  color: var(--color-ink-secondary);
+}
+
+.chart-key {
+  display: inline-block;
+  width: 12px;
+  height: 2px;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}
+
+.chart-key.is-local,
+.chart-key.is-device {
+  background: var(--chart-local);
+}
+
+.chart-key.is-agree {
+  background: var(--chart-agree);
+}
+
+.chart-key.is-cloud {
+  background: var(--chart-cloud);
+}
+
+/* "Show as table" and the table it opens (§10.1). */
+.chart-table-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: start;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.chart-table-toggle .chevron {
+  flex: none;
+  transition: rotate var(--dur-fast) var(--ease);
+}
+
+.chart-table-toggle[aria-expanded="true"] .chevron {
+  rotate: 180deg;
+}
+
+.chart-table-wrap {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  min-width: 0;
+}
+
+.chart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.chart-table caption {
+  padding-block-end: var(--space-2);
+  text-align: start;
+  font-weight: var(--weight-strong);
+}
+
+.chart-table th,
+.chart-table td {
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-block-end: var(--rule-hair);
+  text-align: start;
+  vertical-align: top;
+}
+
+.chart-table thead th {
+  font-weight: var(--weight-strong);
+  color: var(--color-ink-secondary);
+}
+
+.chart-table tbody th {
+  font-weight: var(--weight-regular);
+}
+
+.agreement-whisker {
+  display: block;
+  overflow: visible;
+}
+
+.agreement-interval {
+  transition:
+    x var(--dur-base) var(--ease),
+    width var(--dur-base) var(--ease);
+}
+
+.agreement-marker {
+  stroke: var(--chart-ring);
+  stroke-width: 2;
+  paint-order: stroke;
+}
+
+.agreement-whisker.is-device .agreement-interval,
+.agreement-whisker.is-device .agreement-marker {
+  fill: var(--chart-local);
+}
+
+.agreement-whisker.is-cloud .agreement-interval,
+.agreement-whisker.is-cloud .agreement-marker {
+  fill: var(--chart-cloud);
+}
+
+.agreement-whisker.is-summary .agreement-interval,
+.agreement-whisker.is-summary .agreement-marker {
+  fill: var(--chart-agree);
+}

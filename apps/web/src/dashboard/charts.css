@@ -1,42 +1,11 @@
 /* The dashboard's charts (04-UI-SPEC §10; 04-DESIGN.md §4), inline SVG on the chart tokens: no chart
    package (D-37). Rules are 1px, step lines and intervals 2px, markers 4 to 10px with a 1px ring in
    the surface colour; bands are flat tints, never gradients; chart text is 13px in secondary ink with
-   tabular figures and never sits on a band or a mark. Phase 5's lab reuses these primitives. */
+   tabular figures and never sits on a band or a mark. The primitives the replay lab shares with it
+   (the thin bar, the tooltip, the tables and the agreement whisker) keep their styles in
+   ui/charts/charts.css (plan 05-05, D-12). */
 
-/* §10.2: the thin segmented bar. */
-.segmented-bar {
-  display: grid;
-  column-gap: 2px;
-  height: 8px;
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
-.segmented-bar-part.is-device {
-  background: var(--chart-local);
-}
-
-.segmented-bar-part.is-cloud {
-  background: var(--chart-cloud);
-}
-
-.segmented-bar-part.is-rest {
-  background: var(--color-rule);
-}
-
-/* Shared chart marks. */
-.chart-grid {
-  stroke: var(--chart-grid);
-  stroke-width: 1;
-}
-
-.chart-axis,
-.chart-crosshair,
-.chart-leader {
-  stroke: var(--chart-axis);
-  stroke-width: 1;
-}
-
+/* The dashboard's own chart text. */
 .chart-label {
   fill: var(--color-ink-secondary);
   font-size: var(--text-sm);
@@ -162,115 +131,6 @@
   background: var(--color-ground);
 }
 
-/* §10.1: the pointer's tooltip. */
-.chart-tooltip {
-  position: absolute;
-  z-index: 2;
-  display: grid;
-  gap: var(--space-1);
-  box-sizing: border-box;
-  max-width: 240px;
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-surface);
-  border: var(--rule-outline);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-overlay);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  color: var(--color-ink);
-  pointer-events: none;
-}
-
-.chart-tooltip-line {
-  margin: 0;
-}
-
-.chart-tooltip-line.is-head {
-  font-weight: var(--weight-strong);
-}
-
-.chart-tooltip-line.is-secondary {
-  color: var(--color-ink-secondary);
-}
-
-.chart-key {
-  display: inline-block;
-  width: 12px;
-  height: 2px;
-  margin-inline-end: var(--space-1);
-  vertical-align: middle;
-}
-
-.chart-key.is-local,
-.chart-key.is-device {
-  background: var(--chart-local);
-}
-
-.chart-key.is-agree {
-  background: var(--chart-agree);
-}
-
-.chart-key.is-cloud {
-  background: var(--chart-cloud);
-}
-
-/* "Show as table" and the table it opens (§10.1). */
-.chart-table-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  justify-self: start;
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-}
-
-.chart-table-toggle .chevron {
-  flex: none;
-  transition: rotate var(--dur-fast) var(--ease);
-}
-
-.chart-table-toggle[aria-expanded="true"] .chevron {
-  rotate: 180deg;
-}
-
-.chart-table-wrap {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-  min-width: 0;
-}
-
-.chart-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-.chart-table caption {
-  padding-block-end: var(--space-2);
-  text-align: start;
-  font-weight: var(--weight-strong);
-}
-
-.chart-table th,
-.chart-table td {
-  padding: var(--space-1) var(--space-2) var(--space-1) 0;
-  border-block-end: var(--rule-hair);
-  text-align: start;
-  vertical-align: top;
-}
-
-.chart-table thead th {
-  font-weight: var(--weight-strong);
-  color: var(--color-ink-secondary);
-}
-
-.chart-table tbody th {
-  font-weight: var(--weight-regular);
-}
-
 /* D5: by task, the forest rows (§10.4). Dense: 13px, ranked by weight and hairlines. */
 .forest {
   position: relative;
@@ -284,7 +144,6 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* biome-ignore lint/style/noDescendingSpecificity: a different table’s cells, never the same element */
 .forest-table th,
 .forest-table td {
   padding: var(--space-1) var(--space-2) var(--space-1) 0;
@@ -385,38 +244,6 @@
 
 .forest-after td {
   color: var(--color-ink-secondary);
-}
-
-.agreement-whisker {
-  display: block;
-  overflow: visible;
-}
-
-.agreement-interval {
-  transition:
-    x var(--dur-base) var(--ease),
-    width var(--dur-base) var(--ease);
-}
-
-.agreement-marker {
-  stroke: var(--chart-ring);
-  stroke-width: 2;
-  paint-order: stroke;
-}
-
-.agreement-whisker.is-device .agreement-interval,
-.agreement-whisker.is-device .agreement-marker {
-  fill: var(--chart-local);
-}
-
-.agreement-whisker.is-cloud .agreement-interval,
-.agreement-whisker.is-cloud .agreement-marker {
-  fill: var(--chart-cloud);
-}
-
-.agreement-whisker.is-summary .agreement-interval,
-.agreement-whisker.is-summary .agreement-marker {
-  fill: var(--chart-agree);
 }
 
 /* D6: the tiles. The two money tiles share a row from 640px; time to category spans under them. */

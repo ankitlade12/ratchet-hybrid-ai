@@ -6,8 +6,8 @@
 // same figures. A pointer-only crosshair reads one ticket. No Firebase.
 import type { SeriesPoint } from '@ratchet/router';
 import { useState } from 'preact/hooks';
-import { ChartTooltip } from '../dashboard/chart-tooltip.tsx';
-import { tooltipLeft } from '../dashboard/timeline-geometry.ts';
+import { tooltipLeft } from '../ui/charts/chart-marks.ts';
+import { ChartTooltip } from '../ui/charts/chart-tooltip.tsx';
 import {
   nearestTicket,
   pathOf,

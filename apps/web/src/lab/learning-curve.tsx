@@ -9,8 +9,8 @@
 // only draws them. No Firebase.
 import type { SeriesPoint } from '@ratchet/router';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { ChartTooltip } from '../dashboard/chart-tooltip.tsx';
-import { tooltipLeft } from '../dashboard/timeline-geometry.ts';
+import { tooltipLeft } from '../ui/charts/chart-marks.ts';
+import { ChartTooltip } from '../ui/charts/chart-tooltip.tsx';
 import { TermHelp } from '../workspace/term-help.tsx';
 import {
   estimateWidth,
