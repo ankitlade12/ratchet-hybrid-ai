@@ -5,6 +5,8 @@ dist/
 dist-*/
 # The replay pack scripts/lab-pack.ts builds from the committed datasets (plan 05-01, D-01)
 apps/web/lab-pack/
+# The Hosting emulator's generated config for the replay pack's local proofs (plan 05-04)
+firebase.lab-pack-check.json
 .vite/
 .firebase/
 *.log
